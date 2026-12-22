@@ -16,6 +16,12 @@ The current session's zones are drawn from the first visible session bar for sta
 
 ## Data limitations
 
+### ASTRA integration checks · 23 December 2026
+
+The study uses the chart's existing daily history reader. The date comes from visible candles at the replay clock. A loading, picking or mismatched cursor suspends the study. For regular sessions it follows the continuous index cutoff in `backend/app/session_spec.py`, including the older 15:30 close before 3 August 2026. Special-session bounds and receipt-level provenance remain unavailable to this chart calculation.
+
+The first missing completed candle ends the usable prefix, including a gap at the end of the series. Previously observed cue markers remain on their own candles. New projections and cues wait for contiguous history. The summary reports the last covered date and time, and distinguishes the cue's decision time from its candle. Archive reconstruction can change after a data repair. These annotations never promote or suppress an ASTRA signal, and leave the S5 and ASTRA receipt IDs untouched.
+
 The chart history endpoint is read only and the additional prior daily request occurs only when the indicator is enabled for a supported instrument/date. The last preceding **archived** daily candle is used: its closing print may differ from the official closing index. Do not substitute a later close. Missing prior range warm-up suppresses the indicator; a missing opening or interior chart bar suppresses dynamic projections and cues. The chart's ordinary feed freshness and indicator as-of clock remain separately visible. This initial version does not use VIX or breadth/option OI and does not emit any trade, journal or broker command.
 
 ## Validation
@@ -26,4 +32,4 @@ The chart history endpoint is read only and the additional prior daily request o
 - Independent local synthetic browser fixture, not live app: selected Adaptive Reversal Zones from Indicators and observed red/green graded bands and cue symbols. The summary showed an A support band 25,241.72–25,256.53 with S3, range −1.382, Fibonacci −1.618 and round 25,250. Browser fixture and temporary server were closed after verification.
 - Historical tests of the earlier naked S3/range touch rules showed weak success rates. No profitability, live acceptance or prospective high-probability reversal claim.
 
-No backend, recorder, execution service, environment flags or running container is changed by this implementation. The integration base is the scoped published remote main; the local main and parallel worktree have substantial additional chart changes, so preserve them when integrating a future live frontend release.
+The merged frontend keeps the indicator optional. Check the current application version before any future rollout. The separate local main contains additional unpublished chart features.

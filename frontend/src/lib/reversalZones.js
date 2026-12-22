@@ -3,7 +3,9 @@ import { normalizeBars } from "./chartModel.js";
 // Research-only chart overlay. No order, account, signal journal or strategy coupling.
 export const REVERSAL_ID = "reversal-zones";
 export const DURATIONS = Object.freeze({"1m":60,"3m":180,"5m":300,"15m":900,"30m":1800,"1h":3600});
-const IST = 19800, DAY = 86400, OPEN = 555 * 60, CLOSE = 915 * 60;
+const IST = 19800, DAY = 86400, OPEN = 555 * 60;
+// Match the spot continuous session in backend/app/session_spec.py. Exclude auction candles.
+const CAS_DAY = Date.UTC(2026, 7, 3) / 86400000;
 export const sessionDay = time => Number.isSafeInteger(time) ? Math.floor((time + IST) / DAY) : null;
 export const sessionMidnight = day => day * DAY - IST;
 export const reversalSupported = (instrument, timeframe) =>
@@ -77,7 +79,7 @@ export function computeReversalZones({bars:raw,daily:rawDaily,instrument,timefra
   const visible=normalizeBars(raw).filter(b=>b.time<=cutoff);
   if(!visible.length) return blank("Waiting for chart candles.");
   const day=sessionDay(visible.at(-1).time), start=sessionMidnight(day)+OPEN;
-  const end=sessionMidnight(day)+CLOSE;
+  const end=sessionMidnight(day)+(day>=CAS_DAY ? 915 : 930)*60;
   const daily=normalizeBars(rawDaily).filter(b=>sessionDay(b.time)<day);
   // One daily observation per IST date, never use the forming/current daily candle.
   const historical=[...new Map(daily.map(b=>[sessionDay(b.time),b])).values()];
@@ -92,17 +94,26 @@ export function computeReversalZones({bars:raw,daily:rawDaily,instrument,timefra
     const x=ema(historical,p);
     if(x!==null) base.push(level(x,`EMA${p}`,"ema"));
   }
-  const bars=visible.filter(b=>sessionDay(b.time)===day&&b.time>=start&&b.time+duration<=Math.min(cutoff,end));
-  const complete=bars.length>0 && bars.every((b,i)=>b.time===start+i*duration);
+  // A sorted prefix can still end short of the requested replay clock. Keep the
+  // decisions that predate a hole, without inferring how a missing candle traded.
+  const expected=Math.max(0,Math.floor((Math.min(cutoff,end)-start)/duration));
+  const bars=[];
+  for (const b of visible) {
+    if (b.time < start) continue;
+    if (bars.length >= expected || b.time !== start + bars.length * duration) break;
+    bars.push(b);
+  }
+  const complete=expected>0 && bars.length===expected;
   const warnings=[];
-  if(!complete) warnings.push("Session opening or minute coverage incomplete; dynamic projections and cues suppressed.");
-  if(historical.length<108) warnings.push("EMA warm-up limited; use with caution.");
+  if(!expected) warnings.push("Waiting for the first completed session candle.");
+  else if(!complete) warnings.push("Session data incomplete. Projections and new cues paused at the first gap.");
+  if(historical.length<108) warnings.push("Limited daily history for the EMA.");
   const candidates=(high,low)=>[...base,...(high!==null&&low!==null?[
     level(high-multiplier*typical,`Range −${multiplier}`,"range"),
     level(low+multiplier*typical,`Range +${multiplier}`,"range")]:[])];
   let high=null,low=null,prev=null;
   const events=[],pending={support:null,resistance:null},seen=new Set();
-  if(complete) for(const b of bars) {
+  for(const b of bars) {
     // Evaluate using only extrema of preceding closed bars; current extrema become
     // known after this step. Freeze each touched zone for its outcome.
     if(prev) {
@@ -115,7 +126,7 @@ export function computeReversalZones({bars:raw,daily:rawDaily,instrument,timefra
           const fail=support?b.close<z.low:b.close>z.high;
           const confirm=support?b.close>Math.max(z.high,prev.high):b.close<Math.min(z.low,prev.low);
           if(fail||confirm){
-            events.push({time:b.time,side,kind:fail?"invalidated":"reclaim",price:support?b.low:b.high,zone:z});
+            events.push({time:b.time,decisionMs:(b.time+duration)*1000,side,kind:fail?"invalidated":"reclaim",price:support?b.low:b.high,zone:z});
             pending[side]=null;
           }
         }else{
@@ -126,7 +137,7 @@ export function computeReversalZones({bars:raw,daily:rawDaily,instrument,timefra
           if(z){
             seen.add(`${side}/${z.key}`);
             const failed=support?b.close<z.low:b.close>z.high;
-            events.push({time:b.time,side,kind:failed?"invalidated":"watch",price:support?b.low:b.high,zone:z});
+            events.push({time:b.time,decisionMs:(b.time+duration)*1000,side,kind:failed?"invalidated":"watch",price:support?b.low:b.high,zone:z});
             if(!failed) pending[side]={zone:z};
           }
         }
@@ -140,5 +151,5 @@ export function computeReversalZones({bars:raw,daily:rawDaily,instrument,timefra
     .map(z=>({...z,low:fmt(z.low),high:fmt(z.high),center:fmt(z.center),start:z.dynamic?last?.time:visible.find(b=>sessionDay(b.time)===day)?.time}));
   return {zones,events:events.slice(-30),warning:warnings.join(" "),session:day,priorDay:sessionDay(prior.time),
     asOf:last?last.time+duration:null,typical:fmt(typical),complete,period,multiplier,
-    active:pending,source:"Archived daily candles; not certified official closes."};
+    active:complete?pending:{support:null,resistance:null},source:"Archived daily candles. Closing prints may differ from official closes."};
 }

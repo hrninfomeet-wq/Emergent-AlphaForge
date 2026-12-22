@@ -10,6 +10,12 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA chart integration · 23 December 2026
+
+Merged Dot's 2eaa3a1 with the published ASTRA tip b398fa6 in ae37df0. [Adaptive Reversal Zones](chart-terminal/adaptive-reversal-zones.md) stays optional. The ASTRA and S5 overlays keep independent receipt IDs. Added coverage checks for missing trailing and interior candles, the replay window and the dated continuous session boundary. No changes to the running app, backend, broker, execution or recorder.
+
+The combined production bundle compiled. Offline results were 664 backend passes with four existing expected IV failures, 234 React passes and 63 Node passes. A fully mocked Chromium session exercised the indicator, daily request cutoff, exported and reloaded replay, and exact NIFTY and SENSEX chart-to-journal links. Keep the 118 local-only commits separate.
+
 ### ASTRA Final offline review · 23 December 2026
 
 [Replay contract, validation boundaries and recovery](astra/replay.md). The reviewed origin-only sequence starts after b71faa3. Opening coordination 1bb26e6, event/risk kernel 4e705d0, directional research 952401f, expiry research 02154a1, journal and charts f963744, frozen-list and archive checks 87ec899. A–C and Dot's separate S5 hooks stay intact.

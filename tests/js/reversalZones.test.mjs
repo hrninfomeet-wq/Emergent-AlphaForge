@@ -45,6 +45,33 @@ test("opening gaps suppress dynamic projections and price cues; no cross-instrum
   assert.equal(run({daily:[]}).zones.length,0);
   assert.equal(run({cutoffMs:start*1000,params:{period:0}}).zones.length,0);
 });
+test("truncated and gapped sessions preserve the known prefix and pause dynamic levels",()=>{
+  const prefix=run({bars:bars.slice(0,3),cutoffMs:(start+180)*1000});
+  assert.equal(prefix.complete,true);
+  assert.ok(prefix.events.length>0);
+  for(const sample of [bars.slice(0,3),[...bars.slice(0,3),bars[4]]]){
+    const out=run({bars:sample});
+    assert.equal(out.complete,false);
+    assert.equal(out.asOf,start+180);
+    assert.ok(!out.zones.some(z=>z.dynamic));
+    assert.deepEqual(out.active,{support:null,resistance:null});
+    assert.deepEqual(out.events,prefix.events);
+    assert.match(out.warning,/gap/);
+  }
+  assert.ok(run().events.some(e=>e.kind==="reclaim"&&e.decisionMs===(start+240)*1000));
+  assert.deepEqual(run({cutoffMs:(start+240)*1000-1}).events,prefix.events);
+});
+test("the last regular spot candle depends on the session, excluding auction bars",()=>{
+  for(const [iso,minutes] of [["2026-07-31",375],["2026-08-03",360]]){
+    const shift=Date.parse(iso+"T09:15:00+05:30")/1000-start;
+    const open=start+shift;
+    const prior=daily.map(b=>({...b,time:b.time+shift}));
+    const full=Array.from({length:375},(_,i)=>candle(open+i*60,25500,25520,25480,25500));
+    const result=run({daily:prior,bars:full,cutoffMs:(open+375*60)*1000});
+    assert.equal(result.complete,true);
+    assert.equal(result.asOf,open+minutes*60);
+  }
+});
 test("indicator is persisted through existing chart config without changing default indicators",()=>{
   const indicator=newIndicator("reversal-zones");
   assert.equal(indicator.params.multiplier,1.382);assert.equal(newIndicator("reversal-zones",[indicator]),null);

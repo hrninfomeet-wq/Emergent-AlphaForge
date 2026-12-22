@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { chartApi } from "../../lib/chartApi";
-import { computeReversalZones, REVERSAL_ID, reversalSupported, sessionDay, sessionMidnight } from "../../lib/reversalZones";
+import { computeReversalZones, DURATIONS, REVERSAL_ID, reversalSupported, sessionDay, sessionMidnight } from "../../lib/reversalZones";
 import { chartInk, chartPalette } from "./chartTheme";
 import "./reversalZones.css";
 
@@ -11,9 +11,18 @@ const time=seconds=>new Date(seconds*1000).toLocaleTimeString("en-IN",{timeZone:
 export function useReversalZones({instrument,timeframe,bars,configs,now,replay}) {
   const config=configs?.find(x=>x.id===REVERSAL_ID&&x.enabled);
   const enabled=Boolean(config);
-  const cursor=replay?.mode==="replaying"?replay.frame?.clock_ms:now;
-  const replayReady=replay?.mode!=="replaying"||(!replay.loading&&!replay.error&&Number.isSafeInteger(replay.cursor)&&replay.frame?.cursor===replay.cursor&&Number.isFinite(cursor)&&cursor>replay.cursor*1000&&cursor<=now);
-  const day=bars?.length?sessionDay(bars.at(-1).time):null;
+  const replaying=replay?.mode==="replaying";
+  const cursor=replaying?replay.frame?.clock_ms:now;
+  const replayReady=Number.isSafeInteger(cursor) && cursor>0 && cursor<=now &&
+    (replay?.mode==="live" || (replaying && !replay.loading && !replay.error &&
+      Number.isSafeInteger(replay.cursor) && replay.frame?.cursor===replay.cursor &&
+      cursor>replay.cursor*1000 && cursor<=(replay.cursor+DURATIONS[timeframe])*1000));
+  const anchor=enabled && replayReady ? bars?.findLast(b=>b.time*1000<=cursor) : null;
+  const day=anchor && (!replaying || sessionDay(anchor.time)===sessionDay(replay.cursor))
+    ? sessionDay(anchor.time) : null;
+  // All supported intervals close on whole minutes. Live wall-clock seconds
+  // alone cannot produce a new cue.
+  const through=Math.floor(cursor/60000)*60000;
   const supported=enabled&&reversalSupported(instrument,timeframe)&&replayReady&&day!==null;
   const key=instrument?.instrument_key, requestKey=supported?`${key}/${day}`:"";
   const [history,setHistory]=useState(null);
@@ -35,9 +44,9 @@ export function useReversalZones({instrument,timeframe,bars,configs,now,replay})
     if(!replayReady||day===null)return {zones:[],events:[],warning:"Waiting for a valid chart cursor."};
     if(history?.requestKey!==requestKey)return {zones:[],events:[],warning:"Loading preceding daily history…"};
     if(history.error)return {zones:[],events:[],warning:history.error};
-    return {...computeReversalZones({bars,daily:history.bars,instrument,timeframe,cutoffMs:cursor,params:config.params}),
+    return {...computeReversalZones({bars,daily:history.bars,instrument,timeframe,cutoffMs:through,params:config.params}),
       archiveSource:history.source};
-  },[enabled,config,instrument,timeframe,bars,cursor,replayReady,day,requestKey,history]);
+  },[enabled,config,instrument,timeframe,bars,through,replayReady,day,requestKey,history]);
 }
 
 export function ReversalZoneSummary({model}) {
@@ -45,12 +54,12 @@ export function ReversalZoneSummary({model}) {
   const {zones,events,warning,asOf,priorDay,typical,multiplier}=model;
   return <details className="reversal-zone-summary" aria-label="Adaptive Reversal Zones">
     <summary><strong>Adaptive Reversal Zones</strong> <span>Grade A/B/C · research only</span>
-      {asOf&&<span>As of {time(asOf)} IST</span>}{warning&&<small role="status">{warning}</small>}</summary>
+      {asOf&&<span>As of {date(asOf)} · {time(asOf)} IST</span>}{warning&&<small role="status">{warning}</small>}</summary>
     {typical&&<p>Median range {price(typical)} points · projection ×{multiplier} · previous daily candle {date(sessionMidnight(priorDay))}. Archive prices may differ from official closing prints. Grades count distinct formula families, not win probabilities. ○ Watch · ▲/▼ Reclaim · × Invalidated.</p>}
     {!!zones.length&&<div className="reversal-zone-grid">{zones.map(z=>
       <div key={z.key} className={`reversal-zone-card ${z.side}`}><strong>{z.side.toUpperCase()} · {z.grade}</strong>
         <b>{price(z.low)}–{price(z.high)}</b><small>{z.labels.join(" · ")}</small></div>)}</div>}
-    {!!events.length&&<p>Latest cue: {time(events.at(-1).time)} candle · {events.at(-1).side} {events.at(-1).kind}. Cues use closed chart candles and are not trade instructions.</p>}
+    {!!events.length&&<p>Latest cue at {time(events.at(-1).decisionMs/1000)} IST · {events.at(-1).side} {events.at(-1).kind} on the {time(events.at(-1).time)} candle. Research only.</p>}
   </details>;
 }
 

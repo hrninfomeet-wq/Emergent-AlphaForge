@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-23 — [Adaptive Reversal Zones and ASTRA](docs/chart-terminal/adaptive-reversal-zones.md)
+
+- A contiguous candle list can still be stale. At 09:20 an uninterrupted prefix ending at 09:18 originally produced projections. Compare the count with all completed intervals due at the cursor and keep pre-gap cues.
+- Check both ancestry and patch equivalence before publishing a feature from a rollout. The earlier compatibility build contained the indicator while the remote source lacked it. Integrate the remote-based feature commit and test the chart-to-journal links for both indices.
+- Keep the local deployment record separate from the portable feature documentation. Check worktree junction targets before cleanup because a disposable frontend can share its dependencies with an active checkout.
+
 ## 2026-12-23 — [ASTRA offline replay](docs/astra/replay.md)
 
 - A count of 20 cannot prove the same 20 contracts were observed. Compare the exact dated keys against a shortlist fixed before the reference minute. Never infer trades from a recovered quote feed.
