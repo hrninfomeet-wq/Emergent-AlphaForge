@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-22 — [ASTRA receipt integrity](docs/astra/observation.md)
+
+- A complete set of quotes cannot certify a complete traded minute. Two different trade prices can map to the same persisted key. Treat unknown trades as missing.
+- Filter by contract and receipt clock before taking the earliest chain. Pin the opening list, keep all misses, and test both symbols against one clock and one request budget.
+- A direct push of the development branch would include unrelated local history. Rehearse against the actual remote base, compare the recorder files byte for byte and verify a chart receipt through replay. Keep synthetic and live results separate.
+
 ## 2026-11-02 — Session-change rollout
 
 Core lesson: verify a displayed financial value against the exact served quote,

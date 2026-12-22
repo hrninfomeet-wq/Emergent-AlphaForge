@@ -10,6 +10,10 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA observation candidate · 2026-12-22
+
+- **2026-12-22 — [ASTRA reliability and integration review](astra/observation.md).** The current-expiry control remains strict. Capture diagnostics, shared rate limits, exact chart links and the gated observation audit passed offline checks. The candidate starts at `origin/main` commit `65a7e2c`. Preserve Dot's separate recorder. No publication, activation or Docker change. Next evidence needed is independent dated listings, clock and receipt latency, and disposable database recovery before a separate rollout decision.
+
 ### Repository consolidation - 2026-11-19
 
 - [x] Current chart status added to HANDOFF/CHANGELOG; all outstanding source,
