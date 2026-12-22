@@ -1,0 +1,1 @@
+"""Pure, versioned research rules."""

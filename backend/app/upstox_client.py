@@ -8,7 +8,10 @@ import asyncio
 import base64
 import json
 import logging
+import math
 import os
+import time
+from email.utils import parsedate_to_datetime
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote, urlencode
@@ -212,8 +215,42 @@ async def disconnect(user_id: str = DEFAULT_USER_ID) -> bool:
 # the job records the failure honestly.
 _RATE_LIMIT_RETRY_DELAYS_SEC = (2.0, 5.0, 10.0)
 
+# Priority readers never wait for the optional observer. Report contention
+# to the observer so it can yield without changing existing retry behavior.
+_priority_gets = 0
+_limited_until = 0.0
 
-async def _authenticated_get(url: str, user_id: str = DEFAULT_USER_ID) -> Dict[str, Any]:
+
+class MarketRateLimit(RuntimeError):
+    def __init__(self, retry_after=None):
+        super().__init__("Upstox rate limit exceeded. Retry later.")
+        try:
+            delay = (int(retry_after) if str(retry_after).isdigit() else
+                     parsedate_to_datetime(retry_after).timestamp() - time.time())
+        except (TypeError, ValueError, OverflowError, AttributeError):
+            delay = 0
+        # A malformed value must not overflow BSON or break existing readers.
+        self.seconds = max(60, min(31_536_000, math.ceil(delay)))
+
+
+def market_read_pressure():
+    return _priority_gets, max(0, _limited_until - time.monotonic())
+
+
+async def _authenticated_get(url: str, user_id: str = DEFAULT_USER_ID, *,
+                             retry_429: bool = True) -> Dict[str, Any]:
+    global _priority_gets
+    if retry_429:
+        _priority_gets += 1
+    try:
+        return await _market_response(url, user_id, retry_429)
+    finally:
+        if retry_429:
+            _priority_gets -= 1
+
+
+async def _market_response(url, user_id, retry_429):
+    global _limited_until
     token = await get_token(user_id)
     if not token:
         raise RuntimeError("Upstox not connected. Please complete OAuth first.")
@@ -227,7 +264,11 @@ async def _authenticated_get(url: str, user_id: str = DEFAULT_USER_ID) -> Dict[s
                     "Authorization": f"Bearer {token}",
                 },
             )
-        if resp.status_code == 429 and attempt < len(_RATE_LIMIT_RETRY_DELAYS_SEC):
+        if resp.status_code == 429:
+            limit = MarketRateLimit(getattr(resp, "headers", {}).get("Retry-After"))
+            _limited_until = max(_limited_until, time.monotonic() + limit.seconds)
+            if not retry_429 or attempt >= len(_RATE_LIMIT_RETRY_DELAYS_SEC):
+                raise limit
             delay = _RATE_LIMIT_RETRY_DELAYS_SEC[attempt]
             attempt += 1
             log.warning(f"Upstox 429 — backing off {delay}s (attempt {attempt})")
@@ -236,8 +277,6 @@ async def _authenticated_get(url: str, user_id: str = DEFAULT_USER_ID) -> Dict[s
         break
     if resp.status_code == 401:
         raise RuntimeError("Upstox token expired or invalid. Please reconnect.")
-    if resp.status_code == 429:
-        raise RuntimeError("Upstox rate limit exceeded. Retry later.")
     if resp.status_code >= 400:
         raise RuntimeError(f"Upstox API error ({resp.status_code}): {resp.text[:300]}")
     return resp.json()

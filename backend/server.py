@@ -302,6 +302,10 @@ async def startup() -> None:
             log.warning(f"Startup warehouse auto-update skipped: {exc}")
 
     asyncio.create_task(_startup_autoupdate(), name="warehouse-autoupdate-startup")
+    from app.option_engine.config import enabled as observe_s5
+    if observe_s5():
+        from app.option_engine.coordinator import run as run_current_observer
+        app.state.current_observer = asyncio.create_task(run_current_observer(db), name="s5-current-observer")
     asyncio.create_task(
         daily_autoupdate_loop(
             connection_status_fn=_autoupdate_connection_status,
@@ -328,6 +332,10 @@ async def shutdown() -> None:
     if s5_capture:
         s5_capture.cancel()
         await asyncio.gather(s5_capture, return_exceptions=True)
+    observer = getattr(app.state, "current_observer", None)
+    if observer:
+        observer.cancel()
+        await asyncio.gather(observer, return_exceptions=True)
     try:
         from app.conditional.service import stop as stop_conditional
         await stop_conditional()
@@ -395,6 +403,9 @@ from app.routers import conditional_orders
 api.include_router(conditional_orders.api)
 from app.routers import charts
 api.include_router(charts.api)
+
+from app.routers import option_engine
+api.include_router(option_engine.api)
 
 app.include_router(api)
 
