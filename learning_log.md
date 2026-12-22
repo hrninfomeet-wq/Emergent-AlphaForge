@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-23 — [Phase I shared observations](docs/astra/phase-i.md)
+
+- **Lesson.** The S5 opening shortlist, selected pair and afternoon observation clock have different lifetimes. Sharing the S5 stop time would silence the expiry strategies.
+- **What worked.** Retain exact opening receipts and the normalized decisions. Check replay, keys, prices and timestamps before discarding redundant payloads. Both full-session fixtures kept identical coverage and replay after compaction.
+- **Avoid.** Never infer OI freshness from quote time. A slow writer needs its whole commit budget. Rotate cleanup pages past unverified rows so that records retained for investigation cannot starve later sessions.
+
 ## 2026-12-23 — [Phase H consolidation](docs/astra/phase-h.md)
 
 - **Lesson.** A generic derivative close can change S4 time-to-expiry even when each branch passes its own tests. Pass the actual dated expiry and test both indices with an independent clock. Verify the opening minute and receipt time separately.

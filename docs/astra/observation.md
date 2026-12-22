@@ -1,5 +1,7 @@
 # S5 · Current expiry and shortlist coverage · stages A–C
 
+**[Phase I update](phase-i.md).** The later-weekly recorder is retired. With shared observation enabled, new sessions keep the full opening control and normally request only the selected call and put afterward. Earlier full-strip sessions and strict replay retain their original rules.
+
 **23 December 2026 IST.** [Phase H](phase-h.md) combines the application sources. The current-expiry observer stays off by default pending a separate coverage check. No collection is scheduled by this change.
 
 [Independent recorder](../signal-lab/s5-capture.md) · [Integration scope](#integration-scope) · [Acceptance record](#acceptance-record)

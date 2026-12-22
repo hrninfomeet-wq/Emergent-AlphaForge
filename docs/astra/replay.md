@@ -1,5 +1,7 @@
 # ASTRA offline replay and current-expiry coverage
 
+**[Phase I update](phase-i.md).** The on-demand replay remains separate from the new read-only observation view. The legacy later-weekly recorder can no longer start. Its archived observations are preserved.
+
 This is an observation and simulation feature. No service activation, account access, order submission or paper execution is required. The [A–C observer](observation.md) remains independent. The later-weekly NIFTY recorder uses its original flag and collections. Its 22 December run is evidence about collection reliability only. It cannot supply premiums for a current-expiry replay.
 
 ## In a build containing this change

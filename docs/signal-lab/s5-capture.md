@@ -1,6 +1,6 @@
 # NIFTY S5 opening-input recorder
 
-**Status:** Off by default in source. Enabled on HaroonPC in a backend-only rollout on 2026-12-21; backend HTTP health and observer startup were verified. Market-hours acceptance remains pending. It records market evidence only. It does not evaluate S5, emit chart signals, simulate fills, call order endpoints, or use the broker execution runtime.
+**Retired in [Phase I](../astra/phase-i.md).** The old environment variable is inert. This document preserves the historical experiment. Its setup and rollout instructions are superseded. The archived observations cannot supply premiums to the current-expiry study.
 
 ## What it captures
 

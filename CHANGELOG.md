@@ -2,6 +2,12 @@
 
 All notable changes to AlphaForge Trading Lab.
 
+## Unreleased · 2026-12-23 · ASTRA Phase I
+
+- Retired the standalone later-weekly recorder. Kept the current-expiry S5 opening checks and exact signal IDs. Shared observation normally follows the selected call and put after opening.
+- Added optional NIFTY and SENSEX observations across six strategies, independent afternoon evaluation and per-strategy evidence gates in the journal. All new workers default off.
+- Added [post-close maintenance](docs/astra/phase-i.md) for the temporary catalogue and redundant pair payloads. Preserved opening diagnostics, replay evidence, historical research and existing retention policies.
+
 ## Unreleased · 2026-12-23 · AlphaForge and ASTRA
 
 - Combined the chart terminal, historical navigation, strategy research, Signal Lab, order flow and alternative entry rules with Dot's indicator and the optional ASTRA replay and S5 observations.

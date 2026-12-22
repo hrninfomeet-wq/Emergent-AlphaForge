@@ -8,6 +8,11 @@ source of truth; this file says where to look and what will bite you. Rewritten 
 live work board) → the domain doc you need from [§5](#5-where-to-go-deep). Before trusting any number
 the app produces, read [`BACKTEST_INTEGRITY_AUDIT.md`](BACKTEST_INTEGRITY_AUDIT.md).
 
+**2026-12-23 · [Phase I observations](astra/phase-i.md).** The later-weekly recorder has
+been retired in source. The shared observation clock is optional and separate from S5.
+Read the data gates and cleanup boundaries before enabling it. Source integration does
+not replace the installed application.
+
 **2026-12-23 · [Phase H source consolidation](astra/phase-h.md).** The origin-based
 line combines the existing chart terminal, data services, Signal Lab, alternate
 entries, Adaptive Reversal Zones and ASTRA. Use the current [board](AGENT_TODO.md)

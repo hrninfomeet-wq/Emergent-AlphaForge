@@ -10,6 +10,14 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA I · shared observation · 23 December 2026
+
+[Activation, storage and validation](astra/phase-i.md). This update supersedes the Phase H plan to retain the active later-weekly recorder. It is a source release only.
+
+- [x] Retired the standalone task. Kept S5 current-expiry discovery and complete opening evidence. Added independent clocks, reason-coded observations for S1–S6 and a manual journal view for both indices.
+- [x] Tested bounded post-session maintenance against disposable MongoDB. Verified that the opening and selected-pair replay remain usable after raw copies are compacted. The backend and frontend checkpoints are 015abf1 and 24c9160.
+- [ ] On a separately authorized rollout, check the public pre-open master and the observed gate reasons. Verify timed OI and delta, supporting futures volume, dated basket and cycle provenance and expiry quote quality before making claims about availability. Never substitute another expiry or treat missing data as a zero reading.
+
 ### ASTRA H · combined source ready for review · 23 December 2026
 
 [Scope, checks and handoff](astra/phase-h.md). Checkpoints 55d4af6 (service integration), 9b4236c (charts and authoring) and a836d37 (existing safety checks) follow f5934a7. The original 118 local commits and private operational notes stay separate. This entry supersedes earlier instructions to keep the two application variants in parallel.
