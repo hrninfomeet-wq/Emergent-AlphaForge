@@ -1,8 +1,28 @@
 import { drawingStorageKey } from "../../lib/chartModel";
-import { INDEX_SHORTCUTS, matchingPositions, positionFresh, readDrawingEnvelope, saveDrawingEnvelope, sessionQuote, streamFreshness } from "./chartPresentation";
+import { applyDrag, finishPlacement } from "lightweight-charts-drawing";
+import { INDEX_SHORTCUTS, matchingPositions, pluginDrawings, positionFresh, readDrawingEnvelope, saveDrawingEnvelope, sessionQuote, streamFreshness } from "./chartPresentation";
 const instrument = INDEX_SHORTCUTS[0];
 const now = 100000;
 beforeEach(() => localStorage.clear());
+
+test.each([["long-position", 1], ["short-position", -1]])("%s retains independently dragged risk, reward and time span", (kind, direction) => {
+  const coords = { pipSize: () => .05, yToPrice: y => 300-y, priceToY: p => 300-p,
+    timeToBarIndex: t => t/60, barIndexToTime: i => i*60, timeToX: t => t/6, xToTime: x => x*6, bars: () => [] };
+  const entry = { time: 600, price: 200 };
+  let drawing = { id: kind, ...finishPlacement(kind, [entry], coords, { w: 400, h: 200 }) };
+  for (const [handleIndex, price] of [[2, entry.price-direction*7], [3, entry.price+direction*17]]) {
+    const startScreen = drawing.points.map(p => ({ x: coords.timeToX(p.time), y: coords.priceToY(p.price) }));
+    drawing = applyDrag({ id: kind, start: drawing, startCursor: startScreen[0], startScreen,
+      mode: { hit: "handle", handleIndex }, active: true }, { x: startScreen[0].x, y: coords.priceToY(price) }, coords, p => p);
+  }
+  expect(saveDrawingEnvelope(localStorage, instrument, [drawing]).ok).toBe(true);
+  const [restored] = pluginDrawings(readDrawingEnvelope(localStorage, instrument).drawings);
+  expect(restored.points).toEqual([entry, { time: 960, price: entry.price }]);
+  expect(restored.style).toMatchObject({ stopLevel: 7, profitLevel: 17, positionStats: { qty: false, tpAmount: false } });
+  // A malformed distance cannot silently turn into the plugin's automatic 1:1 projection.
+  expect(saveDrawingEnvelope(localStorage, instrument, [{ ...drawing, style: { ...drawing.style, profitLevel: 0 } }]).ok).toBe(false);
+  expect(pluginDrawings(readDrawingEnvelope(localStorage, instrument).drawings)[0]).toEqual(restored);
+});
 
 const quoteNow = Date.parse("2026-11-02T05:00:00Z");
 const quoteSnapshot = (last_price = 21231.10, close_price = 21000, ts = quoteNow) => ({

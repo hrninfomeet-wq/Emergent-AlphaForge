@@ -31,8 +31,8 @@ function pinnedTerms(tape, result, symbol) {
   return byKey;
 }
 
-export function astraView(saved, subject, bars, now, replay) {
-  const scope = s5Window(subject, now, replay);
+export function astraView(saved, subject, bars, now, replay, historyCandle) {
+  const scope = s5Window(subject, now, replay, historyCandle);
   if (!scope) return { message: "Waiting for a confirmed chart time." };
   const { result, tape } = saved;
   const { symbol, as_of_ms: cursor } = scope;
@@ -76,7 +76,7 @@ function contextFor(result, signal, cutoff) {
   return [...latest.values()].sort((a, b) => a.decision_ms - b.decision_ms);
 }
 
-export function useAstraOverlay(subject, bars, now, replay) {
+export function useAstraOverlay(subject, bars, now, replay, historyCandle) {
   const [enabled, setEnabled] = useState(false);
   const [snapshot, setSnapshot] = useState(null);
   const [selected, select] = useState(null);
@@ -97,7 +97,7 @@ export function useAstraOverlay(subject, bars, now, replay) {
   }, [enabled]);
   const toggle = value => { setEnabled(value); select(null); setSnapshot(null); };
   const saved = enabled ? snapshot?.saved : null;
-  const view = saved ? astraView(saved, subject, bars, now, replay)
+  const view = saved ? astraView(saved, subject, bars, now, replay, historyCandle)
     : { message: snapshot?.warning || "No saved replay. Run a simulation in the journal." };
   const detail = view.signals?.find(row => row.event.id === selected)?.event;
   const choices = Array.isArray(selected) && view.signals?.filter(row => selected.includes(row.event.id));

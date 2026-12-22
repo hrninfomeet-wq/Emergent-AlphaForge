@@ -153,7 +153,8 @@ def test_promotion_ui_keeps_all_saved_runs_and_acknowledgment_recovery_reachable
     live = open(os.path.join(_FRONTEND, "pages", "LiveSignals.jsx"), encoding="utf-8").read()
     optimizer = open(os.path.join(_FRONTEND, "pages", "Optimizer.jsx"), encoding="utf-8").read()
     assert "listBacktestRuns(200)" in live
-    assert "api.getBacktestRun(runId)" in live
+    assert "loadBacktestSource(form.source_id, api.getBacktestRun, setRunSource)" in live
+    assert 'form.source_type !== "backtest_run" || runSourceReady' in live
     assert "acknowledgment_required" in live
     assert "setStep(3)" in live
     assert "LIVE REAL-MONEY" in live

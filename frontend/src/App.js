@@ -18,6 +18,7 @@ import SavedPresets from "@/pages/SavedPresets";
 import LiveSignals from "@/pages/LiveSignals";
 import LiveTrading from "@/pages/LiveTrading";
 const ChartTerminal = lazy(() => import("@/pages/ChartTerminal"));
+const SignalLab = lazy(() => import("@/pages/SignalLab"));
 
 function App() {
   return (
@@ -42,8 +43,10 @@ function AppShell() {
         <Layout>
           <Routes>
             <Route path="/" element={<Dashboard />} />
+            <Route path="/chart" element={<Navigate to="/charts" replace />} />
             <Route path="/charts" element={<Suspense fallback={<div className="text-sm text-dim">Loading charts…</div>}><ChartTerminal /></Suspense>} />
             <Route path="/backtest" element={<BacktestLab />} />
+            <Route path="/signal-lab" element={<Suspense fallback={<div>Loading Signal Lab…</div>}><SignalLab /></Suspense>} />
             <Route path="/strategies" element={<StrategyLibrary />} />
             <Route path="/warehouse" element={<DataWarehouse />} />
             <Route path="/checklist" element={<PreTradeChecklist />} />

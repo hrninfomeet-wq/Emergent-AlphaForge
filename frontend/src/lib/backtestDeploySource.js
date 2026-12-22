@@ -54,9 +54,9 @@ export function backtestSourceConfig(run) {
   const engine = ob.engine_params || ob.premium_trigger_config || {};
   const ex = {
     moneyness, lots, sizing_config: sizing,
-    // The premium session engine loads sessions directly and does not apply the
-    // pairing form's DTE filter. Do not turn an ignored request into a new gate.
-    dte_filter: premium ? [] : dteValues(request.dte_filter),
+    // Older premium runs echoed the request but never applied it. Transfer
+    // only the policy actually measured by the native simulator.
+    dte_filter: dteValues(premium ? ob.data?.dte_filter?.filter : request.dte_filter),
     exit_mode: premium ? "premium_trigger_config" : (ob.exit_mode || request.exit_mode || "spot_exit"),
     cost_config: copy(ob.cost_config) || { enabled: false },
     // Premium-native apply_costs_to_trade models spread without point-slippage

@@ -10,6 +10,9 @@ jest.mock("../../lib/api", () => ({ apiClient: { get: jest.fn(), post: jest.fn()
 jest.mock("./useChartData", () => instrument => ({ instrument, bars: mockBars, positions: [], warnings: [] }));
 jest.mock("./useChartAnalysis", () => ({ __esModule: true, ...jest.requireActual("./useChartAnalysis"),
   default: () => ({ strategyIds: [] }) }));
+jest.mock("./useBarReplay", () => () => mockReplay);
+// Keep the existing chart journal's independent stream out of the S5 GET assertions.
+jest.mock("./OptionSignalJournal", () => ({ useOptionSignalJournal: () => ({ items: [] }), CompactResearchState: () => null }));
 jest.mock("./ChartCanvas", () => ({ s5Signals, onSelectS5 }) => <div>
   {s5Signals?.length > 1 && <button type="button" data-test="shared"
     onClick={() => onSelectS5(s5Signals.map(row => row.event.id))}>Shared</button>}
@@ -134,7 +137,7 @@ test("v2 requires a real pinned date, exact DTE and a matching contract on openi
 let host, root, mockReplay;
 const trading = { requestChange: jest.fn(), prepare: jest.fn(), confirm: jest.fn() };
 const render = (time = now, instrument = index) => act(async () => {
-  root.render(<ChartTile replay={mockReplay} tile={{ instrument, timeframe: "1m", configs: [] }} index={0} now={time}
+  root.render(<ChartTile tile={{ instrument, timeframe: "1m", configs: [] }} index={0} now={time}
     active trading={{ ...trading, instant: true, mode: "live" }} tradingRows={[]} onData={jest.fn()} onActivate={jest.fn()} />);
 });
 const toggle = () => act(async () => { host.querySelector('[aria-label="S5 current expiry observations"]').click(); });

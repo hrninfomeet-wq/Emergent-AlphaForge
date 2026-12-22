@@ -1,12 +1,20 @@
 // Presentation-only chart data. No broker state or strategy parameters live here.
 const LAST_UTC_SECOND = 253402300799; // 9999-12-31T23:59:59Z; rejects present-day milliseconds.
-const DEFAULT_MAX_BARS = 10000;
+export const DEFAULT_MAX_BARS = 10000;
 const DRAWING_VERSION = 1;
 const DRAWING_ANCHORS = Object.freeze({
   "horizontal-line": 1, "horizontal-ray": 1, "vertical-line": 1, text: 1,
   "arrow-mark-up": 1, "arrow-mark-down": 1,
   "trend-line": 2, ray: 2, arrow: 2, rectangle: 2, "fib-retracement": 2,
+  "long-position": 2, "short-position": 2,
   "date-and-price-range": 2,
+});
+
+export const isPositionDrawing = type => type === "long-position" || type === "short-position";
+// Manual projections describe chart price geometry. The plugin's default
+// Qty, Amount and PnL labels assume a synthetic account balance and risk.
+export const POSITION_DRAWING_STATS = Object.freeze({
+  qty: false, openClosePL: false, tpAmount: false, slAmount: false, tpPL: false, slPL: false,
 });
 
 function finiteNumber(value) {
@@ -143,9 +151,18 @@ export function normalizeDrawings(rows, instrument) {
     if (!Array.isArray(sourceAnchors) || sourceAnchors.length !== required) continue;
     const anchors = sourceAnchors.map(anchor => ({ time: utcSecond(anchor?.time), price: finiteNumber(anchor?.price) }));
     if (anchors.some(anchor => anchor.time === null || anchor.price === null)) continue;
+    const style = normalizeStyle(row.style);
+    if (isPositionDrawing(type)) {
+      // The second time anchor controls width. The vertical handles are
+      // independent price distances and cannot be recovered from that anchor.
+      const stop = finiteNumber(row.style?.stopLevel);
+      const target = finiteNumber(row.style?.profitLevel);
+      if (!(stop > 0 && target > 0)) continue;
+      Object.assign(style, { stopLevel: stop, profitLevel: target, positionStats: POSITION_DRAWING_STATS });
+    }
     drawings.set(id, {
       schema_version: DRAWING_VERSION, id, type,
-      instrument: { ...identity }, anchors, style: normalizeStyle(row.style),
+      instrument: { ...identity }, anchors, style,
     });
   }
   return [...drawings.values()];

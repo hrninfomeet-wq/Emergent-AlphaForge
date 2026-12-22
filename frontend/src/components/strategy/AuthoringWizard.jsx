@@ -4,6 +4,7 @@ import { api } from "@/lib/api";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -53,6 +54,24 @@ function coerceValue(v) {
   return s;
 }
 
+function readGroups(rules = []) {
+  if (!rules.length) return [];
+  const groups = rules[0].all_of ? rules.map(g => g.all_of) : [rules];
+  return groups.map(group => group.map(c => ({
+    left: c.left ?? "", op: c.op ?? "", right: String(c.right ?? ""), label: c.label ?? "",
+  })));
+}
+
+function writeGroups(groups) {
+  const rows = groups.map(group => group.map(c => ({
+    left: c.left, op: c.op, right: coerceValue(c.right),
+    ...(c.label.trim() ? { label: c.label.trim() } : {}),
+  })));
+  return rows.length === 1 ? rows[0] : rows.map(all_of => ({ all_of }));
+}
+
+const incomplete = c => !c.left || !c.op || !c.right.trim();
+
 const inputCls =
   "text-xs px-2 py-1.5 rounded-md bg-bg-2 border border-line text-foreground focus:outline-none focus:ring-1 focus:ring-info w-full";
 const labelCls = "text-[10px] uppercase tracking-wider text-dimmer mb-1 block";
@@ -70,8 +89,9 @@ export default function AuthoringWizard({ open, onOpenChange, onInstalled }) {
 
   // Parameters / conditions
   const [params, setParams] = useState([]);
-  const [entryCe, setEntryCe] = useState([emptyCond()]);
+  const [entryCe, setEntryCe] = useState([]);
   const [entryPe, setEntryPe] = useState([]);
+  const [specContext, setSpecContext] = useState({});
 
   // Gates
   const [skipRegimes, setSkipRegimes] = useState([]);
@@ -94,6 +114,8 @@ export default function AuthoringWizard({ open, onOpenChange, onInstalled }) {
   // round-tripped here is silently discarded between generation and install.
   const [premiumTrigger, setPremiumTrigger] = useState(null);
   const isPremiumTrigger = !!premiumTrigger;
+  const incompleteEntry = !isPremiumTrigger &&
+    [...entryCe, ...entryPe].some(group => group.some(incomplete));
   const [aiErrors, setAiErrors] = useState([]);
   const [providers, setProviders] = useState([]);          // [{id,label,configured}]
   const [provider, setProvider] = useState("");            // selected id
@@ -181,15 +203,6 @@ export default function AuthoringWizard({ open, onOpenChange, onInstalled }) {
         return row;
       });
 
-    const cleanConds = (list) =>
-      list
-        .filter((c) => !(String(c.left).trim() === "" && String(c.op).trim() === "" && String(c.right).trim() === ""))
-        .map((c) => {
-          const cond = { left: c.left, op: c.op, right: coerceValue(c.right) };
-          if (String(c.label).trim() !== "") cond.label = String(c.label).trim();
-          return cond;
-        });
-
     const exitsOut = {};
     for (const f of EXIT_FIELDS) {
       const raw = exits[f.key];
@@ -197,13 +210,14 @@ export default function AuthoringWizard({ open, onOpenChange, onInstalled }) {
     }
 
     const spec = {
+      ...specContext,
       id: id.trim(),
       name: name.trim(),
-      version: "1.0.0",
+      version: specContext.version || "1.0.0",
       description: description.trim(),
       params: cleanParams,
-      entry_ce: cleanConds(entryCe),
-      entry_pe: cleanConds(entryPe),
+      entry_ce: writeGroups(entryCe),
+      entry_pe: writeGroups(entryPe),
       gate_skip_regimes: skipRegimes,
       exits: exitsOut,
     };
@@ -238,17 +252,12 @@ export default function AuthoringWizard({ open, onOpenChange, onInstalled }) {
       }))
     );
 
-    const mapConds = (list) =>
-      (list || []).map((c) => ({
-        left: c.left ?? "",
-        op: c.op ?? "",
-        right: c.right != null ? String(c.right) : "",
-        label: c.label ?? "",
-      }));
-    setEntryCe(mapConds(spec.entry_ce).length > 0 ? mapConds(spec.entry_ce) : [emptyCond()]);
-    setEntryPe(mapConds(spec.entry_pe));
-
-    setPremiumTrigger(spec.premium_trigger || null);
+    setEntryCe(readGroups(spec.entry_ce));
+    setEntryPe(readGroups(spec.entry_pe));
+    // Keep scope and indicator dependencies when editing an AI-created setup.
+    const keys = ["version", "supported_instruments", "supported_modes", "supported_timeframes",
+      "required_features", "required_data"];
+    setSpecContext(Object.fromEntries(keys.filter(k => spec[k] != null).map(k => [k, spec[k]])));
     // Capture the config the AI generated. Without this the whole block is lost
     // the moment it arrives, and the strategy silently installs as an ordinary
     // (non-trading) one.
@@ -386,14 +395,11 @@ export default function AuthoringWizard({ open, onOpenChange, onInstalled }) {
   const setParamField = (i, field, value) =>
     setParams((p) => p.map((row, idx) => (idx === i ? { ...row, [field]: value } : row)));
 
-  // ---- Condition row helpers (shared by CE/PE) ----
-  const condOps = (list, setList) => ({
-    add: () => setList([...list, emptyCond()]),
-    remove: (i) => setList(list.filter((_, idx) => idx !== i)),
-    set: (i, field, value) => setList(list.map((row, idx) => (idx === i ? { ...row, [field]: value } : row))),
-  });
-  const ceOps = condOps(entryCe, setEntryCe);
-  const peOps = condOps(entryPe, setEntryPe);
+  function editRules(setGroups, groups) {
+    setGroups(groups);
+    setPreview(null);
+    setOverwritePending(false);
+  }
 
   const toggleRegime = (r) =>
     setSkipRegimes((cur) => (cur.includes(r) ? cur.filter((x) => x !== r) : [...cur, r]));
@@ -411,6 +417,9 @@ export default function AuthoringWizard({ open, onOpenChange, onInstalled }) {
           <DialogTitle className="text-sm font-semibold uppercase tracking-wider text-dim">
             New Strategy
           </DialogTitle>
+          <DialogDescription className="sr-only">
+            Define and preview an entry strategy. Match all conditions within a group or any alternative group.
+          </DialogDescription>
         </DialogHeader>
 
         {installedId ? (
@@ -893,8 +902,9 @@ export default function AuthoringWizard({ open, onOpenChange, onInstalled }) {
             <ConditionSection
               title="Entry — Calls (CE)"
               testid="ce"
-              list={entryCe}
-              ops={ceOps}
+              groups={entryCe}
+              onChange={groups => editRules(setEntryCe, groups)}
+              disabled={busy}
               columns={columns}
               opsList={ops}
             />
@@ -903,11 +913,15 @@ export default function AuthoringWizard({ open, onOpenChange, onInstalled }) {
             <ConditionSection
               title="Entry — Puts (PE)"
               testid="pe"
-              list={entryPe}
-              ops={peOps}
+              groups={entryPe}
+              onChange={groups => editRules(setEntryPe, groups)}
+              disabled={busy}
               columns={columns}
               opsList={ops}
             />
+            {entryCe.length > 0 && entryPe.length > 0 && (
+              <p className="text-xs text-dim">If calls and puts both match on the same bar, the engine skips the entry.</p>
+            )}
           </>
         )}
 
@@ -989,10 +1003,11 @@ export default function AuthoringWizard({ open, onOpenChange, onInstalled }) {
         )}
 
         {/* Footer */}
+        {incompleteEntry && <p className="text-xs text-amber-300" role="status">Complete or remove unfinished entry conditions before previewing or installing.</p>}
         <div className="flex items-center justify-end gap-2 pt-1">
           <button
             onClick={onPreview}
-            disabled={busy}
+            disabled={busy || incompleteEntry}
             className="text-xs font-medium px-3 py-1.5 rounded-md bg-bg-2 border border-line text-foreground disabled:opacity-50"
             data-testid="author-preview-btn"
           >
@@ -1001,7 +1016,7 @@ export default function AuthoringWizard({ open, onOpenChange, onInstalled }) {
           {overwritePending ? (
             <button
               onClick={() => doInstall(true)}
-              disabled={busy}
+              disabled={busy || incompleteEntry}
               className="text-xs font-semibold px-3 py-1.5 rounded-md bg-amber-500/15 border border-amber-500/50 text-foreground disabled:opacity-50"
               data-testid="author-overwrite-btn"
             >
@@ -1010,7 +1025,7 @@ export default function AuthoringWizard({ open, onOpenChange, onInstalled }) {
           ) : (
             <button
               onClick={() => doInstall(false)}
-              disabled={busy || (ruleSet && ruleSet.decision === "REJECT")}
+              disabled={busy || incompleteEntry || (ruleSet && ruleSet.decision === "REJECT")}
               className="text-xs font-semibold px-3 py-1.5 rounded-md bg-info/15 border border-info/50 text-foreground disabled:opacity-50"
               data-testid="author-install-btn"
             >
@@ -1062,51 +1077,84 @@ export default function AuthoringWizard({ open, onOpenChange, onInstalled }) {
   );
 }
 
-function ConditionSection({ title, testid, list, ops, columns, opsList }) {
+function ConditionSection({ title, testid, groups, onChange, columns, opsList, disabled }) {
+  function replaceGroup(index, rows) {
+    // Removing the last row deletes the alternative. Empty groups never match.
+    onChange(groups.map((g, i) => i === index ? rows : g).filter(g => g.length));
+  }
+  const addGroup = () => onChange([...groups, [emptyCond()]]);
+  const buttonCls = "text-[11px] text-info inline-flex items-center gap-1 disabled:opacity-50";
+  const describe = c => incomplete(c) ? "…" : [c.left, c.op.replace(/_/g, " "), coerceValue(c.right)].join(" ");
   return (
-    <div className={sectionCls}>
-      <div className="flex items-center justify-between">
-        <div className="text-[10px] uppercase tracking-wider text-dim">{title}</div>
-        <button onClick={ops.add} className="text-[11px] text-info flex items-center gap-1" data-testid={`author-add-${testid}`}>
-          <Plus className="w-3 h-3" /> Add condition
+    <fieldset disabled={disabled} className={sectionCls} aria-label={title}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-[11px] uppercase tracking-wider text-dim font-semibold">{title}</div>
+        <button type="button" onClick={addGroup} className={buttonCls}
+          data-testid={groups.length ? `author-or-${testid}` : `author-add-${testid}`}>
+          <Plus className="w-3 h-3" /> {groups.length ? "OR group" : "Add condition"}
         </button>
       </div>
-      {list.length === 0 && <div className="text-[11px] text-dimmer">No conditions.</div>}
-      {list.map((c, i) => (
-        <div key={i} className="flex items-end gap-2" data-testid={`author-cond-${testid}-${i}`}>
-          <div className="flex-1">
-            <label className={labelCls}>left</label>
-            <select value={c.left} onChange={(e) => ops.set(i, "left", e.target.value)} className={inputCls}>
-              <option value="">—</option>
-              {columns.map((col) => <option key={col} value={col}>{col}</option>)}
-            </select>
+      {!groups.length && <div className="text-[11px] text-dimmer">No entry on this side.</div>}
+      {groups.map((group, g) => {
+        const key = g === 0 ? testid : `${testid}-${g}`;
+        return (
+          <div key={g} className="space-y-2">
+            {g > 0 && <div className="flex items-center gap-2 text-[10px] font-semibold text-info">
+              <span className="flex-1 border-t border-line" />OR<span className="flex-1 border-t border-line" />
+            </div>}
+            <div className="rounded-md border border-line p-2 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] text-dim">Group {g + 1} · Match all</span>
+                <button type="button" onClick={() => replaceGroup(g, [...group, emptyCond()])}
+                  className={buttonCls} data-testid={`author-add-${key}`}>
+                  <Plus className="w-3 h-3" /> AND condition
+                </button>
+              </div>
+              {group.map((c, i) => {
+                const set = (field, value) => replaceGroup(g,
+                  group.map((row, index) => index === i ? { ...row, [field]: value } : row));
+                return (
+                  <div key={i} className="grid grid-cols-2 sm:grid-cols-[1fr_0.85fr_1fr_1fr_auto] items-end gap-2"
+                    data-testid={`author-cond-${key}-${i}`}>
+                    <label className="min-w-0"><span className={labelCls}>Indicator</span>
+                      <select value={c.left} onChange={e => set("left", e.target.value)} className={inputCls}>
+                        <option value="">Choose…</option>
+                        {c.left && !columns.includes(c.left) && <option value={c.left}>{c.left}</option>}
+                        {columns.map(col => <option key={col} value={col}>{col}</option>)}
+                      </select>
+                    </label>
+                    <label className="min-w-0"><span className={labelCls}>Operator</span>
+                      <select value={c.op} onChange={e => set("op", e.target.value)} className={inputCls}>
+                        <option value="">Choose…</option>
+                        {opsList.map(op => <option key={op} value={op}>{op.replace(/_/g, " ")}</option>)}
+                      </select>
+                    </label>
+                    <label className="min-w-0"><span className={labelCls}>Compare with</span>
+                      <input value={c.right} list={`author-columns-${testid}`} placeholder="55 or ema9"
+                        onChange={e => set("right", e.target.value)} className={inputCls} />
+                    </label>
+                    <label className="min-w-0"><span className={labelCls}>Reason</span>
+                      <input value={c.label} placeholder="Optional" onChange={e => set("label", e.target.value)} className={inputCls} />
+                    </label>
+                    <button type="button" onClick={() => replaceGroup(g, group.filter((_, j) => j !== i))}
+                      className="text-dimmer hover:text-rose-300 h-[30px] px-1" aria-label="Remove condition">
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           </div>
-          <div className="w-24">
-            <label className={labelCls}>op</label>
-            <select value={c.op} onChange={(e) => ops.set(i, "op", e.target.value)} className={inputCls}>
-              <option value="">—</option>
-              {opsList.map((op) => <option key={op} value={op}>{op}</option>)}
-            </select>
-          </div>
-          <div className="flex-1">
-            <label className={labelCls}>right</label>
-            <input
-              value={c.right}
-              onChange={(e) => ops.set(i, "right", e.target.value)}
-              placeholder="ema9 / 55 / param:rsi_thr"
-              className={inputCls}
-            />
-            <div className="text-[9px] text-dimmer mt-0.5">a number, a column name, or param:NAME</div>
-          </div>
-          <div className="flex-1">
-            <label className={labelCls}>label</label>
-            <input value={c.label} onChange={(e) => ops.set(i, "label", e.target.value)} className={inputCls} />
-          </div>
-          <button onClick={() => ops.remove(i)} className="text-dimmer hover:text-rose-300 h-[30px] px-1" aria-label="Remove condition">
-            <X className="w-4 h-4" />
-          </button>
+        );
+      })}
+      {groups.length > 0 && <>
+        <datalist id={`author-columns-${testid}`}>{columns.map(col => <option key={col} value={col} />)}</datalist>
+        <p className="text-[11px] text-dimmer">Compare with a number, another indicator or param:NAME.</p>
+        <div className="text-xs font-mono bg-bg-0 rounded-md p-2 break-words" data-testid={`author-rule-${testid}`}>
+          <span className="text-info uppercase">{testid} </span>
+          {groups.map(group => "(" + group.map(describe).join(" AND ") + ")").join(" OR ")}
         </div>
-      ))}
-    </div>
+      </>}
+    </fieldset>
   );
 }

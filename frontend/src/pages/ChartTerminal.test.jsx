@@ -124,6 +124,25 @@ async function maximizeTerminal(surface, native) {
   await click(buttonWithLabel('Maximize chart layout'));
 }
 
+test('maximized Layout reveals workspace settings and Escape closes it before restoring', async () => {
+  await act(async () => root.render(<ChartTerminal />));
+  const surface = container.querySelector('[data-testid="chart-terminal"]');
+  await maximizeTerminal(surface, false);
+  expect(surface.querySelector('.chart-layout-controls')).toBeNull();
+
+  const trigger = surface.querySelector('.chart-layout-picker > button');
+  await click(trigger);
+  const menu = surface.querySelector('[role="dialog"]');
+  await click(menu.querySelector('input[type="checkbox"]'));
+  await click(menu.querySelector('input[value="white"]'));
+
+  expect(JSON.parse(localStorage.getItem(LAYOUT_KEY))).toMatchObject({ syncSymbol: true, chartBackground: 'white' });
+  await pressEscape();
+  expect(surface.querySelector('[role="dialog"]')).toBeNull();
+  expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  expect(surface.classList.contains('chart-terminal-window-maximized')).toBe(true);
+});
+
 test('each chart can enter and restore fullscreen while the layout and tile settings stay mounted', async () => {
   await renderColumns();
   const tiles = [tileAt(0), tileAt(1)];

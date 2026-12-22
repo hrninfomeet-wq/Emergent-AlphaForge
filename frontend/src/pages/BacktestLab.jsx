@@ -25,6 +25,7 @@ import { buildPerformanceSeries, displayTrades, isPremiumNative, joinOptionLegs,
 import { NumberSliderInput } from "@/components/NumberSliderInput";
 import BacktestRunJournal from "@/components/BacktestRunJournal";
 import ResearchComparison from "@/components/backtest/ResearchComparison";
+import OptionSignalReplay from "@/components/backtest/OptionSignalReplay";
 import { Play, Save, Filter, ChevronDown, ChevronRight, ChevronsUpDown, ArrowUp, ArrowDown, Download, FileJson, FileText, FolderOpen, ShieldCheck, Loader2, AlertTriangle, HelpCircle, Rocket } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { dateToMs, msToDate } from "@/lib/time";
@@ -897,6 +898,8 @@ export default function BacktestLab() {
 
   return (
     <div className="space-y-3" data-testid="backtest-lab-page">
+    <OptionSignalReplay key={searchParams.toString()} expanded={searchParams.get("tab") === "option-signals"}
+      symbol={searchParams.get("symbol")} date={searchParams.get("date")} />
     <div className="grid grid-cols-1 lg:grid-cols-[320px_minmax(0,1fr)] gap-3">
       {/* LEFT: Setup Panel */}
       <aside className="space-y-3">
@@ -2423,13 +2426,15 @@ function OptionBacktestCard({ optionBacktest }) {
       )}
 
       {/* DTE filter summary: how many sessions matched the selected DTE. */}
-      {data.dte_filter && data.dte_filter.filter && data.dte_filter.filter !== "all" && (
+      {data.dte_filter?.filter != null && data.dte_filter.filter !== "all" && (
         <div className="mb-3 rounded-md border border-line bg-bg-2 p-2 flex flex-wrap items-center gap-3 text-[11px]" data-testid="option-dte-summary">
-          <span className="text-dim">DTE filter: <span className="font-mono text-foreground uppercase">{data.dte_filter.filter}</span></span>
+          <span className="text-dim">DTE <span className="font-mono text-foreground uppercase">{[].concat(data.dte_filter.filter).join(", ")}</span></span>
           <span className="text-dimmer font-mono">
-            {fmtInt(data.dte_filter.matched_trades || 0)} of {fmtInt(data.dte_filter.input_trades || 0)} spot signals matched
+            {data.dte_filter.input_sessions != null
+              ? `${fmtInt(data.dte_filter.matched_sessions)} of ${fmtInt(data.dte_filter.input_sessions)} sessions matched · ${fmtInt(data.dte_filter.unknown_sessions)} unknown`
+              : `${fmtInt(data.dte_filter.matched_trades || 0)} of ${fmtInt(data.dte_filter.input_trades || 0)} spot signals matched`}
           </span>
-          {(data.dte_filter.matched_trades || 0) === 0 && (
+          {(data.dte_filter.matched_sessions ?? data.dte_filter.matched_trades) === 0 && (
             <span className="text-warning">No signals fell on this DTE in the window — widen the date range or pick another DTE.</span>
           )}
         </div>

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   Home, LineChart, Database, ListChecks, BookOpen,
   Briefcase, Gauge, Activity, FlaskConical, Library,
-  Zap, Monitor, Moon, Sun, Loader2, Bookmark,
+  Zap, Monitor, Moon, Sun, Loader2, Bookmark, ScanLine,
 } from "lucide-react";
 import { useTheme } from "@/lib/theme";
 import { useJobs } from "@/lib/jobs";
@@ -26,6 +26,7 @@ const NAV_GROUPS = [
     label: "Research",
     items: [
       { to: "/backtest", label: "Backtest Lab", icon: FlaskConical, testid: "nav-backtest" },
+      { to: "/signal-lab", label: "Signal Lab", icon: ScanLine, testid: "nav-signal-lab" },
       { to: "/strategies", label: "Strategy Library", icon: Library, testid: "nav-strategies" },
       { to: "/warehouse", label: "Data Warehouse", icon: Database, testid: "nav-warehouse" },
       { to: "/optimizer", label: "Optimizer", icon: Gauge, testid: "nav-optimizer" },
@@ -230,6 +231,7 @@ function pageTitle(path) {
   switch (path) {
     case "/": return "Dashboard";
     case "/backtest": return "Backtest Lab";
+    case "/signal-lab": return "Signal Lab";
     case "/strategies": return "Strategy Library";
     case "/warehouse": return "Data Warehouse";
     case "/checklist": return "Pre-Trade Checklist";

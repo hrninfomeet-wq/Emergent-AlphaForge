@@ -417,7 +417,7 @@ export default function WarehouseChart() {
           <div className="mb-2 rounded-md border border-amber-900 bg-amber-950/30 p-2 text-[11px] text-warning flex items-start gap-2" data-testid="chart-gap-banner">
             <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
             <div>
-              <span className="font-semibold">{meta.gap_day_count} day(s)</span> in this window have missing 1m candles (&lt; 375/session).
+              <span className="font-semibold">{meta.gap_day_count} day(s)</span> in this window have missing 1m candles for their dated trading sessions.
               <span className="text-dimmer"> e.g. </span>
               {meta.gaps.slice(0, 4).map((g, i) => (
                 <span key={g.date} className="font-mono">
@@ -455,7 +455,7 @@ export default function WarehouseChart() {
         <div className="mt-2 text-[10px] text-dimmer font-mono">
           {instrument} · {timeframe} · {fmtInt(meta.bar_count)} bars · stored warehouse data
           {" · full stored range"}
-          <span data-testid="chart-session-note"> · Axis: IST · regular session 09:15-15:30 (index frozen 15:15-15:30 from 2026-08-03; F&O to 15:40) · blue dots mark session opens</span>
+          <span data-testid="chart-session-note"> · Axis: IST · index trading hours follow the exchange calendar · blue dots mark session opens</span>
         </div>
       </div>
     </div>

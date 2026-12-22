@@ -1,13 +1,18 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CandlestickSeries, createChart, createSeriesMarkers, CrosshairMode, HistogramSeries, LineSeries, LineStyle } from "lightweight-charts";
 import { DrawingManager } from "lightweight-charts-drawing";
-import { Crosshair, Minus, MoveVertical, ArrowUpRight, ArrowRight, ArrowUp, ArrowDown, Ruler, TrendingUp, Layers3, Trash2, Maximize, Minimize, ScanLine, Eye, EyeOff } from "lucide-react";
+import { Crosshair, Minus, MoveVertical, ArrowUpRight, ArrowRight, ArrowUp, ArrowDown, Ruler, TrendingUp, Layers3, Trash2, Maximize, Minimize, ScanLine, Eye, EyeOff, SquareArrowUpRight, SquareArrowDownRight } from "lucide-react";
 import { computeIndicators } from "../../lib/chartIndicators";
-import { instrumentIdentity } from "../../lib/chartModel";
+import { instrumentIdentity, isPositionDrawing, POSITION_DRAWING_STATS } from "../../lib/chartModel";
 import { amountText, finiteValue, pluginDrawings, positionFresh, priceText, readDrawingEnvelope, saveDrawingEnvelope, timeText } from "./chartPresentation";
 import ChartOrderLines from "./ChartOrderLines";
 import ChartAnalysisOverlays from "./ChartAnalysisOverlays";
 import ReversalZones from "./ReversalZones";
+import ChartDateJump from "./ChartDateJump";
+import LivePatternDrawings from "./LivePatternDrawings";
+import ResearchSignalCallouts, { PremiumSignalCallouts } from "./ResearchSignalCallouts";
+import OptionSignalOverlays from "./OptionSignalOverlays";
+import OptionBuyProjection from "./OptionBuyProjection";
 import { createRsiPaneLegend } from "./rsiPaneLegend";
 
 import { candlePaint, chartInk, chartPaint } from "./chartTheme";
@@ -25,11 +30,15 @@ const TOOLS = [
   { id: "arrow-mark-down", label: "Arrow down", Icon: ArrowDown },
   { id: "date-and-price-range", label: "Ruler (price and time)", Icon: Ruler },
   { id: "fib-retracement", label: "Fibonacci retracement", Icon: Layers3 },
+  { id: "long-position", label: "Long position projection", Icon: SquareArrowUpRight },
+  { id: "short-position", label: "Short position projection", Icon: SquareArrowDownRight },
 ];
 const ONE_CLICK_TOOLS = new Set(["horizontal-line", "horizontal-ray", "vertical-line", "arrow-mark-up", "arrow-mark-down"]);
 const DRAWING_COLORS = ["#3b82f6", "#fbbf24", "#34d399", "#f472b6", "#f87171", "#ffffff"];
+const EMPTY_STRATEGY_ROWS = [];
 function restyleDrawing(drawing, patch) {
   return { ...drawing, style: { ...drawing.style, ...patch,
+    ...(isPositionDrawing(drawing.kind) ? { positionStats: POSITION_DRAWING_STATS } : {}),
     ...(drawing.style?.levels ? { levels: drawing.style.levels.map(level => ({ ...level,
       ...(patch.color ? { color: patch.color } : {}), ...(patch.width ? { width: patch.width } : {}),
       ...(patch.lineStyle ? { style: patch.lineStyle } : {}) })) } : {}) } };
@@ -88,20 +97,22 @@ function ReceiptMarkers({ chart, series, signals, theme, onSelect, astra = false
 
 /** Owns the imperative chart. A keyed page instance separates every contract
  * and timeframe; durable drawings are shared only by full contract identity. */
-
 export default function ChartCanvas({ instrument, timeframe, chartBackground = "default", bars, configs, volumeAvailable, positions,
-  s5Signals, onSelectS5, astraSignals, onSelectAstra, astraSynthetic, reversalModel,
-  positionsAt, now, loading, loadingOlder, hasMore, loadOlder, error, tradingRows = [], onOrderChange, tradingDisabled = false, onRuntime, onCrosshair, showFullscreenControl = true, analysisData, analysisSettings, analysisSignals }) {
+  positionsAt, now, loading, loadingOlder, hasMore, loadOlder, error, tradingRows = [], onOrderChange, tradingDisabled = false,
+  onRuntime, onCrosshair, showFullscreenControl = true, showDrawingTools = true, analysisData, analysisSettings, patternData, strategyLedger, strategyTick,
+  premiumSignals, journalPlans, journalDetailsOpen, selectedPlan, onSelectPlan, projectionPlan, projectionSpot,
+  s5Signals, onSelectS5, astraSignals, onSelectAstra, astraSynthetic,
+  reversalModel, replaying = false, onReplayPick, replayControls, detailsControl, onDateJump, onOpenDateJump, historyCandle, onReturnLatest }) {
   const themeRef = useRef(chartBackground);
   themeRef.current = chartBackground;
   const host = useRef(null);
   const surface = useRef(null);
   const runtime = useRef(null);
-  const syncCallbacks = useRef({ onRuntime, onCrosshair });
-  syncCallbacks.current = { onRuntime, onCrosshair };
+  const syncCallbacks = useRef({ onRuntime, onCrosshair, onReplayPick });
+  syncCallbacks.current = { onRuntime, onCrosshair, onReplayPick };
   const syncing = useRef(false);
-  const latest = useRef({ bars, loadOlder, hasMore, loadingOlder });
-  latest.current = { bars, loadOlder, hasMore, loadingOlder };
+  const latest = useRef({ bars, loadOlder, hasMore, loadingOlder, historyCandle });
+  latest.current = { bars, loadOlder, hasMore, loadingOlder, historyCandle };
   const [hover, setHover] = useState(null);
   const [tool, setTool] = useState(null);
   const [selection, setSelection] = useState([]);
@@ -114,6 +125,7 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
   const [warning, setWarning] = useState("");
   const [renderError, setRenderError] = useState("");
   const [fullscreen, setFullscreen] = useState(false);
+  const [latestButton, setLatestButton] = useState(null);
   const [orderRuntime, setOrderRuntime] = useState(null);
   const calculated = useMemo(() => {
     const daily = ["1d", "1w"].includes(timeframe);
@@ -131,6 +143,7 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
     let disposed = false;
     const disposers = [];
     setRenderError("");
+    setLatestButton(null);
     try {
       const paint = chartPaint(themeRef.current);
       chart = createChart(host.current, {
@@ -154,7 +167,7 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
         timeInfo: () => ({ timeZone: "Asia/Kolkata", intraday: !["1d", "1w"].includes(timeframe) }) });
       installDrawingTheme(manager, () => themeRef.current);
       let stored;
-      try { stored = readDrawingEnvelope(window.localStorage, instrument); }
+      try { stored = replaying ? { drawings: [], writable: false, warning: "" } : readDrawingEnvelope(window.localStorage, instrument); }
       catch { stored = { drawings: [], writable: false, warning: "Browser storage unavailable. Drawings remain in this tab only." }; }
       manager.importJSON(pluginDrawings(stored.drawings));
       setWarning(stored.warning);
@@ -174,6 +187,7 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
       }), manager.on("visibility", (visible) => setHidden(!visible)));
       const cursor = { logical: null };
       const crosshair = (event) => {
+        if (latest.current.historyCandle && event.time != null && !event.sourceEvent) return;
         cursor.logical = event.logical ?? null;
         setHover(event.time ? event.seriesData.get(candles) || null : null);
         // Mouse leave has no sourceEvent. Clear sibling cursors too; the runtime
@@ -182,19 +196,51 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
       };
       chart.subscribeCrosshairMove(crosshair);
       disposers.push(() => chart.unsubscribeCrosshairMove(crosshair));
+      const pickCandle = event => {
+        if (typeof event.time === "number" && event.seriesData?.has(candles)) syncCallbacks.current.onReplayPick?.(event.time);
+      };
+      chart.subscribeClick(pickCandle);
+      disposers.push(() => chart.unsubscribeClick(pickCandle));
+      const scale = chart.timeScale();
+      const updateLatestButton = (range = scale.getVisibleLogicalRange()) => {
+        if (disposed) return;
+        const time = latest.current.bars.at(-1)?.time;
+        const index = range && time != null ? scale.timeToIndex(time) : null;
+        if (index == null || (index >= range.from && index <= range.to)) {
+          setLatestButton(null);
+          return;
+        }
+        const right = chart.priceScale("right").width() + 8, bottom = scale.height() + 8;
+        setLatestButton(old => old?.right === right && old?.bottom === bottom ? old : { right, bottom });
+      };
       const rangeChanged = (range) => {
+        updateLatestButton(range);
         if (range && range.from < 12 && latest.current.hasMore && !latest.current.loadingOlder) latest.current.loadOlder();
       };
       chart.timeScale().subscribeVisibleLogicalRangeChange(rangeChanged);
       disposers.push(() => chart.timeScale().unsubscribeVisibleLogicalRangeChange(rangeChanged));
       const fitSize = () => {
-        if (!disposed && host.current) chart.resize(host.current.clientWidth || 800, host.current.clientHeight || 540);
+        if (!disposed && host.current) {
+          chart.resize(host.current.clientWidth || 800, host.current.clientHeight || 540);
+          updateLatestButton();
+        }
       };
       if (typeof ResizeObserver !== "undefined") { resize = new ResizeObserver(fitSize); resize.observe(host.current); }
       else { resizeFallback = fitSize; window.addEventListener("resize", fitSize); }
-      runtime.current = { chart, candles, manager, cursor, theme: themeRef.current, indicators: new Map(), priceLines: [], initialized: false, firstTime: null };
+      runtime.current = { chart, candles, manager, cursor, updateLatestButton, theme: themeRef.current, indicators: new Map(), priceLines: [], initialized: false, firstTime: null };
       setOrderRuntime({ chart, series: candles });
-      syncCallbacks.current.onRuntime?.({ setCrosshair(time) {
+      syncCallbacks.current.onRuntime?.({ focusPaperFill(ms) {
+        const bar = crosshairTarget(latest.current.bars, ms / 1000, timeframe);
+        const index = bar && scale.timeToIndex(bar.time);
+        if (index == null) return false;
+        // Stay in the live series. The regular latest-bar button returns to the edge.
+        scale.setVisibleLogicalRange({ from: index - 18, to: index + 18 });
+        chart.clearCrosshairPosition();
+        cursor.logical = null;
+        setHover(null);
+        updateLatestButton();
+        return true;
+      }, setCrosshair(time) {
         syncing.current = true;
         try {
           const bar = crosshairTarget(latest.current.bars, time, timeframe);
@@ -219,7 +265,7 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
     };
     // The page keys this component by full instrument identity and timeframe.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [identity, timeframe]);
+  }, [identity, timeframe, replaying]);
 
   useEffect(() => {
     const r = runtime.current;
@@ -234,16 +280,41 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
     const r = runtime.current;
     if (!r) return;
     try {
-      const visible = r.initialized && r.firstTime !== bars[0]?.time ? r.chart.timeScale().getVisibleRange() : null;
+      const scale = r.chart.timeScale();
+      const replayTime = replaying ? bars.at(-1)?.time : null;
+      const moved = replayTime != null && r.replayTime !== replayTime;
+      const previousRange = moved ? scale.getVisibleLogicalRange() : null;
+      const visible = !replaying && r.initialized && r.firstTime !== bars[0]?.time ? scale.getVisibleRange() : null;
       r.candles.setData(bars);
       if (bars.length && !r.initialized) {
-        r.chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - 100), to: bars.length + 5 });
+        scale.setVisibleLogicalRange({ from: Math.max(0, bars.length - 100), to: bars.length + 5 });
         r.initialized = true;
-      } else if (visible) r.chart.timeScale().setVisibleRange(visible);
+      } else if (moved) {
+        const span = previousRange ? previousRange.to - previousRange.from : 100;
+        const latestIndex = scale.timeToIndex(replayTime) ?? bars.length - 1;
+        scale.setVisibleLogicalRange({ from: latestIndex + 5 - span, to: latestIndex + 5 });
+        r.cursor.logical = null;
+        r.chart.clearCrosshairPosition();
+        setHover(null);
+      } else if (visible) scale.setVisibleRange(visible);
+      r.replayTime = replayTime;
       r.firstTime = bars[0]?.time;
+      r.updateLatestButton();
       r.manager.redraw();
     } catch { setRenderError("The chart rejected candle data. Refresh history before relying on this view."); }
-  }, [bars]);
+  }, [bars, identity, timeframe, replaying]);
+
+  const jumpToLatest = () => {
+    const scale = runtime.current?.chart.timeScale();
+    const range = scale?.getVisibleLogicalRange();
+    const time = latest.current.bars.at(-1)?.time;
+    if (!range || time == null) return;
+    const index = scale.timeToIndex(time);
+    if (index == null) return;
+    // Pan the current window to the actual candle; studies can extend the time scale.
+    const padding = Math.min(scale.options().rightOffset, (range.to - range.from) / 2);
+    scale.scrollToPosition(scale.scrollPosition() + index + padding - range.to, false);
+  };
 
   useEffect(() => {
     const r = runtime.current;
@@ -284,6 +355,29 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
 
   useEffect(() => {
     const r = runtime.current;
+    if (!r || !historyCandle) return;
+    const scale = r.chart.timeScale();
+    const index = scale.timeToIndex(historyCandle.time);
+    if (index == null) return;
+    const range = scale.getVisibleLogicalRange();
+    const half = range ? (range.to - range.from) / 2 : 50;
+    scale.setVisibleLogicalRange({ from: index - half, to: index + half });
+    r.chart.clearCrosshairPosition();
+    r.cursor.logical = index;
+    setHover(null);
+  }, [historyCandle, identity, timeframe]);
+
+  useLayoutEffect(() => {
+    if (!orderRuntime || !historyCandle) return undefined;
+    const marker = createSeriesMarkers(orderRuntime.series, [{
+      time: historyCandle.time, position: "aboveBar", shape: "square",
+      color: chartInk("#829def", chartBackground), text: "Selected candle",
+    }], { autoScale: false });
+    return () => marker.detach();
+  }, [orderRuntime, historyCandle, chartBackground]);
+
+  useEffect(() => {
+    const r = runtime.current;
     if (!r) return;
     r.priceLines.forEach((line) => r.candles.removePriceLine(line));
     r.priceLines = [];
@@ -307,7 +401,12 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
     return () => document.removeEventListener("fullscreenchange", changed);
   }, []);
 
-  const shownBar = hover || bars[bars.length - 1];
+  useEffect(() => {
+    if (!showDrawingTools && tool) runtime.current?.manager.setTool(null);
+  }, [showDrawingTools, tool]);
+
+  const shownBar = (replaying && hover ? bars.find(bar => bar.time === hover.time) : hover) || historyCandle || bars.at(-1);
+  const jumpLabel = historyCandle ? "Jump to end of loaded history" : "Jump to latest bar";
   const drawingStyle = selection.length && selectedStyle ? selectedStyle : defaultDrawingStyle;
   const changeDrawingStyle = patch => {
     const manager = runtime.current?.manager;
@@ -324,39 +423,57 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
     } catch { setWarning("Fullscreen could not be opened in this browser."); }
   };
   return <section className={chartBackground === "white" ? "chart-surface chart-surface-white" : "chart-surface"} ref={surface} aria-label={`${instrument.symbol} ${timeframe} candlestick chart`}>
-    <div className="chart-canvas-toolbar">
-      <div className="chart-tools" role="toolbar" aria-label="Drawing tools">
-        {TOOLS.map(({ id, label, Icon }) => <button type="button" key={id || "cursor"} title={label} aria-label={label} aria-pressed={tool === id}
-          className={tool === id ? "active" : ""} onClick={() => { runtime.current?.manager.select([]); runtime.current?.manager.setTool(id); }}><Icon size={16} /></button>)}
-        <span className="chart-tool-divider" />
-        <button type="button" title={hidden ? "Show drawings" : "Hide drawings"} aria-label={hidden ? "Show drawings" : "Hide drawings"} onClick={() => runtime.current?.manager.setDrawingsVisible(hidden)}>{hidden ? <EyeOff size={16} /> : <Eye size={16} />}</button>
-        <button type="button" title="Delete selected drawing" aria-label="Delete selected drawing" disabled={!selection.length} onClick={() => selection.forEach((id) => runtime.current?.manager.remove(id))}><Trash2 size={15} /></button>
+    {showDrawingTools && <>
+      <div className="chart-canvas-toolbar">
+        <div className="chart-tools" role="toolbar" aria-label="Drawing tools">
+          {TOOLS.map(({ id, label, Icon }) => <button type="button" key={id || "cursor"} title={label} aria-label={label} aria-pressed={tool === id}
+            className={tool === id ? "active" : ""} onClick={() => { runtime.current?.manager.select([]); runtime.current?.manager.setTool(id); }}><Icon size={16} /></button>)}
+          <span className="chart-tool-divider" />
+          <button type="button" title={hidden ? "Show drawings" : "Hide drawings"} aria-label={hidden ? "Show drawings" : "Hide drawings"} onClick={() => runtime.current?.manager.setDrawingsVisible(hidden)}>{hidden ? <EyeOff size={16} /> : <Eye size={16} />}</button>
+          <button type="button" title="Delete selected drawing" aria-label="Delete selected drawing" disabled={!selection.length} onClick={() => selection.forEach((id) => runtime.current?.manager.remove(id))}><Trash2 size={15} /></button>
+        </div>
+        <span className="chart-drawing-hint">{tool
+          ? `${isPositionDrawing(tool) ? "Click entry, then drag target and stop" : ONE_CLICK_TOOLS.has(tool) ? "Click to place" : "Click start, then end"} · Esc to cancel`
+          : `${drawingCount} saved drawing${drawingCount === 1 ? "" : "s"}`}</span>
+        <div className="chart-tools chart-tools-end">
+          <button type="button" onClick={() => runtime.current?.chart.timeScale().fitContent()} aria-label="Fit all candles" title="Fit all candles"><ScanLine size={16} /></button>
+          {showFullscreenControl && <button type="button" onClick={toggleFullscreen} aria-label={fullscreen ? "Exit fullscreen" : "Fullscreen chart"} title="Fullscreen chart">{fullscreen ? <Minimize size={16} /> : <Maximize size={16} />}</button>}
+        </div>
       </div>
-      <span className="chart-drawing-hint">{tool ? `${ONE_CLICK_TOOLS.has(tool) ? "Click to place" : "Click start, then end"} · Esc to cancel` : `${drawingCount} saved drawing${drawingCount === 1 ? "" : "s"}`}</span>
-      <div className="chart-tools chart-tools-end">
-        <button type="button" onClick={() => runtime.current?.chart.timeScale().fitContent()} aria-label="Fit all candles" title="Fit all candles"><ScanLine size={16} /></button>
-        {showFullscreenControl && <button type="button" onClick={toggleFullscreen} aria-label={fullscreen ? "Exit fullscreen" : "Fullscreen chart"} title="Fullscreen chart">{fullscreen ? <Minimize size={16} /> : <Maximize size={16} />}</button>}
+      <div className="chart-drawing-style" role="group" aria-label="Drawing style">
+        <span>{selection.length ? "Selected drawing" : "New drawings"}</span>
+        <label>Color<input type="color" aria-label="Drawing color" value={/^#[0-9a-f]{6}$/i.test(drawingStyle.color || "") ? drawingStyle.color : "#3b82f6"} onChange={event => changeDrawingStyle({ color: event.target.value })} /></label>
+        <div className="chart-color-swatches">{DRAWING_COLORS.map(color => <button key={color} type="button" style={{ backgroundColor: color }} aria-label={`Drawing color ${color}`} title={color} onClick={() => changeDrawingStyle({ color })} />)}</div>
+        <label>Width<select aria-label="Drawing line width" value={drawingStyle.width || 2} onChange={event => changeDrawingStyle({ width: Number(event.target.value) })}>{[1, 2, 3, 4, 5, 6].map(width => <option key={width} value={width}>{width} px</option>)}</select></label>
+        <label>Line<select aria-label="Drawing line style" value={drawingStyle.lineStyle || "solid"} onChange={event => changeDrawingStyle({ lineStyle: event.target.value })}><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option></select></label>
       </div>
-    </div>
-    <div className="chart-drawing-style" role="group" aria-label="Drawing style">
-      <span>{selection.length ? "Selected drawing" : "New drawings"}</span>
-      <label>Color<input type="color" aria-label="Drawing color" value={/^#[0-9a-f]{6}$/i.test(drawingStyle.color || "") ? drawingStyle.color : "#3b82f6"} onChange={event => changeDrawingStyle({ color: event.target.value })} /></label>
-      <div className="chart-color-swatches">{DRAWING_COLORS.map(color => <button key={color} type="button" style={{ backgroundColor: color }} aria-label={`Drawing color ${color}`} title={color} onClick={() => changeDrawingStyle({ color })} />)}</div>
-      <label>Width<select aria-label="Drawing line width" value={drawingStyle.width || 2} onChange={event => changeDrawingStyle({ width: Number(event.target.value) })}>{[1, 2, 3, 4, 5, 6].map(width => <option key={width} value={width}>{width} px</option>)}</select></label>
-      <label>Line<select aria-label="Drawing line style" value={drawingStyle.lineStyle || "solid"} onChange={event => changeDrawingStyle({ lineStyle: event.target.value })}><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option></select></label>
-    </div>
+    </>}
     <div className="chart-ohlc" aria-live="off">
       <span className="chart-legend-symbol">{instrument.symbol} <small>· {timeframe}</small></span>
       {shownBar ? <><span>{timeText(shownBar.time)} <small>IST</small></span>{["open", "high", "low", "close"].map((field) => <span key={field}><small>{field[0].toUpperCase()}</small> <b className={field === "close" ? shownBar.close >= shownBar.open ? "chart-positive" : "chart-negative" : ""}>{priceText(shownBar[field])}</b></span>)}</> : <span>OHLC unavailable</span>}
     </div>
     <div className="chart-canvas-wrap">
-      <div ref={host} className="chart-canvas" data-testid="chart-canvas" />
-      {orderRuntime && !!s5Signals?.length && <ReceiptMarkers {...orderRuntime} theme={chartBackground}
+      <div ref={host} className={onReplayPick ? "chart-canvas chart-replay-picker" : "chart-canvas"} data-testid="chart-canvas" />
+      {orderRuntime && !onReplayPick && !!s5Signals?.length && <ReceiptMarkers {...orderRuntime} theme={chartBackground}
         signals={s5Signals} onSelect={onSelectS5} />}
-      {orderRuntime && !!astraSignals?.length && <ReceiptMarkers {...orderRuntime} theme={chartBackground}
+      {orderRuntime && !onReplayPick && !!astraSignals?.length && <ReceiptMarkers {...orderRuntime} theme={chartBackground}
         astra synthetic={astraSynthetic} signals={astraSignals} onSelect={onSelectAstra} />}
       {orderRuntime && reversalModel && <ReversalZones {...orderRuntime} model={reversalModel} theme={chartBackground} />}
-      {orderRuntime && analysisData && <ChartAnalysisOverlays theme={chartBackground} {...orderRuntime} data={analysisData} settings={analysisSettings} signals={analysisSignals} bars={bars} />}
+      {orderRuntime && analysisData && <ChartAnalysisOverlays theme={chartBackground} {...orderRuntime} data={analysisData} settings={analysisSettings} bars={bars} />}
+      {orderRuntime && patternData && <LivePatternDrawings {...orderRuntime} bars={bars} timeframe={timeframe}
+        now={now} theme={chartBackground} structure={patternData.live_structure} prediction={patternData.prediction} replaying={replaying} />}
+      {orderRuntime && !!premiumSignals?.length && <PremiumSignalCallouts series={orderRuntime.series}
+        signals={premiumSignals} instrument={instrument} timeframe={timeframe} bars={bars}
+        theme={chartBackground} replaying={replaying} showBoxes={analysisSettings?.showSignalBoxes}
+        transparency={analysisSettings?.signalBoxTransparency} />}
+      {orderRuntime && strategyLedger?.data && <ResearchSignalCallouts series={orderRuntime.series}
+        rows={strategyLedger.stale ? EMPTY_STRATEGY_ROWS : strategyLedger.data.active} receipts={strategyLedger.data.session_records}
+        timeframe={timeframe} bars={bars} now={now} tick={strategyTick} theme={chartBackground} replaying={replaying}
+        showBoxes={analysisSettings?.showSignalBoxes} transparency={analysisSettings?.signalBoxTransparency} />}
+      {orderRuntime && journalPlans && <OptionSignalOverlays {...orderRuntime} plans={journalPlans} selected={selectedPlan}
+        bars={bars} timeframe={timeframe} theme={chartBackground} onSelect={onSelectPlan} showDetails={journalDetailsOpen} replaying={replaying} />}
+      {orderRuntime && projectionPlan && <OptionBuyProjection series={orderRuntime.series} plan={projectionPlan}
+        timeframe={timeframe} lastBar={bars[bars.length - 1]} liveSpot={projectionSpot} theme={chartBackground} />}
       {orderRuntime && onOrderChange && <ChartOrderLines {...orderRuntime} rows={tradingRows} tickSize={Number(instrument.tick_size) || .05} onRequestChange={onOrderChange} disabled={tradingDisabled} />}
       {!!positions.length && <div className="chart-position-overlay" aria-label="On-chart unrealized profit and loss">{positions.map((position) => {
         const fresh = positionFresh(position, positionsAt, now);
@@ -366,10 +483,27 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
           <small>{fresh ? "Unrealized" : "Stale · unrealized"}</small>
         </span>;
       })}</div>}
-      {(loading || renderError || (!bars.length && !loading)) && <div className="chart-empty" role="status"><div className="chart-empty-icon"><TrendingUp size={28} /></div><strong>{renderError || (loading ? "Loading candle history…" : error ? "History unavailable" : "No candles for this instrument")}</strong><span>{loading ? "Fetching history and connecting the market feed" : "Try another timeframe or refresh after connecting Upstox."}</span></div>}
+      {(loading || renderError || (!bars.length && !loading)) && <div className="chart-empty" role="status"><div className="chart-empty-icon"><TrendingUp size={28} /></div><strong>{renderError || (replaying ? (loading ? "Loading replay candles…" : "Replay candles unavailable") : (loading ? "Loading candle history…" : error ? "History unavailable" : "No candles for this instrument"))}</strong>{!replaying && <span>{loading ? "Fetching history and connecting the market feed" : "Try another timeframe or refresh after connecting Upstox."}</span>}</div>}
       {loadingOlder && <div className="chart-loading-older">Loading earlier candles…</div>}
+      {latestButton && !loading && !renderError && <button className="chart-jump-latest" style={latestButton}
+        type="button" aria-label={jumpLabel} title={jumpLabel} onClick={jumpToLatest}>
+        <ArrowRight size={16} aria-hidden="true" />
+      </button>}
     </div>
-    {!!calculated.series.length && <div className="chart-indicator-legend">{calculated.series.map((item) => <span key={item.id}><i style={{ background: chartInk(item.color, chartBackground) }} />{item.name} <b>{priceText(item.data.filter((point) => finiteValue(point.value)).at(-1)?.value)}</b></span>)}</div>}
+    {(calculated.series.length > 0 || replayControls || detailsControl || onDateJump) && <div className="chart-indicator-legend">
+      {calculated.series.map(item => {
+        const point = historyCandle
+          ? item.data.find(row => row.time === shownBar?.time)
+          : item.data.filter(row => finiteValue(row.value)).at(-1);
+        return <span key={item.id}><i style={{ background: chartInk(item.color, chartBackground) }} />{item.name} <b>{priceText(point?.value)}</b></span>;
+      })}
+      {replayControls}
+      {(detailsControl || onDateJump) && <div className="chart-footer-actions">
+        {detailsControl}
+        {onDateJump && <ChartDateJump timeframe={timeframe} referenceTime={shownBar?.time} onJump={onDateJump} onOpen={onOpenDateJump} />}
+        {onReturnLatest && <button type="button" className="chart-date-jump-trigger" onClick={onReturnLatest}>Return to latest</button>}
+      </div>}
+    </div>}
     {(warning || calculated.warnings.length > 0) && <div className="chart-inline-warning" role="status">{[warning, ...calculated.warnings].filter(Boolean).join(" · ")}</div>}
     <footer className="chart-canvas-footer"><span>All times IST · Drag to pan · Scroll to zoom</span><a href="https://www.tradingview.com/lightweight-charts/" target="_blank" rel="noreferrer">Charts by TradingView Lightweight Charts™</a></footer>
   </section>;

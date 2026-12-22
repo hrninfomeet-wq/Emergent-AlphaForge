@@ -66,6 +66,9 @@ export class AnalysisZonePrimitive {
       context.lineTo(mediaSize.width, middle);
       context.stroke();
       context.setLineDash([]);
+      context.strokeStyle = palette.background;
+      context.lineWidth = 2.5;
+      context.lineJoin = "round";
       // Keep the labels apart when the range is small relative to the visible
       // candles. Bands and the equilibrium line always retain the true prices.
       const center = Math.max(32, Math.min(mediaSize.height - 32, middle));
@@ -76,39 +79,38 @@ export class AnalysisZonePrimitive {
       ];
       for (const [text, coordinate, ink] of labels) {
         const y = Math.max(11, Math.min(mediaSize.height - 11, coordinate));
-        const width = context.measureText(text).width + 14;
         // Price-axis titles extend into the right edge (for example EMA 20).
-        const x = 12;
-        context.fillStyle = palette.background;
-        context.fillRect(x, y - 9, width, 18);
+        const x = 19;
+        context.strokeText(text, x, y);
         context.fillStyle = chartInk(ink, this.theme);
-        context.fillText(text, x + 7, y);
+        context.fillText(text, x, y);
       }
       context.restore();
     });
   }
 }
 
-export function analysisVisuals(data, settings, signals, bars) {
+export function analysisVisuals(data, settings, bars) {
   const groups = Object.entries(data?.overlays || {}).filter(([id, value]) => settings?.overlays?.[id] && value && typeof value === "object").map(([id, value]) => ({ ...value, id }));
   const lines = groups.flatMap(group => group.lines || []).filter(line => Number.isFinite(line.price)).slice(0, 160);
   const zones = groups.flatMap(group => (group.zones || []).map(zone => group.id === "premium_discount" ? { ...zone, fullWidth: true } : zone)).filter(zone => [zone.start, zone.end, zone.low, zone.high].every(Number.isFinite) && zone.end >= zone.start && zone.high >= zone.low).slice(0, 240);
   const times = new Set(bars.map(bar => bar.time));
-  const events = [...groups.flatMap(group => group.markers || []), ...(settings?.strategyId ? signals : [])];
+  const events = groups.flatMap(group => group.markers || []);
   const unique = new Map();
   events.forEach(event => { if (typeof event.id === "string" && times.has(event.time)) unique.set(event.id, event); });
-  const markers = [...unique.values()].sort((a, b) => a.time - b.time || a.id.localeCompare(b.id)).slice(-900).map(event => {
+  const sorted = [...unique.values()].sort((a, b) => a.time - b.time || a.id.localeCompare(b.id));
+  const markers = sorted.slice(-900).map(event => {
     const up = /up|bull|buy|long|ce/i.test(event.direction || "");
     return { time: event.time, position: up ? "belowBar" : "aboveBar", shape: up ? "arrowUp" : "arrowDown", color: up ? "#59d6ac" : "#f18fa4", text: String(event.text || "Research").slice(0, 70), id: event.id };
   });
   return { lines, zones, markers };
 }
 
-export default function ChartAnalysisOverlays({ chart, series, data, settings, signals = [], bars = [], theme = "default" }) {
+export default function ChartAnalysisOverlays({ chart, series, data, settings, bars = [], theme = "default" }) {
   const barWindow = `${bars.length}|${bars[0]?.time}|${bars[bars.length - 1]?.time}`;
   useLayoutEffect(() => {
     if (!chart || !series || !data) return undefined;
-    const visuals = analysisVisuals(data, settings, signals, bars);
+    const visuals = analysisVisuals(data, settings, bars);
     const primitive = new AnalysisZonePrimitive(visuals.zones, theme);
     const priceLines = [];
     let markers;
@@ -121,6 +123,6 @@ export default function ChartAnalysisOverlays({ chart, series, data, settings, s
     // Prices can tick without changing the loaded marker times. Keep this layer
     // attached across quote-only updates; layout cleanup precedes chart removal.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chart, series, data, settings, signals, barWindow, theme]);
+  }, [chart, series, data, settings, barWindow, theme]);
   return null;
 }

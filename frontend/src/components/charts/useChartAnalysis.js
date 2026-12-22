@@ -1,74 +1,105 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { chartAnalysisApi as api } from "../../lib/chartAnalysisApi";
 import { instrumentIdentity } from "../../lib/chartModel";
 import { defaultAnalysisSettings, normalizeAnalysisSettings } from "../../lib/chartAnalysisSettings";
 
-const empty = { data: null, signals: [], error: "", stale: false, loading: false, receivedAt: 0 };
-export default function useChartAnalysis(instrument, timeframe, suppliedSettings) {
+const idle = { data: null, error: "", receivedAt: 0, loading: false };
+const validClock = value => Number.isSafeInteger(value) && value > 0 && value <= Date.now() + 5000;
+const sameInstrument = (actual, expected) => actual?.instrument_key === expected?.instrument_key &&
+  ["expiry", "strike", "option_type"].every(name => expected?.[name] == null || String(actual?.[name]) === String(expected[name]));
+
+// One in-flight request per identity. A hidden tab resumes on visibility or reconnect.
+export function useResearchRequest(identity, read, interval, message) {
+  const [saved, setSaved] = useState(null);
+  useEffect(() => {
+    if (!identity) return undefined;
+    const controller = new AbortController();
+    let timer, busy = false, complete = false, failures = 0;
+    setSaved({ identity, ...idle, loading: true });
+    const poll = async () => {
+      if (controller.signal.aborted || busy || complete || document.hidden) return;
+      clearTimeout(timer);
+      busy = true;
+      try {
+        const data = await read(controller.signal);
+        if (controller.signal.aborted) return;
+        setSaved({ identity, data, error: "", loading: false, receivedAt: Date.now() });
+        failures = 0;
+        complete = !interval;
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        failures++;
+        setSaved(old => ({ ...(old?.identity === identity ? old : idle), identity, loading: false,
+          error: error.message === "Analysis identity mismatch" ? error.message : message }));
+      } finally {
+        busy = false;
+        if (!controller.signal.aborted && !complete) {
+          const delay = typeof interval === "function" ? interval() : interval;
+          timer = setTimeout(poll, failures ? Math.min(30000, 2000 * 2 ** Math.min(failures - 1, 4)) : delay);
+        }
+      }
+    };
+    poll();
+    document.addEventListener("visibilitychange", poll);
+    window.addEventListener("online", poll);
+    return () => {
+      controller.abort(); clearTimeout(timer);
+      document.removeEventListener("visibilitychange", poll);
+      window.removeEventListener("online", poll);
+    };
+  }, [identity, read, interval, message]);
+  return identity && saved?.identity === identity ? saved : { ...idle, loading: Boolean(identity) };
+}
+
+export default function useChartAnalysis(instrument, timeframe, suppliedSettings, { paused = false } = {}) {
   const settings = normalizeAnalysisSettings(suppliedSettings) || defaultAnalysisSettings();
   const key = instrument?.instrument_key || "";
   const contract = JSON.stringify(instrumentIdentity(instrument || {}));
-  const enabled = settings.forecast || Boolean(settings.strategyId) || Object.values(settings.overlays).some(Boolean);
-  const identity = JSON.stringify([key, contract, timeframe, settings.strategyId, settings.forecast, enabled]);
-  const [state, setState] = useState({ identity, ...empty });
-  const [catalog, setCatalog] = useState(null);
-  const [catalogError, setCatalogError] = useState("");
-  const [clock, setClock] = useState(Date.now);
-  const generation = useRef(0);
-  useEffect(() => {
-    if (!enabled) return undefined;
-    setClock(Date.now());
-    const timer = setInterval(() => setClock(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [enabled]);
-  useEffect(() => {
-    let disposed = false; const controller = new AbortController();
-    setCatalog(null); setCatalogError("");
-    if (key) api.catalog(key, timeframe, { signal: controller.signal }).then(value => {
-      if (!disposed && !controller.signal.aborted) setCatalog({ key, contract, timeframe, value });
-    }).catch(() => { if (!disposed && !controller.signal.aborted) setCatalogError("Analysis catalogue unavailable. Change instrument or timeframe to retry."); });
-    return () => { disposed = true; controller.abort(); };
+  const subject = key && JSON.stringify([contract, timeframe]);
+  const readCatalog = useCallback(async signal => {
+    const data = await api.catalog(key, timeframe, { signal });
+    if (!sameInstrument(data?.instrument, JSON.parse(contract)) || data.timeframe !== timeframe ||
+        !Array.isArray(data.overlays) || !Array.isArray(data.strategies)) throw Error("Analysis identity mismatch");
+    return data;
   }, [key, contract, timeframe]);
-  useEffect(() => {
-    const current = ++generation.current;
-    let disposed = false, timer, inFlight = false, controller, failures = 0;
-    const signals = new Map();
-    let data = null, receivedAt = 0;
-    const active = () => !disposed && generation.current === current;
-    const publish = patch => { if (active()) setState({ ...empty, identity, data, receivedAt, signals: [...signals.values()], ...patch }); };
-    publish({ loading: enabled && Boolean(key) });
-    const poll = async () => {
-      if (!active() || !enabled || !key || inFlight || document.hidden) return;
-      clearTimeout(timer); inFlight = true; controller = new AbortController();
-      try {
-        const value = await api.observe(key, timeframe, { strategyId: settings.strategyId, forecast: settings.forecast }, { signal: controller.signal });
-        if (!active() || controller.signal.aborted) return;
-        const received = value?.instrument;
-        const expected = JSON.parse(contract);
-        if (!expected || received?.instrument_key !== key || value.timeframe !== timeframe || ["expiry", "strike", "option_type"].some(field => expected[field] != null && String(received?.[field]) !== String(expected[field]))) throw new Error("Analysis identity mismatch");
-        const receipt = Date.now();
-        if (!Number.isFinite(value.as_of_ms) || value.as_of_ms <= 0 || value.as_of_ms > receipt + 5000 || !Array.isArray(value.warnings) || !value.overlays || typeof value.overlays !== "object" || Array.isArray(value.overlays)) throw new Error("Invalid analysis response");
-        if (data && Number(value.as_of_ms) < Number(data.as_of_ms)) throw new Error("Older analysis response");
-        data = value; receivedAt = receipt; setClock(receipt);
-        if (settings.strategyId && value.strategy?.id === settings.strategyId) for (const signal of value.strategy.signals || []) {
-          if (typeof signal.id === "string" && Number.isFinite(signal.time) && Number.isFinite(signal.price)) signals.set(signal.id, signal);
-        }
-        const bounded = [...signals.values()].sort((a, b) => a.time - b.time || a.id.localeCompare(b.id)).slice(-100);
-        signals.clear(); bounded.forEach(signal => signals.set(signal.id, signal));
-        failures = 0; publish({ loading: false });
-      } catch (failure) {
-        if (active() && !controller.signal.aborted) { failures += 1; publish({ loading: false, stale: Boolean(data), error: failure.message === "Analysis identity mismatch" ? failure.message : "Analysis refresh unavailable; retained research is stale." }); }
-      } finally {
-        inFlight = false;
-        if (active() && enabled) timer = setTimeout(poll, Math.min(30000, 5000 * 2 ** Math.min(failures, 3)));
-      }
-    };
-    const visibility = () => { if (!document.hidden) poll(); };
-    if (enabled) { poll(); document.addEventListener("visibilitychange", visibility); }
-    return () => { disposed = true; clearTimeout(timer); controller?.abort(); document.removeEventListener("visibilitychange", visibility); };
-  }, [key, contract, timeframe, identity, enabled, settings.strategyId, settings.forecast]);
-  const visible = state.identity === identity ? state : empty;
-  const ageStale = Boolean(visible.data && (clock - visible.receivedAt >= 15000 || clock - visible.data.as_of_ms >= 15000));
-  return { ...visible, stale: visible.stale || ageStale, enabled,
-    catalog: catalog?.key === key && catalog.contract === contract && catalog.timeframe === timeframe ? catalog.value : null, catalogError };
+  const catalog = useResearchRequest(subject, readCatalog, 0, "Strategy catalogue unavailable. Retrying…");
+  const selection = settings.strategyIds.filter(id => catalog.data?.strategies.some(item => item.id === id && item.available)).sort().join(",");
+  const ids = useMemo(() => selection ? selection.split(",") : [], [selection]);
+  const enabled = !paused && (settings.forecast || ids.length > 0 || Object.values(settings.overlays).some(Boolean));
+  const forecast = settings.forecast;
+  const observeIdentity = subject && enabled && JSON.stringify([subject, selection, forecast]);
+  const readAnalysis = useCallback(async signal => {
+    const data = await api.observe(key, timeframe, { strategyIds: ids, forecast }, { signal });
+    const statuses = data?.strategies ?? (ids.length === 1 && data?.strategy?.id ? [data.strategy] : []);
+    if (!sameInstrument(data?.instrument, JSON.parse(contract)) || data.timeframe !== timeframe ||
+        !Array.isArray(statuses) || ids.length !== statuses.length || !ids.every(id => statuses.some(item => item.id === id))) {
+      throw Error("Analysis identity mismatch");
+    }
+    if (!validClock(data.as_of_ms) || !Array.isArray(data.warnings) || !data.overlays ||
+        typeof data.overlays !== "object" || Array.isArray(data.overlays)) throw Error("Invalid analysis response");
+    return { ...data, strategies: statuses };
+  }, [key, timeframe, contract, ids, forecast]);
+  const research = useResearchRequest(observeIdentity, readAnalysis, 5000, "Analysis refresh unavailable. Retrying…");
+  const ledgerSubject = !paused && subject && selection && JSON.stringify([key, selection]);
+  const [paging, setPaging] = useState({ subject: "", cursors: [] });
+  const cursors = paging.subject === ledgerSubject ? paging.cursors : [];
+  const cursor = cursors.at(-1) ?? null;
+  const ledgerIdentity = ledgerSubject && JSON.stringify([ledgerSubject, cursor]);
+  const readLedger = useCallback(async signal => {
+    const data = await api.results(key, ids, { signal, before: cursor });
+    const receipts = data?.session_records ?? (cursor ? [] : data?.records);
+    if (data?.instrument_key !== key || !validClock(data.as_of_ms) ||
+        ![data.records, data.active, data.summary, receipts].every(Array.isArray) ||
+        ![...data.records, ...data.active, ...receipts].every(row => row.instrument_key === key && ids.includes(row.strategy_id)) ||
+        !data.summary.every(row => ids.includes(row.strategy_id))) throw Error("Analysis identity mismatch");
+    return { ...data, session_records: receipts };
+  }, [key, ids, cursor]);
+  const ledger = useResearchRequest(ledgerIdentity, readLedger, 5000, "Signal ledger unavailable. Retrying…");
+  const next = ledger.data?.next_cursor;
+  const nextPage = () => { if (next && !cursors.includes(next)) setPaging({ subject: ledgerSubject, cursors: [...cursors, next] }); };
+  const previousPage = () => setPaging({ subject: ledgerSubject, cursors: cursors.slice(0, -1) });
+  const stale = request => Boolean(request.data && (request.error || Date.now() - request.receivedAt >= 15000 || Date.now() - request.data.as_of_ms >= 15000));
+  return { ...research, enabled, stale: stale(research), catalog: catalog.data, catalogError: catalog.error,
+    catalogLoading: catalog.loading, strategyIds: ids, ledger: { ...ledger, stale: stale(ledger),
+      nextPage, previousPage, hasPrevious: cursors.length > 0, hasNext: Boolean(next) } };
 }

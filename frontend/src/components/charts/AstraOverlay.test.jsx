@@ -7,12 +7,15 @@ import { INDEX_SHORTCUTS } from "./chartPresentation";
 import { s5Subject } from "./S5Observations";
 import { astraView } from "./AstraOverlay";
 import ChartTile from "./ChartTile";
+import { chartAnalysisApi } from "../../lib/chartAnalysisApi";
 
 jest.mock("../../lib/api", () => ({ apiClient: { get: jest.fn(), post: jest.fn() } }));
 jest.mock("./useChartData", () => instrument => ({ instrument, bars: mockBars, positions: [], warnings: [] }));
 jest.mock("./useChartAnalysis", () => ({ __esModule: true, ...jest.requireActual("./useChartAnalysis"),
   default: () => ({ strategyIds: [] }) }));
-jest.mock("./ChartCanvas", () => ({ astraSignals, onSelectAstra }) => <div>
+jest.mock("./ChartCanvas", () => ({ astraSignals, onSelectAstra, onReplayPick, replayControls }) => <div>
+  {replayControls}
+  {onReplayPick && <button data-pick onClick={() => onReplayPick(mockBars[1].time)}>Pick candle</button>}
   {astraSignals?.map(({ event, price }) => <button key={event.id} data-receipt={event.id}
     onClick={() => onSelectAstra(event.id)}>{price}</button>)}
 </div>);
@@ -87,6 +90,17 @@ test("rejects duplicate or forged saved IDs and waits for a matching replay curs
   expect(view(index, "1m", { ...replay(decision), cursor: 0 }).signals).toBeUndefined();
 });
 
+test.each(["1m", "5m"])("%s date jumps stop at the selected close even with future bars loaded", tf => {
+  const step = tf === "5m" ? 300 : 60;
+  const history = time => astraView(saved, subject(index, tf), mockBars, start + 300000, live, { time });
+  const before = history(start / 1000 - step);
+  expect(before.cutoff).toBe(start - 1);
+  expect(before.signals).toEqual([]);
+  expect(history(start / 1000).signals[0].event.id).toBe(id);
+  expect(history(start / 1000 + 300).signals).toBeUndefined();
+  expect(astraView(saved, subject(index, tf), mockBars, now, { mode: "picking" }).signals).toBeUndefined();
+});
+
 test("the switch is inert by default and links only visible same-contract receipts, with no orders", async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.setItem(KEY, JSON.stringify(saved));
@@ -94,8 +108,16 @@ test("the switch is inert by default and links only visible same-contract receip
   const host = document.createElement("div");
   const root = createRoot(host);
   const trading = { requestChange: jest.fn(), prepare: jest.fn(), confirm: jest.fn(), instant: true, mode: "live" };
-  const render = clock => act(async () => {
-    root.render(<ChartTile replay={clock} tile={{ instrument: index, timeframe: "1m", configs: [] }}
+  jest.spyOn(Date, "now").mockReturnValue(now);
+  apiClient.get.mockResolvedValue({ data: { symbol: "NIFTY", items: [] } });
+  const frames = jest.spyOn(chartAnalysisApi, "replay");
+  const frame = (cursor, clock_ms) => frames.mockResolvedValueOnce({
+    instrument: index, timeframe: "1m", cursor, clock_ms,
+    bars: mockBars.filter(bar => bar.time <= cursor), timeline: mockBars.map(bar => bar.time),
+  });
+  const click = selector => act(async () => { host.querySelector(selector).click(); });
+  const render = () => act(async () => {
+    root.render(<ChartTile tile={{ instrument: index, timeframe: "1m", configs: [] }}
       active index={0} now={now} trading={trading} tradingRows={[]} onData={jest.fn()} onActivate={jest.fn()} />);
   });
   const marker = () => host.querySelector("[data-receipt]");
@@ -105,28 +127,37 @@ test("the switch is inert by default and links only visible same-contract receip
     return url.searchParams.get("event");
   });
   try {
-    await render(replay(decision));
+    await render();
     const toggle = host.querySelector('[aria-label="ASTRA Replay"]');
     expect(toggle.checked).toBe(false);
     expect(read).not.toHaveBeenCalledWith(KEY);
     expect(marker()).toBeNull();
+    await click(".chart-replay-launch");
+    frame(mockBars[1].time, decision);
+    await click("[data-pick]");
     await act(async () => { toggle.click(); });
     expect(host.textContent).toContain("Synthetic");
     expect(marker().dataset.receipt).toBe(id);
     await act(async () => { marker().click(); });
     expect(events()).toEqual([id]);
-    await render(replay(exit.decision_ms));
-    expect(events()).toEqual([fill.id, trail.id, exit.id, id]);
-    await render(replay(decision - 1));
+    frame(mockBars[0].time, start);
+    await click('[aria-label="Previous bar"]');
     expect(marker()).toBeNull();
     expect(events()).toEqual([null]);
-    await render(live);
+    frame(mockBars[1].time, exit.decision_ms);
+    await click('[aria-label="Next bar"]');
+    expect(events()).toEqual([fill.id, trail.id, exit.id, id]);
+    expect(frames).toHaveBeenCalledTimes(3);
+    expect(apiClient.get).toHaveBeenCalledTimes(1);
+    const exitButton = [...host.querySelectorAll("button")].find(button => button.textContent === "Exit replay");
+    await act(async () => { exitButton.click(); });
     expect(marker().textContent).toBe(String(signal.spot));
     localStorage.removeItem(KEY);
     await act(async () => { window.dispatchEvent(new Event("astra-replay-changed")); });
     expect(marker()).toBeNull();
     expect(host.textContent).toContain("No saved replay");
-    expect(apiClient.get).not.toHaveBeenCalled();
+    // Returning to live resumes the existing chart journal only.
+    expect(apiClient.get.mock.calls.map(([path]) => path)).toEqual(["/charts/option-signals", "/charts/option-signals"]);
     expect(apiClient.post).not.toHaveBeenCalled();
     for (const fn of [trading.requestChange, trading.prepare, trading.confirm]) expect(fn).not.toHaveBeenCalled();
   } finally {

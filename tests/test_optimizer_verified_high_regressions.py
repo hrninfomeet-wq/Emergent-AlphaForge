@@ -227,5 +227,7 @@ def test_deploy_wizard_derives_execution_policy_from_backtest_sources_too():
         encoding="utf-8"
     )
     assert 'const backtestRun = form.source_type === "backtest_run"' in src
-    assert "const selectedSourceConfig = preset?.config || backtestRun?.config" in src
+    assert 'const selectedSourceConfig = preset?.config' in src
+    assert 'form.source_type === "backtest_run" && runSourceReady ? runSource.config : null' in src
+    assert 'const ex = selectedSourceConfig?.execution' in src
     assert 'form.source_type !== "strategy"' in src

@@ -1,3 +1,5 @@
+export const CHART_BACKGROUNDS = { default: "Default", white: "White", system: "System" };
+
 const dark = {
   background: "#0c111b", text: "#8d9bb1", legendText: "#e7edf6", separator: "#253046", separatorHover: "#344560",
   gridX: "#141e2d", gridY: "#192333", border: "#263146", cursor: "#64748b", cursorLabel: "#334155",

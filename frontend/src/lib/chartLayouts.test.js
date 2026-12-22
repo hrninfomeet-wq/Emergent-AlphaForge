@@ -28,8 +28,37 @@ test('legacy analysis defaults off and independent settings persist without enab
   const state = defaultLayout(); state.tiles.forEach(tile => delete tile.analysis);
   const legacy = readLayout({ getItem: () => JSON.stringify(state) }); expect(legacy.writable).toBe(true);
   expect(legacy.state.tiles.every(tile => !tile.analysis.forecast && Object.values(tile.analysis.overlays).every(value => !value))).toBe(true);
-  legacy.state.tiles[1].analysis.overlays.fvg = true; legacy.state.tiles[1].analysis.strategyId = 'ema';
+  expect(legacy.state.tiles[1].analysis).toMatchObject({ livePatterns: false, premiumSignals: false, showSignalBoxes: true, signalBoxTransparency: 55 });
+  legacy.state.tiles[1].analysis.overlays.fvg = true;
+  Object.assign(legacy.state.tiles[1].analysis, { livePatterns: true, premiumSignals: true, premiumStudy: "flow", premiumStrictChop: true, showSignalBoxes: false, signalBoxTransparency: 74 });
+  delete legacy.state.tiles[1].analysis.strategyIds;
+  legacy.state.tiles[1].analysis.strategyId = 'ema';
   let raw; expect(saveLayout({ setItem: (key, value) => { raw = value; } }, legacy.state)).toBe('');
   const result = readLayout({ getItem: () => raw }); expect(result.state.tiles[1].analysis.overlays.fvg).toBe(true); expect(result.state.tiles[0].analysis.overlays.fvg).toBe(false);
+  expect(result.state.tiles[1].analysis).toMatchObject({ livePatterns: true, premiumSignals: true, premiumStudy: "flow", premiumStrictChop: true, showSignalBoxes: false, signalBoxTransparency: 74 });
+  expect(result.state.tiles[0].analysis).toMatchObject({ livePatterns: false, premiumSignals: false,
+    premiumStudy: 'pullback', premiumStrictChop: false, showSignalBoxes: true, signalBoxTransparency: 55 });
+  expect(result.state.tiles[1].analysis.strategyIds).toEqual(['ema']);
+  result.state.tiles[1].analysis.strategyIds.push('flow');
+  expect(saveLayout({setItem: (_, value) => {raw=value;}}, result.state)).toBe('');
+  expect(readLayout({getItem: () => raw}).state.tiles[1].analysis.strategyIds).toEqual(['ema','flow']);
   const prior = raw; result.state.tiles[1].analysis.forecast = 'yes'; expect(saveLayout({ setItem: () => { throw Error('must not write'); } }, result.state)).toContain('invalid'); expect(raw).toBe(prior);
+});
+
+test('pane preferences round-trip independently and a malformed preference preserves the other settings', () => {
+  const state = defaultLayout();
+  state.layout = 'two-columns';
+  state.chartBackground = 'system';
+  Object.assign(state.tiles[0], { chartBackground: 'white', drawingToolsVisible: false, warningsHidden: true });
+  let raw;
+  const storage = { getItem: () => raw, setItem: (_, value) => { raw = value; } };
+
+  expect(saveLayout(storage, state)).toBe('');
+  expect(readLayout(storage).state).toEqual(state);
+
+  const malformed = JSON.parse(raw);
+  Object.assign(malformed.tiles[1], { chartBackground: 'invalid', drawingToolsVisible: 'false', warningsHidden: 1 });
+  raw = JSON.stringify(malformed);
+  expect(readLayout(storage)).toMatchObject({ state, writable: true });
+  expect(readLayout(storage).state.tiles[1]).toEqual(state.tiles[1]);
 });

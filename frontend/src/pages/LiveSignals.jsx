@@ -641,7 +641,7 @@ function DeployWizard({ presets, strategies, backtestRuns = [], initialPreset, i
       };
       const res = await api.createDeployment(payload);
       const stream = res.option_stream || {};
-      toast.success(stream.restarted
+      toast.success(stream.updated || stream.restarted
         ? `Deployed. Option stream realigned (radius ${stream.radius}).`
         : "Deployed. Signals start with the next market minute.");
       onCreated();

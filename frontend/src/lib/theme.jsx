@@ -22,6 +22,7 @@ function resolveTheme(theme) {
 
 const ThemeContext = createContext({
   theme: "system",
+  systemTheme: "dark",
   effectiveTheme: "dark",
   setTheme: () => {},
 });
@@ -53,7 +54,7 @@ export function ThemeProvider({ children }) {
     setThemeState(normalized);
   };
 
-  const value = useMemo(() => ({ theme, effectiveTheme, setTheme }), [theme, effectiveTheme]);
+  const value = useMemo(() => ({ theme, systemTheme, effectiveTheme, setTheme }), [theme, systemTheme, effectiveTheme]);
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 

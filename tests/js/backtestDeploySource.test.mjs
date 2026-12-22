@@ -66,12 +66,20 @@ test("ordinary result transfers effective policy rather than its request echo", 
   assert.deepEqual(r.option_backtest.cost_config, costs, "normalizing must not mutate the source");
 });
 
+test("native DTE transfer uses measured session selection, never the historical request echo", () => {
+  const r = premium();
+  r.option_backtest.data = { dte_filter: { filter: [0, 2], input_sessions: 4, matched_sessions: 2 } };
+  assert.deepEqual(executionFormPatch(backtestSourceConfig(r).execution).dte_filter, [0, 2]);
+  r.option_backtest.data.dte_filter = null;
+  assert.deepEqual(executionFormPatch(backtestSourceConfig(r).execution).dte_filter, []);
+});
+
 test("premium fixed lots, resolved costs and no point slippage remain truthful", () => {
   const ex = backtestSourceConfig(premium()).execution;
   const f = executionFormPatch(ex);
   assert.equal(executionSizingSummary(ex), "fixed 7 lot(s)");
   assert.equal(f.default_lots, 7); assert.equal(f.option_moneyness, "itm1");
-  assert.deepEqual(f.dte_filter, [], "premium engine ignores the pairing request DTE");
+  assert.deepEqual(f.dte_filter, [], "legacy premium runs ignored the pairing request DTE");
   assert.equal(f.risk_use_daily_caps, false, "ignored pairing caps must not become a new overlay");
   assert.deepEqual(executionFrictionPayload(f).costs, costs);
   const s = executionFrictionPayload(f).slippage;

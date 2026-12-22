@@ -1,0 +1,90 @@
+.signal-lab {
+  --ct-border: var(--border-1);
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 1380px;
+  margin: auto;
+  color: var(--text-1);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.signal-lab h2 { font-size: 16px; font-weight: 600; }
+.signal-lab .lab-line, .signal-lab .lab-controls, .signal-lab .lab-choices {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.signal-lab .lab-line { justify-content: space-between; gap: 10px; }
+.signal-lab .lab-choices {
+  padding: 3px;
+  gap: 2px;
+  background: var(--bg-0);
+  border: 1px solid var(--border-1);
+  border-radius: 8px;
+}
+.signal-lab :is(.lab-choices,.lab-controls) button, .signal-lab :is(select,input[type=date]) {
+  border: 1px solid var(--border-1);
+  color: var(--text-2);
+  background: var(--bg-1);
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 5px;
+  padding: 6px 11px;
+  min-height: 32px;
+}
+.signal-lab .lab-choices button { border-color: transparent; background: none; }
+.signal-lab .lab-choices [aria-pressed=true] { background: var(--bg-3); color: var(--color-info); }
+.signal-lab :is(.lab-choices,.lab-controls) button:hover { border-color: var(--color-info); }
+.signal-lab .lab-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr)); gap: 14px; }
+.signal-lab .lab-box {
+  min-width: 0;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  background: var(--bg-1);
+  border-radius: 9px;
+  border: 1px solid var(--border-1);
+}
+.signal-lab article.lab-box { gap: 9px; }
+.signal-lab .lab-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(85px, 1fr)); gap: 8px; }
+.signal-lab .lab-metrics small { display: block; color: var(--text-2); font-size: 11px; }
+.signal-lab .lab-metrics b { font-family: "IBM Plex Mono", monospace; font-weight: 500; }
+.signal-lab table { width: 100%; white-space: nowrap; font-size: 12px; text-align: right; }
+.signal-lab td, .signal-lab th { padding: 10px 9px; border-bottom: 1px solid var(--border-1); }
+.signal-lab td { font-family: "IBM Plex Mono", monospace; }
+.signal-lab th { font-weight: 500; color: var(--text-2); font-size: 11px; }
+.signal-lab :is(th,td):first-child { text-align: left; font-family: inherit; }
+.signal-lab .lab-current { background: var(--bg-2); }
+.signal-lab table button { font-weight: 600; }
+.signal-lab table button[aria-pressed=true], .signal-lab summary { color: var(--color-info); }
+.signal-lab table button:hover { text-decoration: underline; }
+.signal-lab .lab-note {
+  background: var(--bg-2);
+  border-left: 3px solid var(--color-info);
+  border-radius: 4px;
+  padding: 12px 15px;
+}
+.signal-lab .lab-note p { margin-top: 4px; }
+.signal-lab .lab-gain { color: var(--color-success); }
+.signal-lab .lab-loss, .signal-lab [role=alert] { color: var(--color-danger); }
+.signal-lab .text-dim { color: var(--text-2); font-size: 12px; }
+.signal-lab summary { cursor: pointer; }
+.signal-lab details p { color: var(--text-2); margin: 8px 0; max-width: 92ch; }
+.signal-lab .chart-search { background: var(--bg-2); border-color: var(--border-2); }
+.signal-lab .chart-search input { color: var(--text-1); }
+.signal-lab .chart-search-menu { width: 100%; }
+.signal-lab .cash-select { max-width: 580px; display: grid; gap: 10px; }
+.signal-lab input[type=file] { max-width: 100%; font-size: 12px; }
+.signal-lab .lab-run, .signal-lab input::file-selector-button {
+  background: var(--bg-3);
+  border: 1px solid var(--border-2);
+  border-radius: 5px;
+  color: var(--text-1);
+  padding: 7px 12px;
+  cursor: pointer;
+}
+.signal-lab .lab-run { align-self: flex-start; background: var(--color-info); color: var(--bg-0); font-weight: 600; }
+.signal-lab button:disabled { opacity: .6; cursor: wait; }

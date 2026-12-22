@@ -74,7 +74,7 @@ export default function useChartData(instrument, timeframe, { positionsEnabled =
           bars = mergeBars(bars, newer);
         }
         if (responseAsOf !== null) historyAsOf = responseAsOf;
-        publish({ bars, instrument: data.instrument, source: data.source || "unknown", warnings: warnings(data.warnings),
+        publish({ bars, instrument: data.instrument, sessionHours: data.session_hours || null, source: data.source || "unknown", warnings: warnings(data.warnings),
           volumeAvailable: data.volume_available === true, error: "", receivedAt: Date.now(),
           ...(initial ? { hasMore: data.has_more === true, nextBefore: data.next_before } : {}) });
       } catch (error) {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Activity, CandlestickChart, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import * as Dialog from '@radix-ui/react-dialog';
+import { Activity, CandlestickChart, LayoutGrid, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import ChartTile from '../components/charts/ChartTile';
 import ChartWatchlist from '../components/charts/ChartWatchlist';
 import ChartOptionChain from '../components/charts/ChartOptionChain';
@@ -7,10 +8,12 @@ import ChartPositions from '../components/charts/ChartPositions';
 import InstrumentSearch from '../components/charts/InstrumentSearch';
 import useChartTrading from '../components/charts/useChartTrading';
 import ChartTrading from '../components/charts/ChartTrading';
+import { CHART_BACKGROUNDS } from '../components/charts/chartTheme';
 import { readIndicatorSettings } from '../lib/chartIndicatorConfig';
 import { markChartOrders } from '../lib/chartOrderMarks';
 import { INDEX_SHORTCUTS, matchingPositions, sessionQuote } from '../components/charts/chartPresentation';
 import { LAYOUTS, gridTemplate, readLayout, saveLayout } from '../lib/chartLayouts';
+import { useTheme } from '../lib/theme';
 import '../components/charts/chartTerminal.css';
 import '../components/charts/chartLayouts.css';
 
@@ -21,6 +24,7 @@ function VisibleTile({ children, area }) {
 }
 
 export default function ChartTerminal() {
+  const { systemTheme } = useTheme();
   const terminal = useRef(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [windowMaximized, setWindowMaximized] = useState(false);
@@ -57,6 +61,7 @@ export default function ChartTerminal() {
       // Shared confirmations own their keyboard handling and stay above the tile.
       if (event.defaultPrevented || terminal.current?.querySelector('[role="dialog"]')) return;
       if (event.key === 'Escape') {
+        if (event.target.closest?.('.chart-search input[aria-expanded="true"]')) return;
         event.preventDefault();
         event.stopPropagation();
         if (expandedChart !== null) setExpandedChart(null);
@@ -94,6 +99,7 @@ export default function ChartTerminal() {
   const layout = LAYOUTS.find(item => item.id === state.layout) || LAYOUTS[0];
   const activeTile = state.tiles[state.active];
   const validData = activeData && activeData.index === state.active && activeData.key === activeTile.instrument.instrument_key && activeData.timeframe === activeTile.timeframe ? activeData.data : null;
+  const historyOnly = validData?.historyOnly === true;
   const selected = validData?.instrument || activeTile.instrument;
   const trading = useChartTrading(selected);
   const tradingRows = markChartOrders(trading.rows, validData?.snapshot, trading.asOf, now, trading.stale);
@@ -109,26 +115,97 @@ export default function ChartTerminal() {
   }) }));
   const selectLayout = id => setState(previous => { const next = LAYOUTS.find(item => item.id === id); return { ...previous, layout: id, active: Math.min(previous.active, next.count - 1) }; });
   const syncCrosshair = (index, time) => { if (state.syncCrosshair) runtimes.current.forEach((runtime, i) => { if (i !== index) runtime.setCrosshair(time); }); };
+  const workspaceBackground = <div className="chart-background-toggle" role="radiogroup" aria-label="Chart background" title="Workspace chart background">
+    {Object.entries(CHART_BACKGROUNDS).map(([choice, label]) => <label key={choice}>
+      <input type="radio" name="chart-background" value={choice} checked={state.chartBackground === choice}
+        onChange={() => setState(previous => ({ ...previous, chartBackground: choice }))} />
+      <span>{label}</span>
+    </label>)}
+  </div>;
+  const syncControls = <>
+    <label><input type="checkbox" checked={state.syncSymbol} onChange={event => {
+      const enabled = event.target.checked;
+      setState(previous => ({ ...previous, syncSymbol: enabled,
+        tiles: enabled ? previous.tiles.map(tile => ({ ...tile, instrument: previous.tiles[previous.active].instrument })) : previous.tiles }));
+    }} /> Sync symbol</label>
+    <label><input type="checkbox" checked={state.syncCrosshair}
+      onChange={event => setState(previous => ({ ...previous, syncCrosshair: event.target.checked }))} /> Sync crosshair</label>
+  </>;
+  const layoutLabel = `Layout · ${layout.count} ${layout.count === 1 ? 'chart' : 'charts'} · ${layout.label}`;
+  const layoutPicker = <div className="chart-layout-picker">
+    <Dialog.Root open={pickerOpen} onOpenChange={setPickerOpen} modal={false}>
+      <Dialog.Trigger asChild><button type="button" title={maximized ? layoutLabel : undefined}>
+        {maximized ? <><LayoutGrid size={14} aria-hidden="true" />Layout</> : layoutLabel}
+      </button></Dialog.Trigger>
+      <Dialog.Content className="chart-layout-menu" aria-describedby={undefined}>
+        <Dialog.Title className="sr-only">Chart layouts</Dialog.Title>
+        {maximized && <div className="chart-layout-preferences">
+          {syncControls}
+          <div><span>Workspace background</span>{workspaceBackground}</div>
+        </div>}
+        {[1, 2, 3, 4, 6].map(count => <div className="chart-layout-group" key={count}>
+          <strong>{count} {count === 1 ? 'chart' : 'charts'}</strong>
+          <div>{LAYOUTS.filter(item => item.count === count).map(item => <button type="button" key={item.id}
+            aria-label={`${count} ${count === 1 ? 'chart' : 'charts'}: ${item.label}`} aria-pressed={item.id === state.layout}
+            onClick={() => { selectLayout(item.id); setPickerOpen(false); }}>
+            <span className="chart-layout-preview" style={{ gridTemplateAreas: gridTemplate(item), gridTemplateColumns: `repeat(${item.areas[0].length}, 1fr)` }}>
+              {Array.from({ length: item.count }, (_, i) => <i key={i} style={{ gridArea: `tile${i}` }} />)}
+            </span><small>{item.label}</small>
+          </button>)}</div>
+        </div>)}
+      </Dialog.Content>
+    </Dialog.Root>
+  </div>;
   return <div ref={terminal} className={`chart-terminal${maximized ? ' chart-terminal-maximized' : ''}${windowMaximized ? ' chart-terminal-window-maximized' : ''}`} data-testid="chart-terminal">
     <header className="chart-page-heading"><div><div className="chart-eyebrow"><CandlestickChart size={14} /> MARKET WORKSPACE</div><h1>Charts</h1><p>Live context. Your analysis, in one place.</p></div><div className="chart-header-note"><Activity size={15} /><span>Upstox market data<br /><small>Broker positions stay separate</small></span></div></header>
-    <div className="chart-command-bar"><InstrumentSearch onSelect={instrument => changeTile(state.active, { instrument })} /><div className="chart-shortcuts" aria-label="Saved index shortcuts">{INDEX_SHORTCUTS.map(item => <button type="button" key={item.symbol} className={activeTile.instrument.instrument_key === item.instrument_key ? 'active' : ''} onClick={() => changeTile(state.active, { instrument: item })}>{item.symbol}</button>)}</div><button type="button" className="chart-open-chain" onClick={() => setChainInstrument(selected)}>Option chain</button><div className="chart-background-toggle" role="radiogroup" aria-label="Chart background" title="Chart background">
-      {['default', 'white'].map(choice => <label key={choice}>
-        <input type="radio" name="chart-background" value={choice} checked={state.chartBackground === choice}
-          onChange={() => setState(previous => ({ ...previous, chartBackground: choice }))} />
-        <span>{choice === 'white' ? 'White' : 'Default'}</span>
-      </label>)}
-    </div><button type="button" className="chart-maximize-layout" aria-label={maximized ? 'Exit full screen' : 'Maximize chart layout'} title={maximized ? 'Exit full screen (Esc)' : 'Maximize selected layout — search stays available'} onClick={maximize}>{maximized ? <Minimize2 size={16} /> : <Maximize2 size={16} />}<span>{maximized ? 'Restore' : 'Maximize'}</span></button></div>
-    <div className="chart-layout-controls">{maximized ? <button type="button" className="chart-watchlist-toggle chart-drawer-toggle" aria-label={drawerLabel} title={drawerLabel} aria-expanded={watchlistVisible}
-      onClick={() => setState(previous => ({ ...previous, maximizedWatchlistVisible: !(previous.maximizedWatchlistVisible ?? (previous.watchlistVisible !== false)) }))}>
-      {watchlistVisible ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
-    </button> : <button type="button" className="chart-watchlist-toggle" aria-pressed={normalWatchlistVisible} onClick={() => setState(previous => ({...previous, watchlistVisible: previous.watchlistVisible === false}))}>Watchlist</button>}<div className="chart-layout-picker"><button type="button" aria-expanded={pickerOpen} aria-controls="chart-layout-menu" onClick={() => setPickerOpen(open => !open)}>Layout · {layout.count} {layout.count === 1 ? 'chart' : 'charts'} · {layout.label}</button>{pickerOpen && <div id="chart-layout-menu" className="chart-layout-menu" role="group" aria-label="Chart layouts">{[1, 2, 3, 4, 6].map(count => <div className="chart-layout-group" key={count}><strong>{count} {count === 1 ? 'chart' : 'charts'}</strong><div>{LAYOUTS.filter(item => item.count === count).map(item => <button type="button" key={item.id} aria-label={`${count} ${count === 1 ? 'chart' : 'charts'}: ${item.label}`} aria-pressed={item.id === state.layout} onClick={() => { selectLayout(item.id); setPickerOpen(false); }}><span className="chart-layout-preview" style={{ gridTemplateAreas: gridTemplate(item), gridTemplateColumns: `repeat(${item.areas[0].length}, 1fr)` }}>{Array.from({ length: item.count }, (_, i) => <i key={i} style={{ gridArea: `tile${i}` }} />)}</span><small>{item.label}</small></button>)}</div></div>)}</div>}</div><label><input type="checkbox" checked={state.syncSymbol} onChange={event => { const enabled = event.target.checked; setState(previous => ({ ...previous, syncSymbol: enabled, tiles: enabled ? previous.tiles.map(tile => ({ ...tile, instrument: previous.tiles[previous.active].instrument })) : previous.tiles })); }} /> Sync symbol</label><label><input type="checkbox" checked={state.syncCrosshair} onChange={event => setState(previous => ({ ...previous, syncCrosshair: event.target.checked }))} /> Sync crosshair</label><span>Active chart {state.active + 1} · search and trading apply here</span></div>
+    <div className="chart-command-bar">
+      {maximized && <button type="button" className="chart-watchlist-toggle chart-drawer-toggle" aria-label={drawerLabel} title={drawerLabel} aria-expanded={watchlistVisible}
+        onClick={() => setState(previous => ({ ...previous, maximizedWatchlistVisible: !(previous.maximizedWatchlistVisible ?? (previous.watchlistVisible !== false)) }))}>
+        {watchlistVisible ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
+      </button>}
+      <InstrumentSearch onSelect={instrument => changeTile(state.active, { instrument })} />
+      <div className="chart-shortcuts" aria-label="Saved index shortcuts">{INDEX_SHORTCUTS.map(item => <button type="button" key={item.symbol}
+        className={activeTile.instrument.instrument_key === item.instrument_key ? 'active' : ''}
+        onClick={() => changeTile(state.active, { instrument: item })}>{item.symbol}</button>)}</div>
+      <button type="button" className="chart-open-chain" disabled={historyOnly} onClick={() => setChainInstrument(selected)}>Option chain</button>
+      {maximized && layout.count > 1 && <span className="chart-active-pane" title="Search and trading apply to the active chart">Chart {state.active + 1}</span>}
+      {maximized ? layoutPicker : workspaceBackground}
+      <button type="button" className="chart-maximize-layout" aria-label={maximized ? 'Exit full screen' : 'Maximize chart layout'}
+        title={maximized ? 'Exit full screen (Esc)' : 'Maximize selected layout'} onClick={maximize}>
+        {maximized ? <Minimize2 size={16} /> : <Maximize2 size={16} />}<span>{maximized ? 'Restore' : 'Maximize'}</span>
+      </button>
+    </div>
+    {!maximized && <div className="chart-layout-controls">
+      <button type="button" className="chart-watchlist-toggle" aria-pressed={normalWatchlistVisible}
+        onClick={() => setState(previous => ({ ...previous, watchlistVisible: previous.watchlistVisible === false }))}>Watchlist</button>
+      {layoutPicker}{syncControls}<span>Active chart {state.active + 1} · search and trading apply here</span>
+    </div>}
     {(warning || fullscreenError) && <div className="chart-inline-warning" role="status">{[warning, fullscreenError].filter(Boolean).join(' · ')}</div>}
-    <div className="chart-terminal-body">{watchlistVisible && <ChartWatchlist activeInstrument={selected} onOptionChain={setChainInstrument} onSelect={instrument => changeTile(state.active, {instrument})} />}<div className="chart-terminal-main"><div className="chart-grid-scroll"><div className={`chart-layout-grid ${layout.count > 1 ? 'chart-layout-multi' : 'chart-layout-single'}`} style={{ gridTemplateAreas: gridTemplate(layout), gridTemplateColumns: `repeat(${layout.areas[0].length}, minmax(0, 1fr))`, minWidth: layout.count > 1 ? `max(100%, ${layout.areas[0].length * 380}px)` : undefined }}>
-      {state.tiles.slice(0, layout.count).map((tile, index) => <VisibleTile key={index} active={state.active === index} area={`tile${index}`}><ChartTile tile={tile} chartBackground={state.chartBackground} index={index} active={state.active === index} expanded={expandedChart === index} onToggleExpanded={() => { setState(previous => previous.active === index ? previous : { ...previous, active: index }); setExpandedChart(previous => previous === index ? null : index); }} onActivate={() => setState(previous => previous.active === index ? previous : { ...previous, active: index })} onChange={patch => changeTile(index, patch)} onData={receiveData} onRuntime={runtime => runtime ? runtimes.current.set(index, runtime) : runtimes.current.delete(index)} onCrosshair={time => syncCrosshair(index, time)} now={now} origin={origin} showPositions={showPositions} trading={trading} tradingRows={tradingRows} /></VisibleTile>)}
+    <div className="chart-terminal-body">{watchlistVisible && <ChartWatchlist activeInstrument={selected} onOptionChain={historyOnly ? undefined : setChainInstrument} onSelect={instrument => changeTile(state.active, {instrument})} />}<div className="chart-terminal-main"><div className="chart-grid-scroll"><div className={`chart-layout-grid ${layout.count > 1 ? 'chart-layout-multi' : 'chart-layout-single'}`} style={{ gridTemplateAreas: gridTemplate(layout), gridTemplateColumns: `repeat(${layout.areas[0].length}, minmax(0, 1fr))`, minWidth: layout.count > 1 ? `max(100%, ${layout.areas[0].length * 380}px)` : undefined }}>
+      {state.tiles.slice(0, layout.count).map((tile, index) => {
+        const expanded = expandedChart === index;
+        const background = tile.chartBackground ?? state.chartBackground;
+        const chartBackground = background === 'system' ? (systemTheme === 'light' ? 'white' : 'default') : background;
+        return <VisibleTile key={index} area={`tile${index}`}>
+          <ChartTile tile={tile} chartBackground={chartBackground} maximized={maximized} index={index}
+            active={state.active === index} expanded={expanded}
+            onToggleExpanded={() => {
+              setState(previous => previous.active === index ? previous : { ...previous, active: index });
+              setExpandedChart(previous => previous === index ? null : index);
+            }}
+            onActivate={() => setState(previous => previous.active === index ? previous : { ...previous, active: index })}
+            onChange={patch => changeTile(index, patch)} onData={receiveData}
+            onRuntime={runtime => runtime ? runtimes.current.set(index, runtime) : runtimes.current.delete(index)}
+            onCrosshair={time => syncCrosshair(index, time)} now={now} origin={origin} showPositions={showPositions}
+            trading={trading} tradingRows={tradingRows} />
+        </VisibleTile>;
+      })}
     </div></div>
-    <ChartTrading instrument={selected} lastPrice={quote.price} trading={{ ...trading, rows: tradingRows }} />
-    <ChartPositions positions={positions} positionsAt={validData?.positionsAt} now={now} warnings={validData?.positionWarnings || []} error={validData?.positionError || ''} origin={origin} setOrigin={setOrigin} visible={showPositions} setVisible={setShowPositions} />
+    {!historyOnly && <>
+      <ChartTrading instrument={selected} lastPrice={quote.price} trading={{ ...trading, rows: tradingRows }} />
+      <ChartPositions positions={positions} positionsAt={validData?.positionsAt} now={now} warnings={validData?.positionWarnings || []} error={validData?.positionError || ''} origin={origin} setOrigin={setOrigin} visible={showPositions} setVisible={setShowPositions} />
+    </>}
     </div></div>
-    {chainInstrument && <ChartOptionChain instrument={chainInstrument} onSelect={instrument => changeTile(state.active, {instrument})} onClose={() => setChainInstrument(null)} />}
+    {!historyOnly && chainInstrument && <ChartOptionChain instrument={chainInstrument} onSelect={instrument => changeTile(state.active, {instrument})} onClose={() => setChainInstrument(null)} />}
   </div>;
 }

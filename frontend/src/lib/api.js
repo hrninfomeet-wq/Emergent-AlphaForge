@@ -18,6 +18,9 @@ export const apiClient = axios.create({
 export const LONG_TIMEOUT_MS = parseInt(process.env.REACT_APP_API_TIMEOUT_LONG || "600000", 10);
 
 export const api = {
+  optionSignalReplay: (params, signal) => apiClient.get("/charts/option-signals/replay", {
+    params, signal, timeout: LONG_TIMEOUT_MS,
+  }).then(response => response.data),
   // Health/Summary
   summary: () => apiClient.get("/dashboard/summary").then((r) => r.data),
   // Light reachability probe (a Mongo ping) for the sidebar's API-status dot. A short

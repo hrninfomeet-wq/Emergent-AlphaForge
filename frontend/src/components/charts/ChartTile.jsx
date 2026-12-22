@@ -1,72 +1,427 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, Maximize2, Minimize2, RefreshCw, SlidersHorizontal } from 'lucide-react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
+import { ChevronDown, ChevronLeft, ChevronUp, Ellipsis, Maximize2, Minimize2, RefreshCw, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
 import ChartCanvas from './ChartCanvas';
+import { S5Status, s5Subject, useS5Observations } from './S5Observations';
+import { AstraStatus, useAstraOverlay } from './AstraOverlay';
 import { useReversalZones, ReversalZoneSummary } from './ReversalZones';
+import { DURATIONS as REVERSAL_DURATIONS } from '../../lib/reversalZones';
+import BarReplayControls from './BarReplayControls';
+import useBarReplay from './useBarReplay';
 import IndicatorSettings from './IndicatorSettings';
 import useChartData from './useChartData';
 import useChartAnalysis from './useChartAnalysis';
+import usePremiumSignals, { premiumContract } from './usePremiumSignals';
 import ChartAnalysisPanel from './ChartAnalysisPanel';
-import { S5Status, s5Subject, useS5Observations } from './S5Observations';
-import { AstraStatus, useAstraOverlay } from './AstraOverlay';
+import StrategyResultsPane from './StrategyResultsPane';
+import { FlowHistory, PremiumResults } from './PremiumResults';
+import { FlowComparison, FlowStatus, pressureSymbol, useOrderFlow } from './OrderFlow';
+import ReplayOptionSignals from './ReplayOptionSignals';
+import OptionSignalJournal, { CompactResearchState, useOptionSignalJournal } from './OptionSignalJournal';
+import { liveBuyPlan, reviewedBuyPlan } from './OptionBuyProjection';
+import { journalDay, journalSymbol, journalView } from '../../lib/optionSignalJournal';
+import { CHART_BACKGROUNDS } from './chartTheme';
+import { chartApi } from '../../lib/chartApi';
 import { defaultAnalysisSettings, normalizeAnalysisSettings } from '../../lib/chartAnalysisSettings';
 import { matchingPositions, priceText, readable, sessionQuote, streamFreshness, TIMEFRAMES, timeText } from './chartPresentation';
-import { instrumentIdentity } from '../../lib/chartModel';
+import { instrumentIdentity, normalizeBars } from '../../lib/chartModel';
 
-export default function ChartTile({ tile, chartBackground, index, active, expanded = false, onToggleExpanded, onActivate, onChange, onData, onRuntime, onCrosshair, now, origin, showPositions, trading, tradingRows, replay = { mode: "live" } }) {
+const NO_BARS = [];
+
+// The archived contract stays inside replay. It cannot replace the active
+// trading instrument, subscribe a recycled token or change a saved layout.
+function PremiumReplay({ row, series, clock, pause, background, settings }) {
+  const contract = row.contract;
+  const symbol = contract.underlying_key === 'NSE_INDEX|Nifty 50' ? 'NIFTY' : 'SENSEX';
+  const name = `${symbol} ${contract.strike} ${contract.option_type}`;
+  const bars = useMemo(() => normalizeBars(series).filter(bar => (bar.time + 60) * 1000 <= clock), [series, clock]);
+  if (!bars.length) return null;
+  return <Dialog.Root onOpenChange={open => { if (open) pause(); }}>
+    <Dialog.Trigger asChild><button type="button" className="premium-contract-link">
+      View {contract.strike} {contract.option_type} chart
+    </button></Dialog.Trigger>
+    <Dialog.Portal>
+      <Dialog.Overlay className="chart-date-jump-overlay" />
+      <Dialog.Content className="premium-replay-dialog">
+        <header><Dialog.Title>{name} · {contract.expiry}</Dialog.Title>
+          <Dialog.Close aria-label="Close option chart"><X size={18} /></Dialog.Close>
+        </header>
+        <Dialog.Description>Option replay · 1m · Premium in ₹ · Reconstructed through {timeText(bars.at(-1).time)} IST</Dialog.Description>
+        <ChartCanvas instrument={{ ...contract, symbol: name }} timeframe="1m" chartBackground={background}
+          bars={bars} configs={NO_BARS} volumeAvailable positions={NO_BARS} now={clock}
+          tradingDisabled replaying showDrawingTools={false} showFullscreenControl={false}
+          premiumSignals={[row]} analysisSettings={settings} />
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>;
+}
+
+export default function ChartTile({ tile, chartBackground, index, active, maximized = false, expanded = false, onToggleExpanded, onActivate, onChange, onData, onRuntime, onCrosshair, now, origin, showPositions, trading, tradingRows }) {
   const data = useChartData(tile.instrument, tile.timeframe, { positionsEnabled: active });
   const [settings, setSettings] = useState(false);
-  const [tools, setTools] = useState(false);
+  const [detailsExpanded, setDetailsExpanded] = useState(false);
+  const [showResearchStatus, setShowResearchStatus] = useState(false);
+  const detailsId = useId();
+  const compactHeader = maximized || expanded;
+  const toolsVisible = tile.drawingToolsVisible ?? !compactHeader;
+  const warningsHidden = tile.warningsHidden === true;
+  const warningButton = useRef(null);
+  const restoreWarningFocus = useRef(false);
+
+  useLayoutEffect(() => {
+    if (!restoreWarningFocus.current) return;
+    restoreWarningFocus.current = false;
+    warningButton.current?.focus({ preventScroll: true });
+  }, [warningsHidden]);
+
+  const toggleWarnings = () => {
+    restoreWarningFocus.current = true;
+    onChange({ warningsHidden: warningsHidden ? undefined : true });
+  };
   const analysisSettings = useMemo(() => normalizeAnalysisSettings(tile.analysis) || defaultAnalysisSettings(), [tile.analysis]);
   const [analysisOpen, setAnalysisOpen] = useState(() => Boolean(tile.analysis?.forecast));
-  const effectiveAnalysis = useMemo(() => ({ ...analysisSettings, forecast: analysisOpen && analysisSettings.forecast }), [analysisSettings, analysisOpen]);
-  const analysis = useChartAnalysis(tile.instrument, tile.timeframe, effectiveAnalysis);
-  const selected = data.instrument || tile.instrument;
-  const target = s5Subject(selected, instrumentIdentity(tile.instrument), tile.timeframe);
-  const live = replay.mode === "live";
-  const chartBars = live ? data.bars : replay.frame?.bars || [];
-  const s5 = useS5Observations(target, chartBars, now, replay);
-  const astra = useAstraOverlay(target, chartBars, now, replay);
-  const reversalModel = useReversalZones({ instrument: selected, timeframe: tile.timeframe,
-    bars: chartBars, configs: tile.configs, now, replay });
+  const patternTimeframe = tile.timeframe === '1m' || tile.timeframe === '5m';
+  const livePatterns = patternTimeframe && analysisSettings.livePatterns;
+  const effectiveAnalysis = useMemo(() => ({ ...analysisSettings, livePatterns,
+    strategyIds: tile.instrument.kind === 'option' ? [] : analysisSettings.strategyIds,
+    forecast: livePatterns || (analysisOpen && analysisSettings.forecast) }), [analysisSettings, analysisOpen, livePatterns, tile.instrument.kind]);
+  const contract = instrumentIdentity(tile.instrument);
+  const navigationKey = `${JSON.stringify(contract)}|${tile.timeframe}`;
+  const currentNavigation = useRef(navigationKey);
+  currentNavigation.current = navigationKey;
+  const [navigation, setNavigation] = useState(null);
+  const historyWindow = navigation?.key === navigationKey ? navigation : null;
+  useEffect(() => {
+    setNavigation(previous => previous?.key === navigationKey ? previous : null);
+  }, [navigationKey]);
+  const availableBars = historyWindow?.bars ?? data.bars;
+  const replay = useBarReplay(tile.instrument, tile.timeframe, availableBars, effectiveAnalysis);
+  const replaying = replay.mode === 'replaying';
+  const picking = replay.mode === 'picking';
+  const viewingHistory = Boolean(historyWindow && !replaying);
+  const historyOnly = replaying || viewingHistory;
+  const replayFrame = replay.frame;
+  const chartNow = replaying ? replayFrame?.clock_ms || 0 : now;
+  const chartBars = replaying ? replayFrame?.bars || NO_BARS : availableBars;
+  const liveAnalysis = useChartAnalysis(tile.instrument, tile.timeframe, effectiveAnalysis, { paused: historyOnly });
+  const analysis = replaying ? { ...liveAnalysis, data: replay.analysisPending ? null : replayFrame?.analysis,
+    loading: replay.loading && (!replayFrame || replay.analysisPending),
+    ledger: { loading: replay.loading && (!replayFrame || replay.analysisPending), data: replay.analysisPending ? null : replayFrame?.ledger } }
+    : liveAnalysis;
+  const selected = historyWindow?.instrument || data.instrument || tile.instrument;
+  // In a date-jump view the surrounding history can extend past the chosen
+  // candle. Restrict reversal analysis to the chosen completed candle.
+  const reversalBars = useMemo(() => viewingHistory ? historyWindow?.candle
+    ? chartBars.filter(bar => bar.time <= historyWindow.candle.time) : NO_BARS : chartBars,
+    [viewingHistory, historyWindow, chartBars]);
+  const reversalNow = viewingHistory ? Math.min(now, ((historyWindow?.candle?.time ?? 0) + (REVERSAL_DURATIONS[tile.timeframe] || 0)) * 1000) : now;
+  const reversalModel = useReversalZones({instrument:selected,timeframe:tile.timeframe,bars:reversalBars,configs:tile.configs,now:reversalNow,replay});
+  const target = s5Subject(selected, contract, tile.timeframe);
+  const s5 = useS5Observations(target, chartBars, now, replay, historyWindow?.candle);
+  const astra = useAstraOverlay(target, chartBars, now, replay, historyWindow?.candle);
+  const historySubject = premiumContract(selected, tile.timeframe);
+  const basePremiumSubject = viewingHistory ? null : historySubject;
+  const flowStudy = selected.kind === 'index' || analysisSettings.premiumStudy === 'flow';
+  const premiumEnabled = !!basePremiumSubject && (selected.kind === 'index' ? analysisSettings.premiumFlowSignals : analysisSettings.premiumSignals);
+  const strictChop = premiumEnabled && flowStudy && analysisSettings.premiumStrictChop;
+  const premiumSubject = basePremiumSubject && { ...basePremiumSubject, ...(flowStudy ? { study: 'flow' } : {}), ...(strictChop ? { strict_chop: true } : {}) };
+  const premium = usePremiumSignals(premiumSubject, premiumEnabled, replaying, chartNow);
+  const hasStrategyResults = !viewingHistory && selected.kind === 'index' && analysisSettings.strategyIds.length > 0;
+  const hasChartDetails = hasStrategyResults || premiumEnabled || !historyOnly;
+  const returnLatest = () => {
+    replay.exit();
+    setNavigation(null);
+  };
+  const goToCandle = async (at, action, { signal }) => {
+    let response;
+    try {
+      response = await chartApi.around(tile.instrument.instrument_key, tile.timeframe, at, { signal });
+    } catch (error) {
+      const detail = error?.response?.data?.detail;
+      throw new Error(typeof detail === 'string' ? detail : 'Could not load this candle. Try again.');
+    }
+    if (signal.aborted || currentNavigation.current !== navigationKey) return;
+    const actual = instrumentIdentity(response?.instrument);
+    const matches = actual && contract && actual.instrument_key === contract.instrument_key && actual.kind === contract.kind &&
+      ['expiry', 'strike', 'option_type'].every(field => contract[field] == null || contract[field] === actual[field]);
+    const bars = normalizeBars(response?.bars);
+    const candle = bars.find(bar => bar.time === response?.candle_time);
+    if (!matches || response.timeframe !== tile.timeframe || !candle) {
+      throw new Error('History did not return the requested candle.');
+    }
+    if (action === 'replay') {
+      if (response.replay_available !== true || !replay.startAt(candle.time, bars)) {
+        throw new Error(response.replay_reason || 'Choose a completed 1m or 5m candle for replay.');
+      }
+    } else replay.exit();
+    setNavigation({ key: navigationKey, instrument: response.instrument, candle, bars,
+      volumeAvailable: response.volume_available === true });
+  };
+  const [journalOpen, setJournalOpen] = useState(false);
+  const [planId, setPlanId] = useState(null);
+  const [journalSetup, setJournalSetup] = useState('');
+  const [historyKey, setHistoryKey] = useState(null);
+  const symbol = journalSymbol(selected, tile.timeframe);
+  const showJournal = journalOpen && !!symbol && !viewingHistory;
+  const canShowResearchStatus = !historyOnly && !!symbol && !showJournal;
+  const journal = useOptionSignalJournal(historyOnly ? null : symbol, showJournal && !historyOnly);
+  const sessionDay = journalDay(now) || journal.snapshot?.current_session;
+  const sessionKey = symbol + '/' + sessionDay;
+  const history = showJournal && historyKey === sessionKey;
+  const overlaySetup = showJournal ? journalSetup : '';
+  const view = useMemo(() => journalView(symbol, journal.items, overlaySetup, planId, { day: sessionDay, history }),
+    [symbol, journal.items, overlaySetup, planId, sessionDay, history]);
+  const selectChartPlan = useCallback(id => {
+    if (!showJournal) {
+      setHistoryKey(null);
+      setJournalSetup('');
+      setJournalOpen(true);
+    }
+    setPlanId(id);
+  }, [showJournal]);
+  const [replayPlanId, setReplayPlanId] = useState(null);
+  const selectReplayPlan = useCallback(id => {
+    setReplayPlanId(id);
+    setJournalOpen(true);
+  }, []);
+  const replayPlans = replayFrame?.option_signals;
+  const replayPlan = replayPlans?.find(plan => plan.id === replayPlanId);
   const identity = `${JSON.stringify(instrumentIdentity(selected))}|${tile.timeframe}`;
   const { instrument: dataInstrument, snapshot, bars, positions: dataPositions, positionsAt, positionWarnings, positionError } = data;
-  const activePayload = useMemo(() => ({ instrument: dataInstrument, snapshot, bars, positions: dataPositions, positionsAt, positionWarnings, positionError }), [dataInstrument, snapshot, bars, dataPositions, positionsAt, positionWarnings, positionError]);
+  const activePayload = useMemo(() => ({ instrument: dataInstrument, snapshot, bars, positions: dataPositions,
+    positionsAt, positionWarnings, positionError, historyOnly }),
+  [dataInstrument, snapshot, bars, dataPositions, positionsAt, positionWarnings, positionError, historyOnly]);
   useEffect(() => { if (active) onData(index, tile.instrument.instrument_key, tile.timeframe, activePayload); }, [active, index, tile.instrument.instrument_key, tile.timeframe, activePayload, onData]);
   const positions = useMemo(() => matchingPositions(data.positions, selected, origin), [data.positions, selected, origin]);
   const freshness = streamFreshness(data.snapshot, data.transport, data.snapshotAt, now);
   const quote = sessionQuote(data.snapshot, selected.instrument_key, data.bars[data.bars.length - 1], now);
+  const headerPrice = replaying ? chartBars.at(-1)?.close ?? null : historyWindow?.candle.close ?? quote.price;
+  const sameInstrument = tile.instrument.instrument_key === selected?.instrument_key;
+  const canShowFlow = sameInstrument && historySubject && !historyOnly && !picking && pressureSymbol(selected) &&
+    ['expiry', 'strike', 'option_type'].every(key => contract?.[key] == null || contract[key] === selected[key]);
+  const orderFlowOn = !!canShowFlow && analysisSettings.paperOrderFlow;
+  const orderFlow = useOrderFlow(selected, orderFlowOn, chartNow);
+  const tileRuntime = useRef(null);
+  const attachRuntime = useCallback(value => {
+    tileRuntime.current = value;
+    onRuntime?.(value);
+  }, [onRuntime]);
+  const visiblePremium = sameInstrument && premiumEnabled ? premium.signals : null;
+  const displayedSignals = useMemo(() => orderFlow.signals.length
+    ? [...(visiblePremium || NO_BARS), ...orderFlow.signals] : visiblePremium, [visiblePremium, orderFlow.signals]);
+  const patternData = sameInstrument && !analysis.stale ? analysis.data : null;
+  const structure = patternData?.live_structure;
+  const patternLabel = structure?.triangle_break
+    ? `Triangle break ${structure.triangle_break.kind === 'triangle_up' ? '↑' : '↓'} at ${priceText(structure.triangle_break.price)}`
+    : structure?.pattern?.kind === 'converging_triangle'
+      ? `Triangle · ${priceText(structure.pattern.lower)}–${priceText(structure.pattern.upper)}`
+      : structure?.lines?.length || structure?.event ? 'Structure' : 'Awaiting pivots';
+  const livePlan = !historyOnly && sameInstrument && !(showJournal && history)
+    ? liveBuyPlan(journal, symbol, now, showJournal ? view.setup : "") : null;
+  const projection = livePlan || (!historyOnly && sameInstrument && showJournal && reviewedBuyPlan(view.selected, planId, symbol));
+  const liveSpot = !historyOnly && freshness.tone === "success" && data.snapshot?.instrument_key === selected.instrument_key
+    ? data.snapshot?.tick?.last_price : null;
   const warnings = [...new Set([...(data.warnings || []), ...(data.snapshot?.warnings || [])].filter(Boolean))];
-  return <section className={`chart-workspace chart-tile ${active ? 'chart-tile-active' : ''} ${tools ? 'chart-tile-tools-open' : ''}${expanded ? ' chart-tile-fullscreen' : ''}`} onPointerDownCapture={onActivate} onFocusCapture={onActivate} aria-label={`Chart ${index + 1}: ${selected.symbol}`} data-testid={`chart-tile-${index}`}>
-    <div className="chart-instrument-header"><div className="chart-instrument-title"><span className="chart-instrument-badge">{selected.exchange}</span><div><h2>{selected.symbol}</h2><p>{selected.name} · {readable(selected.kind)}{selected.expiry ? ` · ${selected.expiry}` : ''}</p></div></div>
-      <div className="chart-instrument-price"><strong>{quote.price === null ? '—' : priceText(quote.price)}</strong><span aria-label="Session change" title={quote.title} className={quote.change > 0 ? 'chart-positive' : quote.change < 0 ? 'chart-negative' : ''}>{quote.text}</span></div>
-      <div className={`chart-status ${freshness.tone}`}><i />{freshness.label}{freshness.age != null && <small>· {Math.floor(freshness.age / 1000)}s</small>}</div>
-    </div>
-    <div className="chart-timeframe-bar"><div className="chart-timeframes" role="group" aria-label={`Chart ${index + 1} timeframe`}>{TIMEFRAMES.map(value => <button type="button" key={value} aria-pressed={tile.timeframe === value} className={tile.timeframe === value ? 'active' : ''} onClick={() => onChange({ timeframe: value })}>{value}</button>)}</div>
-      <div className="chart-data-actions"><button type="button" className="chart-fullscreen-tile" onClick={onToggleExpanded} aria-label={expanded ? `Restore chart ${index + 1} to layout` : `Full screen chart ${index + 1}`} aria-pressed={expanded} title={expanded ? 'Restore chart to layout (Esc)' : 'Expand this chart to fill the window'}>{expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button><button type="button" className="chart-compact-tools-toggle" aria-expanded={tools} onClick={() => setTools(value => !value)}>Tools</button><button type="button" className={settings ? 'active' : ''} aria-expanded={settings} onClick={() => setSettings(value => !value)}><SlidersHorizontal size={14} />Indicators <span className="chart-count">{tile.configs.filter(row => row.enabled).length}</span></button><button type="button" aria-label="Refresh chart history and positions" disabled={data.loading || data.refreshing} onClick={data.refresh}><RefreshCw size={14} className={data.refreshing ? 'chart-spin' : ''} /></button></div>
+  const instrumentDescription = `${selected.name} · ${readable(selected.kind)}${selected.expiry ? ` · ${selected.expiry}` : ''}`;
+  const refreshControl = !historyOnly && <button type="button" aria-label="Refresh chart history and positions"
+    disabled={data.loading || data.refreshing} onClick={data.refresh}>
+    <RefreshCw size={14} className={data.refreshing ? 'chart-spin' : ''} />{compactHeader && 'Refresh chart history'}
+  </button>;
+  const backgroundControl = <label className="chart-tile-background">
+    <span>Background</span>
+    <select aria-label={`Chart ${index + 1} background`} value={tile.chartBackground ?? ''}
+      onChange={event => onChange({ chartBackground: event.target.value || undefined })}>
+      <option value="">Workspace</option>
+      {Object.entries(CHART_BACKGROUNDS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+    </select>
+  </label>;
+  const patternStatus = livePatterns && !viewingHistory && <small className="chart-pattern-status" title={patternData?.prediction?.reason}>
+    {analysis.stale ? 'Analysis stale' : structure?.as_of
+      ? `${patternLabel} · ${timeText(structure.as_of + (tile.timeframe === '5m' ? 300 : 60))} IST`
+      : 'Waiting for closed candles'}
+    {structure && patternData.prediction?.status === 'waiting' && ' · Forecast waiting'}
+    {structure && patternData.prediction?.status === 'unavailable' && ' · Forecast unavailable'}
+  </small>;
+  const signalDisplay = patternTimeframe && <div className="chart-signal-box-controls" role="group" aria-label="Strategy research signal display">
+    <label><input type="checkbox" checked={analysisSettings.showSignalBoxes}
+      onChange={event => onChange({ analysis: { ...analysisSettings, showSignalBoxes: event.target.checked } })} />Show signal text boxes</label>
+    <label className="chart-signal-box-transparency">
+      <span>Signal box transparency</span>
+      <input type="range" min="0" max="100" step="1" value={analysisSettings.signalBoxTransparency}
+        aria-label="Signal box transparency" aria-valuetext={analysisSettings.signalBoxTransparency + "%"}
+        disabled={!analysisSettings.showSignalBoxes}
+        onChange={event => onChange({ analysis: { ...analysisSettings, signalBoxTransparency: event.target.valueAsNumber } })} />
+      <span aria-hidden="true">{analysisSettings.signalBoxTransparency}%</span>
+    </label>
+  </div>;
+  return <section className={`chart-workspace chart-tile${active ? ' chart-tile-active' : ''}${expanded ? ' chart-tile-fullscreen' : ''}`}
+    onPointerDownCapture={onActivate} onFocusCapture={onActivate} aria-label={`Chart ${index + 1}: ${selected.symbol}`} data-testid={`chart-tile-${index}`}>
+    <div className={`chart-tile-header${compactHeader ? ' chart-tile-header-compact' : ''}`}>
+      <div className="chart-instrument-header">
+        <div className="chart-instrument-title" title={instrumentDescription}>
+          <span className="chart-instrument-badge">{selected.exchange}</span><div><h2>{selected.symbol}</h2><p>{instrumentDescription}</p></div>
+        </div>
+        <div className="chart-instrument-price"><strong>{headerPrice === null ? '—' : priceText(headerPrice)}</strong>{!historyOnly && <span aria-label="Session change" title={quote.title} className={quote.change > 0 ? 'chart-positive' : quote.change < 0 ? 'chart-negative' : ''}>{quote.text}</span>}</div>
+        {historyOnly ? <div className="chart-status chart-replay-badge">{replaying ? 'Bar replay' : 'Historical view'}</div>
+          : <div className={`chart-status ${freshness.tone}`}><i />{freshness.label}{freshness.age != null && <small>· {Math.floor(freshness.age / 1000)}s</small>}</div>}
+      </div>
+      <div className="chart-timeframe-bar">
+        <div className="chart-timeframes" role="group" aria-label={`Chart ${index + 1} timeframe`}>{TIMEFRAMES.map(value => <button type="button" key={value}
+          aria-pressed={tile.timeframe === value} className={tile.timeframe === value ? 'active' : ''} onClick={() => onChange({ timeframe: value })}>{value}</button>)}</div>
+        <div className="chart-data-actions chart-tile-actions">
+          <button type="button" className="chart-fullscreen-tile" onClick={onToggleExpanded}
+            aria-label={expanded ? `Restore chart ${index + 1} to layout` : `Full screen chart ${index + 1}`}
+            aria-pressed={expanded} title={expanded ? 'Restore chart to layout (Esc)' : 'Expand this chart to fill the window'}>
+            {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+          </button>
+          {!replaying && <button type="button" className="chart-tools-toggle" aria-label="Drawing tools" aria-expanded={toolsVisible}
+            title={toolsVisible ? 'Hide drawing tools' : 'Show drawing tools'}
+            onClick={() => onChange({ drawingToolsVisible: !toolsVisible })}>Tools</button>}
+          <button type="button" className={settings ? 'active' : ''} aria-expanded={settings} onClick={() => setSettings(value => !value)}>
+            <SlidersHorizontal size={14} />Indicators <span className="chart-count">{tile.configs.filter(row => row.enabled).length}</span>
+          </button>
+          {!compactHeader && refreshControl}
+          {patternTimeframe && replay.mode === 'live' && <BarReplayControls replay={replay} />}
+          {!compactHeader && backgroundControl}
+        </div>
+      </div>
+      <div className="chart-data-actions chart-research-actions">
+        <button type="button" aria-expanded={analysisOpen} title={compactHeader ? 'Research overlays & forecast' : undefined}
+          onClick={() => setAnalysisOpen(value => !value)}>{compactHeader ? 'Research' : 'Research overlays & forecast'}</button>
+        {symbol && !viewingHistory && <button type="button" aria-expanded={showJournal} onClick={() => setJournalOpen(value => !value)}>Option signals</button>}
+        {target && <label className="chart-pattern-switch" title="Observed signals for the nearest listed expiry on the selected session">
+          <input type="checkbox" role="switch" aria-label="S5 current expiry observations" checked={s5.enabled}
+            onChange={event => s5.toggle(event.target.checked)} />
+          <span aria-hidden="true" className="chart-switch-track" />S5 current expiry
+        </label>}
+        {target && <label className="chart-pattern-switch" title="Show the saved ASTRA simulation on matching candles">
+          <input type="checkbox" role="switch" aria-label="ASTRA Replay" checked={astra.enabled}
+            onChange={event => astra.toggle(event.target.checked)} />
+          <span aria-hidden="true" className="chart-switch-track" />ASTRA Replay
+        </label>}
+        {premiumSubject && <label className="chart-pattern-switch"
+          title={selected.kind === 'index' ? 'Ranks CE/PE options for paper research only. Flow v2 is unproven and requires forward observation.' : 'Paper research only. Flow study is unproven and requires forward observation.'}>
+          <input type="checkbox" role="switch" aria-label={selected.kind === 'index' ? 'Premium signals · Flow v2' : 'Premium signals'} checked={premiumEnabled}
+            onChange={event => onChange({ analysis: { ...analysisSettings, [selected.kind === 'index' ? 'premiumFlowSignals' : 'premiumSignals']: event.target.checked } })} />
+          <span aria-hidden="true" className="chart-switch-track" />{selected.kind === 'index' ? 'Premium signals · Flow v2' : 'Premium signals'}
+        </label>}
+        {premiumEnabled && selected.kind === 'option' && <label>Study <select aria-label="Premium signal study" value={analysisSettings.premiumStudy}
+          onChange={event => onChange({ analysis: { ...analysisSettings, premiumStudy: event.target.value } })}>
+          <option value="pullback">Afternoon pullback</option><option value="flow">Flow v2 · unproven research</option>
+        </select></label>}
+        {premiumEnabled && flowStudy && <label className="chart-pattern-switch"
+          title="Require sustained index movement in the trade direction over the last 20 minutes. This can also skip winning trades.">
+          <input type="checkbox" role="switch" aria-label="Strict sideways filter" checked={analysisSettings.premiumStrictChop}
+            onChange={event => onChange({ analysis: { ...analysisSettings, premiumStrictChop: event.target.checked } })} />
+          <span aria-hidden="true" className="chart-switch-track" />Strict sideways filter
+        </label>}
+        {canShowFlow && <label className="chart-pattern-switch"
+          title="Paper comparison only. Watch the current ATM call and put. This switch controls display only.">
+          <input type="checkbox" role="switch" aria-label="Order flow · Paper" checked={orderFlowOn}
+            onChange={event => onChange({ analysis: { ...analysisSettings, paperOrderFlow: event.target.checked } })} />
+          <span aria-hidden="true" className="chart-switch-track" />Order flow · Paper
+        </label>}
+        {historySubject && !replaying && !picking && <FlowHistory key={navigationKey}
+          subject={historySubject} initialDay={viewingHistory ? journalDay(historyWindow.candle.time * 1000) : null}
+          strict={analysisSettings.premiumStrictChop} background={chartBackground} settings={analysisSettings} />}
+        {patternTimeframe && <label className="chart-pattern-switch"
+          title={replaying ? "Draw confirmed levels and the replay forecast" : "Draw confirmed levels and log the next-close forecast on this chart"}>
+          <input type="checkbox" role="switch" aria-label="Live pattern analysis" checked={livePatterns}
+            onChange={event => onChange({ analysis: { ...analysisSettings, livePatterns: event.target.checked } })} />
+          <span aria-hidden="true" className="chart-switch-track" />{compactHeader ? 'Patterns' : 'Live pattern analysis'}
+        </label>}
+        {!compactHeader && <>{patternStatus}{signalDisplay}</>}
+        {!historyOnly && warningsHidden && warnings.length > 0 && <button type="button" className="chart-show-warnings" ref={warningButton} onClick={toggleWarnings}>
+          <TriangleAlert size={13} />Show warnings
+        </button>}
+        {compactHeader && <Dialog.Root>
+          <Dialog.Trigger asChild><button type="button" className="chart-more-trigger" title="More chart controls">
+            <Ellipsis size={15} aria-hidden="true" />More
+          </button></Dialog.Trigger>
+          <Dialog.Content className="chart-more-panel" aria-describedby={undefined}>
+            <div className="chart-more-heading"><Dialog.Title>Chart display</Dialog.Title>
+              <Dialog.Close asChild><button type="button" aria-label="Close chart display"><X size={14} /></button></Dialog.Close>
+            </div>
+            {backgroundControl}{signalDisplay}
+            {canShowResearchStatus && <label className="chart-research-status-control">
+              <input type="checkbox" checked={showResearchStatus} onChange={event => setShowResearchStatus(event.target.checked)} />
+              Show research status
+            </label>}
+            {patternStatus}{refreshControl}
+          </Dialog.Content>
+        </Dialog.Root>}
+      </div>
     </div>
     {settings && <IndicatorSettings configs={tile.configs} setConfigs={value => onChange({ configs: typeof value === 'function' ? value(tile.configs) : value })} volumeAvailable={data.volumeAvailable} timeframe={tile.timeframe} onClose={() => setSettings(false)} />}
-    <div className="chart-data-actions"><button type="button" aria-expanded={analysisOpen} onClick={() => setAnalysisOpen(value => !value)}>Research overlays &amp; forecast</button>
-      {target && <label className="inline-flex items-center gap-1 text-xs">
-        <input type="checkbox" role="switch" aria-label="S5 current expiry observations" checked={s5.enabled}
-          onChange={e => s5.toggle(e.target.checked)} /> S5 current expiry
-      </label>}
-      {target && <label className="inline-flex items-center gap-1 text-xs">
-        <input type="checkbox" role="switch" aria-label="ASTRA Replay" checked={astra.enabled}
-          onChange={e => astra.toggle(e.target.checked)} /> ASTRA Replay
-      </label>}
-    </div>
+    {analysisOpen && <ChartAnalysisPanel settings={analysisSettings} onChange={value => onChange({ analysis: value })} analysis={analysis} now={chartNow} replaying={replaying} option={selected.kind === 'option'} />}
+    {premiumEnabled && <div className="chart-premium-status" role="status">
+      <strong>{replaying ? 'Replay research' : 'Paper research'} · {flowStudy ? 'Flow v2 · unproven' : 'Afternoon pullback'}{premiumSubject.option_type ? ` · ${premiumSubject.option_type}` : ''}{strictChop ? ' · Strict sideways filter' : ''}</strong>
+      <span>{premium.message}</span>
+      {replaying && premium.signals?.map(row => premium.replaySeries?.[row.id] &&
+        <PremiumReplay key={row.id} row={row} series={premium.replaySeries[row.id]} clock={chartNow}
+          pause={replay.pause} background={chartBackground} settings={analysisSettings} />)}
+    </div>}
+    {orderFlowOn && <FlowStatus key={'paper-status|' + identity} view={orderFlow.view} loading={orderFlow.loading}
+      onFocus={ms => tileRuntime.current?.focusPaperFill(ms)} />}
+    {canShowResearchStatus && (!compactHeader || showResearchStatus) && <CompactResearchState journal={journal} symbol={symbol} now={now} />}
+    {showJournal && (replaying ? <ReplayOptionSignals plans={replayPlans} loading={replay.loading}
+      selected={replayPlan} onSelect={selectReplayPlan} /> : <OptionSignalJournal symbol={symbol} journal={journal} view={view} selected={view.selected}
+      onScope={past => { setHistoryKey(past ? sessionKey : null); setPlanId(null); }}
+      onSelect={setPlanId} onSetup={setJournalSetup} now={now} />)}
+    {!analysisOpen && analysis.error && <div className="chart-inline-warning" role="status">{analysis.error}</div>}
+    {!historyOnly && data.error && <div className="chart-inline-warning" role="status">{data.error}</div>}
+    {!historyOnly && !warningsHidden && warnings.length > 0 && <div className="chart-inline-warning chart-warning-banner">
+      <span role="status">{warnings.join(' · ')}</span>
+      <button type="button" className="chart-hide-warnings" ref={warningButton} aria-label="Hide warnings" title="Hide warnings" onClick={toggleWarnings}>
+        <X size={15} />
+      </button>
+    </div>}
     {target && s5.enabled && <S5Status layer={s5} />}
     {target && astra.enabled && <AstraStatus layer={astra} />}
-    {analysisOpen && <ChartAnalysisPanel settings={analysisSettings} onChange={value => onChange({ analysis: value })} analysis={analysis} now={now} />}
-    {!analysisOpen && analysis.error && <div className="chart-inline-warning" role="status">{analysis.error}</div>}
-    {(data.error || warnings.length > 0) && <div className="chart-inline-warning" role="status">{[data.error, ...warnings].filter(Boolean).join(' · ')}</div>}
     <ReversalZoneSummary model={reversalModel} />
-    <ChartCanvas reversalModel={reversalModel} chartBackground={chartBackground} showFullscreenControl={false} key={identity} instrument={selected} timeframe={tile.timeframe} bars={chartBars} configs={tile.configs} volumeAvailable={data.volumeAvailable} positions={live && active && showPositions ? positions : []}
-      tradingRows={live && active ? tradingRows.filter(row => row.instrument_key === selected.instrument_key && row.mode === trading.mode) : []} onOrderChange={live && active ? trading.requestChange : undefined} tradingDisabled={!live || trading.stale || trading.busy}
-      analysisData={live ? analysis.data : null} analysisSettings={effectiveAnalysis} analysisSignals={live ? analysis.signals : []}
+    <ChartCanvas reversalModel={reversalModel} chartBackground={chartBackground} showDrawingTools={toolsVisible && !picking && !replaying} showFullscreenControl={false}
+      key={identity + (replaying ? '|replay' : viewingHistory ? '|history' : '')} instrument={selected} timeframe={tile.timeframe} bars={chartBars}
+      configs={tile.configs} volumeAvailable={replaying ? replayFrame?.volume_available : historyWindow?.volumeAvailable ?? data.volumeAvailable}
+      replaying={replaying} onReplayPick={picking ? replay.pick : undefined}
+      replayControls={patternTimeframe && replay.mode !== 'live' && <BarReplayControls replay={{ ...replay, exit: returnLatest }} />}
+      detailsControl={compactHeader && hasChartDetails && <button type="button"
+        aria-expanded={detailsExpanded} aria-controls={detailsId} onClick={() => setDetailsExpanded(open => !open)}>
+        {detailsExpanded ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}Chart Signals
+      </button>}
+      onDateJump={goToCandle} onOpenDateJump={replay.pause} historyCandle={viewingHistory ? historyWindow.candle : null}
+      onReturnLatest={viewingHistory ? returnLatest : undefined}
+      positions={!historyOnly && active && showPositions ? positions : []}
+      tradingRows={!historyOnly && active ? tradingRows.filter(row => row.instrument_key === selected.instrument_key && row.mode === trading.mode) : []}
+      onOrderChange={!historyOnly && active ? trading.requestChange : undefined} tradingDisabled={trading.stale || trading.busy}
+      analysisData={analysis.data} analysisSettings={effectiveAnalysis} patternData={livePatterns ? patternData : null}
+      strategyLedger={sameInstrument ? analysis.ledger : null}
+      premiumSignals={displayedSignals}
       s5Signals={s5.signals} onSelectS5={s5.select}
       astraSignals={astra.signals} onSelectAstra={astra.select} astraSynthetic={astra.synthetic}
-      positionsAt={data.positionsAt} now={now} loading={data.loading} loadingOlder={data.loadingOlder} hasMore={data.hasMore} loadOlder={data.loadOlder} error={data.error} onRuntime={onRuntime} onCrosshair={onCrosshair} />
-    <div className="chart-history-status"><button type="button" onClick={data.loadOlder} disabled={!data.hasMore || data.loadingOlder || data.loading}><ChevronLeft size={14} />{data.loadingOlder ? 'Loading…' : 'Load earlier'}</button><span>{data.bars.length.toLocaleString('en-IN')} candles · {readable(data.source)}{data.receivedAt ? ` · Reconciled ${timeText(data.receivedAt / 1000)} IST` : ''}</span><span className="chart-provisional">Tick candles provisional · REST reconciliation every 60s</span></div>
+      strategyTick={liveSpot != null ? data.snapshot.tick : null}
+      journalPlans={sameInstrument && symbol && !viewingHistory ? (replaying ? replayPlans : picking ? null : view.plans) : null} journalDetailsOpen={showJournal}
+      selectedPlan={showJournal ? (replaying ? replayPlan : view.selected) : null} onSelectPlan={replaying ? selectReplayPlan : selectChartPlan}
+      projectionPlan={projection} projectionSpot={liveSpot}
+      positionsAt={data.positionsAt} now={chartNow} loading={replaying ? !replayFrame && replay.loading : !viewingHistory && data.loading}
+      loadingOlder={!historyOnly && data.loadingOlder} hasMore={!historyOnly && data.hasMore} loadOlder={data.loadOlder}
+      error={replaying ? replay.error : viewingHistory ? '' : data.error} onRuntime={historyOnly ? undefined : attachRuntime} onCrosshair={historyOnly ? undefined : onCrosshair} />
+    {hasChartDetails && <div id={detailsId} className="chart-details" hidden={compactHeader && !detailsExpanded}>
+      {orderFlowOn && <FlowComparison view={orderFlow.view} instrument={selected} />}
+      {premiumEnabled && <PremiumResults signals={sameInstrument ? premium.signals : null} message={premium.message}
+        instrument={selected} flow={flowStudy} replaying={replaying} strict={strictChop} />}
+      {!premiumEnabled && selected.kind === 'option' && !historyOnly && analysisSettings.strategyIds.length > 0 &&
+        <p className="premium-option-hint">Saved strategies use index points. {historySubject
+          ? 'Turn on Premium signals for this option or open Flow history.'
+          : 'Choose a 1m or 5m NIFTY or SENSEX option for premium signals.'}</p>}
+      {hasStrategyResults && <StrategyResultsPane ledger={analysis.ledger}
+        catalog={analysis.catalog} enabled={analysis.strategyIds.length > 0} replaying={replaying} />}
+      {!historyOnly && <div className="chart-history-status">
+        <button type="button" onClick={data.loadOlder} disabled={!data.hasMore || data.loadingOlder || data.loading}>
+          <ChevronLeft size={14} />{data.loadingOlder ? 'Loading…' : 'Load earlier'}
+        </button>
+        <span>{data.bars.length.toLocaleString('en-IN')} candles · {readable(data.source)}{data.sessionHours && ` · ${data.sessionHours.open}–${data.sessionHours.close} IST`}{data.receivedAt ? ` · Reconciled ${timeText(data.receivedAt / 1000)} IST` : ''}</span>
+        <span className="chart-provisional">Tick candles provisional · REST reconciliation every 60s</span>
+      </div>}
+    </div>}
   </section>;
 }

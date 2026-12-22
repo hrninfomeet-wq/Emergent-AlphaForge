@@ -1,19 +1,19 @@
 import React, { act } from "react";
-import { createSeriesMarkers } from "lightweight-charts";
 import { createRoot } from "react-dom/client";
 import ChartCanvas, { crosshairTarget } from "./ChartCanvas";
+import { createSeriesMarkers } from "lightweight-charts";
 import { INDEX_SHORTCUTS, readDrawingEnvelope, saveDrawingEnvelope } from "./chartPresentation";
 
 const mockCharts = [], mockManagers = [];
 jest.mock("lightweight-charts", () => ({
-  createSeriesMarkers: jest.fn(),
   ColorType: { Solid: "solid" }, CrosshairMode: { Normal: 0 }, LineStyle: { Dashed: 2, Dotted: 1 },
   CandlestickSeries: "candle", HistogramSeries: "histogram", LineSeries: "line",
+  createSeriesMarkers: jest.fn(),
   createChart: () => {
     const pane = { setStretchFactor: jest.fn() };
-    const scale = { subscribeVisibleLogicalRangeChange: jest.fn(), unsubscribeVisibleLogicalRangeChange: jest.fn(), setVisibleLogicalRange: jest.fn(), getVisibleRange: jest.fn(() => null), setVisibleRange: jest.fn(), fitContent: jest.fn() };
-    const chart = { series: [], remove: jest.fn(), resize: jest.fn(), subscribeCrosshairMove: jest.fn(), unsubscribeCrosshairMove: jest.fn(), timeScale: () => scale, panes: () => [pane], removeSeries: jest.fn(),
-      subscribeClick: jest.fn(), unsubscribeClick: jest.fn(),
+    const scale = { subscribeVisibleLogicalRangeChange: jest.fn(), unsubscribeVisibleLogicalRangeChange: jest.fn(), setVisibleLogicalRange: jest.fn(), getVisibleRange: jest.fn(() => null), setVisibleRange: jest.fn(), fitContent: jest.fn(),
+      getVisibleLogicalRange: jest.fn(() => null), timeToIndex: jest.fn(), height: () => 25, options: () => ({ rightOffset: 5 }), scrollPosition: jest.fn(), scrollToPosition: jest.fn() };
+    const chart = { series: [], remove: jest.fn(), resize: jest.fn(), setCrosshairPosition: jest.fn(), clearCrosshairPosition: jest.fn(), subscribeClick: jest.fn(), unsubscribeClick: jest.fn(), subscribeCrosshairMove: jest.fn(), unsubscribeCrosshairMove: jest.fn(), timeScale: () => scale, priceScale: () => ({ width: () => 72 }), panes: () => [pane], removeSeries: jest.fn(),
       addSeries: jest.fn((kind, options, index = 0) => {
         const series = { kind, options, index, attachPrimitive: jest.fn(), applyOptions: jest.fn(), setData: jest.fn(), createPriceLine: jest.fn((line) => line), removePriceLine: jest.fn(), getPane: () => ({ paneIndex: () => series.index }), moveToPane: jest.fn((next) => { series.index = next; }) };
         series.dataByIndex = logical => {
@@ -33,9 +33,89 @@ jest.mock("lightweight-charts-drawing", () => ({ DrawingManager: class {
 let container, root;
 const bars = Array.from({ length: 40 }, (_, index) => ({ time: 100 + index * 60, open: 100 + index, high: 102 + index, low: 99 + index, close: 101 + index, volume: 10 }));
 const initial = { instrument: INDEX_SHORTCUTS[0], timeframe: "1m", bars, configs: [], volumeAvailable: false, positions: [], positionsAt: 100000, now: 100000, loading: false, loadingOlder: false, hasMore: false, loadOlder: jest.fn(), error: "" };
-beforeEach(() => { globalThis.IS_REACT_ACT_ENVIRONMENT = true; mockCharts.length = 0; mockManagers.length = 0; localStorage.clear(); container = document.createElement("div"); document.body.appendChild(container); root = createRoot(container); });
+beforeEach(() => { globalThis.IS_REACT_ACT_ENVIRONMENT = true; createSeriesMarkers.mockReturnValue({ detach: jest.fn() }); mockCharts.length = 0; mockManagers.length = 0; localStorage.clear(); container = document.createElement("div"); document.body.appendChild(container); root = createRoot(container); });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); });
 const render = async (overrides = {}) => act(async () => { root.render(<ChartCanvas {...initial} {...overrides} />); });
+
+test.each(["1m", "5m"])("jump to the latest %s candle preserves zoom and uses the current data", async timeframe => {
+  await render({ timeframe });
+  const chart = mockCharts[0], scale = chart.timeScale();
+  const button = () => container.querySelector('button[aria-label="Jump to latest bar"]');
+  expect(button()).toBeNull();
+
+  // Deliberately offset candle indexes: other series may have extra time points.
+  const updated = [...bars, { ...bars.at(-1), time: bars.at(-1).time + 300 }];
+  scale.timeToIndex.mockImplementation(time => 10 + updated.findIndex(bar => bar.time === time));
+  const rangeChanged = scale.subscribeVisibleLogicalRangeChange.mock.calls[0][0];
+  const moveTo = async range => {
+    scale.getVisibleLogicalRange.mockReturnValue(range);
+    await act(async () => rangeChanged(range));
+  };
+  await moveTo({ from: 40, to: 49 });
+  expect(button()).toBeNull();
+  await render({ timeframe, bars: updated });
+  expect(button()).not.toBeNull();
+  expect(button().style.right).toBe("80px");
+  expect(button().style.bottom).toBe("33px");
+
+  await moveTo({ from: 6, to: 26 });
+  scale.scrollPosition.mockReturnValue(-28); // a study extends the timeline past the price series
+  scale.setVisibleLogicalRange.mockClear();
+  await act(async () => button().click());
+  expect(scale.scrollToPosition).toHaveBeenCalledWith(1, false);
+  expect(scale.fitContent).not.toHaveBeenCalled();
+  expect(scale.setVisibleLogicalRange).not.toHaveBeenCalled();
+  await moveTo({ from: 35, to: 55 });
+  expect(button()).toBeNull();
+  await moveTo({ from: 64, to: 84 });
+  expect(button()).not.toBeNull();
+  await render({ timeframe, instrument: INDEX_SHORTCUTS[1], bars: [] });
+  expect(button()).toBeNull();
+  expect(scale.unsubscribeVisibleLogicalRangeChange).toHaveBeenCalledWith(rangeChanged);
+});
+
+test("a replay pick requires a candle and rewinding removes later candles from the plotted series", async () => {
+  const pick = jest.fn();
+  await render({ onReplayPick: pick });
+  const chart = mockCharts[0];
+  const listener = chart.subscribeClick.mock.calls[0][0];
+  listener({ time: bars[12].time, seriesData: new Map() });
+  expect(pick).not.toHaveBeenCalled();
+  listener({ time: bars[12].time, seriesData: new Map([[chart.series[0], bars[12]]]) });
+  expect(pick).toHaveBeenCalledWith(bars[12].time);
+
+  await render({ replaying: true, showDrawingTools: false, bars: bars.slice(0, 13) });
+  const replay = mockCharts[1];
+  replay.clearCrosshairPosition = jest.fn();
+  await render({ replaying: true, showDrawingTools: false, bars: bars.slice(0, 12) });
+  expect(replay.series[0].setData.mock.lastCall[0]).toEqual(bars.slice(0, 12));
+  expect(replay.clearCrosshairPosition).toHaveBeenCalled();
+  expect(container.querySelector(".chart-ohlc").textContent).toContain("112.00");
+});
+
+test("date navigation centers and inspects the selected historical candle", async () => {
+  await render();
+  const chart = mockCharts[0];
+  chart.timeScale().getVisibleLogicalRange.mockReturnValue({ from: 18, to: 38 });
+  chart.timeScale().timeToIndex.mockImplementation(time => bars.findIndex(bar => bar.time === time));
+  const candle = bars[14];
+  const returnLatest = jest.fn();
+  await render({ historyCandle: candle, onDateJump: jest.fn(), onReturnLatest: returnLatest });
+  expect(chart.timeScale().setVisibleLogicalRange).toHaveBeenLastCalledWith({ from: 4, to: 24 });
+  expect(createSeriesMarkers).toHaveBeenLastCalledWith(chart.series[0],
+    [expect.objectContaining({ time: candle.time, text: "Selected candle" })], { autoScale: false });
+  expect(chart.setCrosshairPosition).not.toHaveBeenCalled();
+  const crosshair = chart.subscribeCrosshairMove.mock.calls[0][0];
+  const event = { time: bars[5].time, logical: 5, seriesData: new Map([[chart.series[0], bars[5]]]) };
+  await act(async () => crosshair(event));
+  expect(container.querySelector(".chart-ohlc").textContent).toContain("115.00");
+  await act(async () => crosshair({ ...event, sourceEvent: {} }));
+  expect(container.querySelector(".chart-ohlc").textContent).toContain("106.00");
+  expect(container.querySelector(".chart-indicator-legend [aria-label='Go to date & time']")).not.toBeNull();
+  const latest = [...container.querySelectorAll(".chart-indicator-legend button")].find(button => button.textContent === "Return to latest");
+  await act(async () => latest.click());
+  expect(returnLatest).toHaveBeenCalledTimes(1);
+});
 
 test("S5 marker clicks inspect only S5 receipts and detach without changing orders or drawings", async () => {
   const onSelectS5 = jest.fn(), onOrderChange = jest.fn();
@@ -56,7 +136,7 @@ test("S5 marker clicks inspect only S5 receipts and detach without changing orde
   expect(mockManagers[0].update).not.toHaveBeenCalled();
   await render({ s5Signals: [{ ...signal }], onSelectS5, onOrderChange });
   expect(createSeriesMarkers).toHaveBeenCalledTimes(1);
-  await render({ s5Signals: [], onSelectS5, onOrderChange });
+  await render({ onReplayPick: jest.fn(), s5Signals: [signal], onSelectS5, onOrderChange });
   expect(chart.unsubscribeClick).toHaveBeenCalledWith(inspect);
   expect(detach).toHaveBeenCalledTimes(1);
 });
@@ -76,6 +156,8 @@ test("ASTRA and observer markers cannot select each other's receipts or change a
   expect(onSelectS5).not.toHaveBeenCalled();
   expect(onOrderChange).not.toHaveBeenCalled();
   await render({ s5Signals: [], astraSignals: [], onSelectS5, onSelectAstra, onOrderChange });
+  await render({ onReplayPick: jest.fn(), s5Signals: [point], astraSignals: [point], onSelectS5, onSelectAstra, onOrderChange });
+  expect(createSeriesMarkers).toHaveBeenCalledTimes(2);
   expect(detach).toHaveBeenCalledTimes(2);
   createSeriesMarkers.mockReset();
 });
@@ -106,6 +188,28 @@ test("semantic drawing changes save to the selected contract and restore after r
   await render({ instrument: INDEX_SHORTCUTS[1] });
   expect(mockManagers[0].destroy).toHaveBeenCalledTimes(1); expect(mockCharts[0].remove).toHaveBeenCalledTimes(1);
   expect(mockManagers[1].importJSON).toHaveBeenCalledWith([]);
+});
+
+test("collapsing drawing controls cancels placement and retains the canvas and saved drawings", async () => {
+  saveDrawingEnvelope(localStorage, initial.instrument, [
+    { id: "saved-line", kind: "horizontal-line", points: [{ time: 100, price: 120 }], style: { color: "#ffffff", width: 1 } },
+  ]);
+  await render();
+  const canvas = container.querySelector('[data-testid="chart-canvas"]');
+  await act(async () => container.querySelector('[aria-label="Trend line"]').click());
+  expect(mockManagers[0].setTool).toHaveBeenLastCalledWith("trend-line");
+
+  await render({ showDrawingTools: false });
+  expect(container.querySelector('[aria-label="Drawing tools"]')).toBeNull();
+  expect(container.querySelector('[aria-label="Drawing style"]')).toBeNull();
+  expect(mockManagers[0].setTool).toHaveBeenLastCalledWith(null);
+  expect(mockManagers[0].setDrawingsVisible).not.toHaveBeenCalled();
+  expect(mockManagers[0].destroy).not.toHaveBeenCalled();
+  expect(readDrawingEnvelope(localStorage, initial.instrument).drawings[0].id).toBe("saved-line");
+
+  await render();
+  expect(container.querySelector('[aria-label="Select / crosshair"]').getAttribute('aria-pressed')).toBe("true");
+  expect(container.querySelector('[data-testid="chart-canvas"]')).toBe(canvas);
 });
 
 test("position protection slices create separate read-only price lines and replace summary stop/target", async () => {
@@ -209,6 +313,34 @@ test("crosshair synchronization uses the containing target interval without exte
  expect(crosshairTarget(target, 400, "5m")).toEqual(target[1]);
  expect(crosshairTarget(target, 700, "5m")).toBeNull();
  expect(crosshairTarget(target, 99, "5m")).toBeNull();
+});
+
+test("toolbar activates native Fibonacci and both position projection tools with placement instructions", async () => {
+  await render();
+  for (const [label, kind, hint] of [
+    ["Fibonacci retracement", "fib-retracement", "Click start, then end"],
+    ["Long position projection", "long-position", "Click entry, then drag target and stop"],
+    ["Short position projection", "short-position", "Click entry, then drag target and stop"],
+  ]) {
+    const button = container.querySelector(`[aria-label="${label}"]`);
+    await act(async () => button.click());
+    expect(mockManagers[0].setTool).toHaveBeenLastCalledWith(kind);
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    expect(container.querySelector(".chart-drawing-hint").textContent).toContain(hint);
+  }
+});
+
+test("focus a paper entry on its actual candle and reject times outside the loaded series", async () => {
+  const onRuntime = jest.fn();
+  await render({onRuntime});
+  const { focusPaperFill } = onRuntime.mock.calls[0][0];
+  const scale = mockCharts[0].timeScale();
+  scale.timeToIndex.mockReturnValue(32);
+  scale.setVisibleLogicalRange.mockClear();
+  expect(focusPaperFill((bars[0].time - 1) * 1000)).toBe(false);
+  expect(scale.setVisibleLogicalRange).not.toHaveBeenCalled();
+  await act(async () => { expect(focusPaperFill(bars[0].time * 1000 + 523)).toBe(true); });
+  expect(scale.setVisibleLogicalRange).toHaveBeenCalledWith({ from: 14, to: 50 });
 });
 
 test("mouse leave clears synchronized cursors without relaying programmatic clears", async () => {

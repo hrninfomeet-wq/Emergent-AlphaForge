@@ -10,6 +10,10 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA H2 · combined chart and research UI
+
+H1 backend checkpoint 55d4af6. The current chart tile uses the real Bar Replay hook and bounds both observation layers on date jumps, while keeping the existing chart option journal, order flow, Strategy Research, AI authoring and Dot's indicator. Both Signal Lab study modes and the separate ASTRA journal remain reachable. Verified with 363 React tests, 64 Node tests, a production bundle in the integration worktree and headless Chromium with isolated responses. Both synthetic chart receipts matched their original journal IDs after export and replay. No broker calls or application rollout.
+
 ### ASTRA H1 · AlphaForge service and recorder integration
 
 Reconciled the application changes from local main with the origin-based ASTRA build. The source for Dot's recorder, its independent flag, its tests and its documentation remain unchanged. The chart journal, warehouse, candle integrity and premium feed retain their existing lifecycle alongside the separately gated current-expiry observer. S4 now passes the dated index expiry into the shared session calendar. Both expiry fixtures reject the longer segment close.

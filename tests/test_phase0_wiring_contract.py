@@ -82,13 +82,16 @@ def test_backtest_lab_can_deploy_without_saving_a_preset():
 
 
 def test_deploy_deeplink_is_consumed_and_guarded():
-    """The wizard must only auto-open once, and only for a run that really
-    exists — otherwise a stale/hand-typed id opens an unusable wizard."""
+    """Open once. A listed or deep-linked ID alone must never authorize progression."""
     src = _read("pages", "LiveSignals.jsx")
     assert 'searchParams.get("backtest")' in src
     assert "deepLinkRef" in src
     assert "backtestRuns.find" in src, "must reuse the run when it is already listed"
-    assert "api.getBacktestRun(runId)" in src, "must verify older/deep-linked run ids before opening"
+    assert "loadBacktestSource(form.source_id, api.getBacktestRun, setRunSource)" in src
+    assert 'runSource?.id === form.source_id && runSource?.status === "ready"' in src
+    assert 'form.source_type !== "backtest_run" || runSourceReady' in src
+    loader = _read("lib", "backtestDeploySource.js")
+    assert "fetchRun(id)" in loader and "run?.id !== id" in loader
 
 
 def test_saving_a_preset_is_no_longer_presented_as_the_only_route():

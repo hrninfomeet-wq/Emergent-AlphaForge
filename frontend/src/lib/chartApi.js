@@ -13,6 +13,9 @@ export const chartApi = {
   history: (instrumentKey, timeframe, { before, limit = 600, signal } = {}) => apiClient.get("/charts/history", {
     params: { instrument_key: instrumentKey, timeframe, limit, ...(before != null ? { before } : {}) }, signal,
   }).then((response) => response.data),
+  around: (instrumentKey, timeframe, at, { signal } = {}) => apiClient.get("/charts/history/around", {
+    params: { instrument_key: instrumentKey, timeframe, at }, signal,
+  }).then((response) => response.data),
   positions: (instrumentKey, { signal } = {}) => apiClient.get("/charts/positions", {
     params: { instrument_key: instrumentKey }, signal, timeout: 15000,
   }).then((response) => response.data),
