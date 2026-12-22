@@ -10,6 +10,10 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA F · expiry research and full routing
+
+After 952401f, added separate S3 close and sequenced bid variants, S4 forward/Greek sensitivity checks and [expiry evidence](astra/expiry.md). All 47 expiry tests and 22 end-to-end routing cases passed. Both sides of both indices use synthetic fixtures. Source clocks, full bid sequences, verified OI and actual historical depth remain data gates.
+
 ### ASTRA E · gated S1, S6 and S2
 
 Added directional reducers after 4e705d0. Require full prefixes, frozen listed terms, causal futures and per-strategy evidence. The parent owns midday windows and all simulated fill decisions. See [directional evidence](astra/directional.md). All 50 directional fixture tests passed offline. Missing provider evidence still prevents admission.
