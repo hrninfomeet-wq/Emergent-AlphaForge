@@ -39,8 +39,8 @@ entry dates within the run and positive net after removing its best date.
   `opening_range_breakout`. The simple fade control below differs from the
   existing RSI-based Gap Fade. Missing evidence is insufficient reason to delete
   a plug-in or invalidate its saved configurations.
-- [Chart pullback](../chart-terminal/premium-pullback.md), [flow studies](../chart-terminal/flow-history-dec16.md)
-  and the [prospective journals](../chart-terminal/premium-forward.md) have
+- [Chart pullback](../../backend/app/chart_premium_signals.py), [flow studies](../../backend/app/premium_flow.py)
+  and the [prospective journals](../../backend/app/premium_forward.py) have
   different entry clocks and evidence. Preserve them separately. The market
   condition check here uses completed prices and cross-index agreement. No
   language model or fitted selector gets to override the evidence.

@@ -2,6 +2,12 @@
 
 All notable changes to AlphaForge Trading Lab.
 
+## Unreleased · 2026-12-23 · AlphaForge and ASTRA
+
+- Combined the chart terminal, historical navigation, strategy research, Signal Lab, order flow and alternative entry rules with Dot's indicator and the optional ASTRA replay and S5 observations.
+- Preserved the independent original S5 recorder and the current-expiry study. Expiry-day S4 uses the dated contract clock. Warehouse capture preserves request timestamps and yields optional reads to existing consumers.
+- [Phase H verification](docs/astra/phase-h.md) covers offline tests, disposable storage and release boundaries. Existing installations have not been rebuilt by this change.
+
 ## [Unreleased; frontend deployed 2026-11-19] — chart terminal controls
 
 - Add individual chart expand/restore beside Indicators in normal and maximized

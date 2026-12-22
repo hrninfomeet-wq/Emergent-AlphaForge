@@ -8,6 +8,12 @@ source of truth; this file says where to look and what will bite you. Rewritten 
 live work board) → the domain doc you need from [§5](#5-where-to-go-deep). Before trusting any number
 the app produces, read [`BACKTEST_INTEGRITY_AUDIT.md`](BACKTEST_INTEGRITY_AUDIT.md).
 
+**2026-12-23 · [Phase H source consolidation](astra/phase-h.md).** The origin-based
+line combines the existing chart terminal, data services, Signal Lab, alternate
+entries, Adaptive Reversal Zones and ASTRA. Use the current [board](AGENT_TODO.md)
+for validation status. Older rollout entries describe separate builds. A clean
+checkout of the combined revision is the source for a future deployment.
+
 ---
 
 **Audit rollout completed 2026-10-24:** [AUDIT_FIX_CHECKPOINT_2026-10-23.md](AUDIT_FIX_CHECKPOINT_2026-10-23.md)

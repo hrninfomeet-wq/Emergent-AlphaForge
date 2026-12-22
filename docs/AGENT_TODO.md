@@ -10,9 +10,18 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA H · combined source ready for review · 23 December 2026
+
+[Scope, checks and handoff](astra/phase-h.md). Checkpoints 55d4af6 (service integration), 9b4236c (charts and authoring) and a836d37 (existing safety checks) follow f5934a7. The original 118 local commits and private operational notes stay separate. This entry supersedes earlier instructions to keep the two application variants in parallel.
+
+- [x] Brought forward both Signal Lab modes, the two index presets, conditional entry groups, replay, chart labels, option journals, order flow and candle recovery. Retained the separate S5 hook. The operator's 22 December report confirms the original recorder ran, with only 14 of 20 opening option candles. Its later expiry cannot qualify the current-expiry study.
+- [x] Verified disposable database recovery, in-process API wiring, chart controls and exact receipt links. Regression and frontend compilation results are recorded below and in the handoff.
+- [ ] At a future rollout, verify both components identify the same clean revision. Check the alternative CE and PE groups in New strategy, Signal Lab, Bar Replay, Adaptive Reversal Zones and Signal Journal → ASTRA Replay. Preserve installed settings and existing worker ownership. No running app change in Phase H.
+- [ ] Independently validate both nearest-expiry openings with complete receipt evidence. Keep observation gates off until scheduled. No activation of automated or paper execution.
+
 ### ASTRA H3 · existing safety and regression contracts
 
-H2 frontend checkpoint 9b4236c. Verified the old failures in an isolated copy of f5934a7. Kept execution code intact. The tests now distinguish the conditional submit boundary from the single shared manual/deployed path, enforce limit-only defaults, isolate the paper stop, hold the signal retention clock fixed, follow the current bounds helper and rederive research charges from configured rates. No skip or expected-failure marker was added. The complete test run passed 7,790 tests with the four existing deep-wing IV expected failures, zero skips and 32 warnings. It used a separate MongoDB, Windows launcher stubs and blocked provider access.
+H2 frontend checkpoint 9b4236c. Reproduced 19 failures in an isolated copy of f5934a7. Kept execution code intact. The tests now distinguish the conditional submit boundary from the single shared manual/deployed path, enforce limit-only defaults, isolate the paper stop, hold the signal retention clock fixed, follow the current bounds helper and rederive research charges from configured rates. All database cases ran with disposable storage. The complete test run passed 7,790 tests with the four existing deep-wing IV expected failures, zero skips and 32 warnings. It used a separate MongoDB, Windows launcher stubs and blocked provider access.
 
 ### ASTRA H2 · combined chart and research UI
 

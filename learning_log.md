@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-23 — [Phase H consolidation](docs/astra/phase-h.md)
+
+- **Lesson.** A generic derivative close can change S4 time-to-expiry even when each branch passes its own tests. Pass the actual dated expiry and test both indices with an independent clock. Verify the opening minute and receipt time separately.
+- **Worked.** Compare the current application tree with the published tree, then check each shared file. Exercise real chart replay, Signal Lab and both receipt IDs. Reproduce failures against a clean copy of the earlier source before interpreting them. Explicitly set a disposable test database and give the simulated paper stop a fake conditional service.
+- **Avoid.** Never fall back to a developer's MongoDB during collection. A test clock fixed in the input but left at wall time in the retention route ages the control rows. Preset comparisons also need the same session calendar and dated contracts, including shortened sessions. A later-weekly price or a complete quote series cannot prove a traded opening candle for the nearest expiry.
+
 ## 2026-12-23 — [Adaptive Reversal Zones and ASTRA](docs/chart-terminal/adaptive-reversal-zones.md)
 
 - A contiguous candle list can still be stale. At 09:20 an uninterrupted prefix ending at 09:18 originally produced projections. Compare the count with all completed intervals due at the cursor and keep pre-gap cues.

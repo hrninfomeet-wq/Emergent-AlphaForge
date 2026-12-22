@@ -1,6 +1,6 @@
 # S5 · Current expiry and shortlist coverage · stages A–C
 
-**22 December 2026 IST.** This development branch observes the current expiry on every eligible session. Keep it disabled until the operator integrates the branch after Dot finishes and approves a separate coverage check. No collection is scheduled by this change.
+**23 December 2026 IST.** [Phase H](phase-h.md) combines the application sources. The current-expiry observer stays off by default pending a separate coverage check. No collection is scheduled by this change.
 
 [Independent recorder](../signal-lab/s5-capture.md) · [Integration scope](#integration-scope) · [Acceptance record](#acceptance-record)
 
