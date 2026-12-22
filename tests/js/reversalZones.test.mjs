@@ -1,0 +1,54 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { computeReversalZones, pivotLevels, clusterLevels, sessionMidnight } from "../../frontend/src/lib/reversalZones.js";
+import { newIndicator, saveIndicatorSettings, readIndicatorSettings } from "../../frontend/src/lib/chartIndicatorConfig.js";
+const day=Math.floor((Date.parse("2026-12-22T00:00:00+05:30")/1000+19800)/86400);
+const start=sessionMidnight(day)+555*60;
+const instrument={instrument_key:"NSE_INDEX|Nifty 50",kind:"index"};
+const candle=(time,open,high,low,close)=>({time,open,high,low,close,volume:0});
+const daily=Array.from({length:150},(_,i)=>candle(sessionMidnight(day-150+i),25400,25530.6,25269.4,25400));
+daily[daily.length-1]=candle(sessionMidnight(day-1),25730.15,25761.15,25532.85,25562.55);
+const bars=[
+  candle(start,25570,25609.55,25530,25550),
+  candle(start+60,25550,25560,25300,25330),
+  candle(start+120,25330,25330,25247.85,25260),
+  candle(start+180,25260,25340,25251,25335),
+  candle(start+240,25335,25400,25320,25390),
+];
+const run=(overrides={})=>computeReversalZones({bars,daily,instrument,timeframe:"1m",cutoffMs:(start+300)*1000,...overrides});
+test("traditional S3 and Fibonacci extension match the documented Dec 22 example",()=>{
+  const out=pivotLevels(daily.at(-1));
+  assert.ok(Math.abs(out.find(x=>x.label==="S3").price-25248.25)<1e-6);
+  assert.ok(Math.abs(out.find(x=>x.label==="Fib −1.618").price-25249.4606)<1e-6);
+});
+test("A grade requires three distinct source families; pivot and Fib are not independent",()=>{
+  const z=clusterLevels([{price:25248,label:"S3",family:"pivot"},{price:25249,label:"Fib",family:"pivot"},{price:25249,label:"Range",family:"range"}],26,25300,50)[0];
+  assert.equal(z.grade,"A");assert.deepEqual(new Set(z.families),new Set(["pivot","range","round"]));
+  const q=clusterLevels([{price:25248,label:"S3",family:"pivot"},{price:25249,label:"Fib",family:"pivot"}],26,25300,50)[0];
+  assert.equal(q.grade,"B");
+});
+test("future bars and current/future daily history do not change a replay cutoff",()=>{
+  const cutoffMs=(start+180)*1000;
+  const a=run({bars:bars.slice(0,3),cutoffMs});
+  const b=run({bars,cutoffMs,daily:[...daily,candle(sessionMidnight(day),26000,27000,25000,26500),candle(sessionMidnight(day+1),29000,30000,28000,29000)]});
+  assert.deepEqual(a,b);
+  assert.equal(a.typical,261.2);
+  assert.ok(a.zones.some(z=>z.labels.includes("Range −1.382")&&z.low<=25248.57&&z.high>=25248.57));
+  assert.equal(a.asOf,start+180);
+  assert.ok(a.events.some(e=>e.kind==="watch"&&e.time===start+120&&e.side==="support"));
+  const c=run();assert.ok(c.events.some(e=>e.kind==="reclaim"&&e.time===start+180&&e.side==="support"));
+});
+test("opening gaps suppress dynamic projections and price cues; no cross-instrument overlay",()=>{
+  const a=run({bars:bars.slice(1)});assert.equal(a.complete,false);
+  assert.ok(a.warning.includes("incomplete"));assert.equal(a.events.length,0);assert.ok(a.zones.every(z=>!z.dynamic));
+  assert.equal(run({instrument:{kind:"option",instrument_key:"NSE_FO|123"}}).zones.length,0);
+  assert.equal(run({daily:[]}).zones.length,0);
+  assert.equal(run({cutoffMs:start*1000,params:{period:0}}).zones.length,0);
+});
+test("indicator is persisted through existing chart config without changing default indicators",()=>{
+  const indicator=newIndicator("reversal-zones");
+  assert.equal(indicator.params.multiplier,1.382);assert.equal(newIndicator("reversal-zones",[indicator]),null);
+  let value;const storage={setItem(k,v){value=v},getItem(){return value}};
+  assert.equal(saveIndicatorSettings(storage,[indicator]).ok,true);
+  assert.deepEqual(readIndicatorSettings(storage).configs,[indicator]);
+});

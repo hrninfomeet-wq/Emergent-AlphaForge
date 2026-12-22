@@ -15,6 +15,7 @@ export const INDICATOR_DEFINITIONS = Object.freeze([
   { id: "supertrend", name: "Supertrend", defaults: { period: 10, multiplier: 3 } },
   { id: "atr", name: "ATR", defaults: { period: 14 } },
   { id: "adx", name: "ADX", defaults: { period: 14 } },
+  { id: "reversal-zones", name: "Adaptive Reversal Zones", defaults: { period: 20, multiplier: 1.382 } },
 ].map(item => Object.freeze({ ...item, defaults: Object.freeze(item.defaults) })));
 
 const GREEN = "#22c55e";
@@ -226,7 +227,7 @@ export function computeIndicators(rows, configs = [], volumeAvailable = false) {
       color: primary && customColor ? customColor : color, lineWidth, indicatorId: currentConfig.id });
   }
   for (const config of Array.isArray(configs) ? configs : []) {
-    if (!config?.enabled) continue;
+    if (!config?.enabled || config.id === "reversal-zones") continue; // Dedicated daily-history chart overlay.
     const definition = definitions.get(config.id);
     if (!definition) { warnings.add(`Unknown indicator: ${String(config.id)}.`); continue; }
     const instance = config.instanceId || config.id;

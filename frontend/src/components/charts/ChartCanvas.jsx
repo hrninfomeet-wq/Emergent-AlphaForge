@@ -7,6 +7,7 @@ import { instrumentIdentity } from "../../lib/chartModel";
 import { amountText, finiteValue, pluginDrawings, positionFresh, priceText, readDrawingEnvelope, saveDrawingEnvelope, timeText } from "./chartPresentation";
 import ChartOrderLines from "./ChartOrderLines";
 import ChartAnalysisOverlays from "./ChartAnalysisOverlays";
+import ReversalZones from "./ReversalZones";
 import { createRsiPaneLegend } from "./rsiPaneLegend";
 
 import { candlePaint, chartInk, chartPaint } from "./chartTheme";
@@ -89,7 +90,7 @@ function ReceiptMarkers({ chart, series, signals, theme, onSelect, astra = false
  * and timeframe; durable drawings are shared only by full contract identity. */
 
 export default function ChartCanvas({ instrument, timeframe, chartBackground = "default", bars, configs, volumeAvailable, positions,
-  s5Signals, onSelectS5, astraSignals, onSelectAstra, astraSynthetic,
+  s5Signals, onSelectS5, astraSignals, onSelectAstra, astraSynthetic, reversalModel,
   positionsAt, now, loading, loadingOlder, hasMore, loadOlder, error, tradingRows = [], onOrderChange, tradingDisabled = false, onRuntime, onCrosshair, showFullscreenControl = true, analysisData, analysisSettings, analysisSignals }) {
   const themeRef = useRef(chartBackground);
   themeRef.current = chartBackground;
@@ -354,6 +355,7 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
         signals={s5Signals} onSelect={onSelectS5} />}
       {orderRuntime && !!astraSignals?.length && <ReceiptMarkers {...orderRuntime} theme={chartBackground}
         astra synthetic={astraSynthetic} signals={astraSignals} onSelect={onSelectAstra} />}
+      {orderRuntime && reversalModel && <ReversalZones {...orderRuntime} model={reversalModel} theme={chartBackground} />}
       {orderRuntime && analysisData && <ChartAnalysisOverlays theme={chartBackground} {...orderRuntime} data={analysisData} settings={analysisSettings} signals={analysisSignals} bars={bars} />}
       {orderRuntime && onOrderChange && <ChartOrderLines {...orderRuntime} rows={tradingRows} tickSize={Number(instrument.tick_size) || .05} onRequestChange={onOrderChange} disabled={tradingDisabled} />}
       {!!positions.length && <div className="chart-position-overlay" aria-label="On-chart unrealized profit and loss">{positions.map((position) => {

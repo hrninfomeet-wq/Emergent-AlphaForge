@@ -32,3 +32,13 @@ test("add, edit and remove one EMA without changing its peer", async () => {
   expect(current[0].instanceId).not.toEqual(firstId);
   expect(current[0].params.period).toBe(50);
 });
+
+test("Adaptive Reversal Zones is selectable once and keeps the exact multiplier", async () => {
+  const selector=container.querySelector('[aria-label="Indicator to add"]');
+  await act(async()=>{selector.value="reversal-zones";selector.dispatchEvent(new Event("change",{bubbles:true}));});
+  const button=[...container.querySelectorAll("button")].find(b=>b.textContent.includes("Add indicator"));
+  await act(async()=>button.click());
+  expect(current.find(c=>c.id==="reversal-zones").params.multiplier).toBe(1.382);
+  expect(button.disabled).toBe(true);
+  expect(container.querySelector('[aria-label="Adaptive Reversal Zones 1 multiplier"]').step).toBe("0.001");
+});
