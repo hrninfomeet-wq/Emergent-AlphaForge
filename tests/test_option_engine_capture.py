@@ -123,6 +123,7 @@ def isolated(monkeypatch):
     from app import upstox_client
     monkeypatch.setattr(upstox_client,"_limited_until",0)
     monkeypatch.delenv("ALPHAFORGE_S5_CURRENT_INDEX", raising=False)
+    monkeypatch.delenv("ALPHAFORGE_S5_OPEN_RETRY", raising=False)
     monkeypatch.setenv(FLAG,"1")
     monkeypatch.setenv(CAPTURE_FLAG,"1")
     monkeypatch.setattr(upstox_client,"get_token",AsyncMock(side_effect=AssertionError("no real token")))
@@ -195,6 +196,55 @@ async def test_complete_observation_window_with_twenty_contracts(monkeypatch, s)
     assert result["capture_summary"] == dict(size=20, slots=280, complete=280, expected=5600, received=5600)
     assert result["verified"] and not db.signals
     assert result["events"][-1]["reason"] == "OBSERVATION_WINDOW_CLOSED"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("s", [NIFTY, SENSEX])
+async def test_exact_six_retries_preserve_earliest_fourteen_and_gap_recovery(monkeypatch,s):
+    from app.option_engine.coverage import summarize
+    monkeypatch.setenv("ALPHAFORGE_S5_OPEN_RETRY","1")
+    db = provider(monkeypatch,s)
+    await db.collect()
+
+    def delayed(db, data):
+        if len(db.requested) < 3:
+            for row in list(data.values())[:6]:
+                row["prev_ohlc"]["ts"] -= MINUTE
+    db.fault = delayed
+    await db.collect(REFERENCE)
+    assert list(map(len,db.requested)) == [20,6,6]
+    assert db.requested[1] == db.requested[2]
+    batch = await receipt(db,s,REFERENCE)
+    assert sum(r["requested_ms"] == s.at(REFERENCE)+1000 for r in batch["rows"]) == 14
+    assert await db.decide(REFERENCE)
+    assert all(e["kind"] == "opening" for e in db.read()["events"])
+    db.fault = lambda db,data: data.clear()
+    await db.collect(REFERENCE+1)
+    await db.decide(REFERENCE+1)
+    assert len(db.requested) == 5
+    before = s.at(REFERENCE+1)+GRACE_MS
+    db.fault = None
+    await db.collect(REFERENCE+2)
+    await db.decide(REFERENCE+2)
+    docs=list(db.inputs.docs.values())
+    assert summarize(s,before,docs)["status"] == "GAP"
+    res = summarize(s,db.now,docs)
+    assert (res["status"],res["valid"],res["expected"],res["recovered"]) == ("RECOVERED",40,60,1)
+    assert res["gaps"][0]["missing"] == 20
+    assert sum(len(row["attempts"])==3 for row in res["opening"]) == 6
+    assert all(row["contract_key"].endswith(s.day) for row in res["opening"])
+
+
+@pytest.mark.asyncio
+async def test_open_retry_no_trade_still_fails_closed(monkeypatch):
+    monkeypatch.setenv("ALPHAFORGE_S5_OPEN_RETRY","1")
+    db = provider(monkeypatch)
+    await db.collect()
+    db.fault = lambda db,data: data["0"]["prev_ohlc"].update(volume=0)
+    await db.collect(REFERENCE)
+    await db.decide(REFERENCE)
+    assert list(map(len,db.requested)) == [20,1,1]
+    assert db.read()["events"][0]["reason"] == "ZERO_VOLUME" and not db.signals
 
 
 @pytest.mark.asyncio

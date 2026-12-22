@@ -15,6 +15,7 @@ READ_FLAG = "ALPHAFORGE_S5_CURRENT_READS"
 CAPTURE_FLAG = "ALPHAFORGE_S5_CURRENT_CAPTURE"
 AUDIT_FLAG = "ALPHAFORGE_ASTRA_AUDIT"
 INDEX_FLAG = "ALPHAFORGE_S5_CURRENT_INDEX"
+REPAIR_FLAG = "ALPHAFORGE_S5_OPEN_RETRY"
 COLLECTION = "option_engine_observations"
 CAPTURES = "option_engine_current_inputs"
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -66,6 +67,10 @@ def audit_enabled() -> bool:
 
 def capture_index() -> bool:
     return capturing() and os.getenv(INDEX_FLAG) == "1"
+
+
+def opening_retry() -> bool:
+    return capturing() and os.getenv(REPAIR_FLAG) == "1"
 
 
 @dataclass(frozen=True)

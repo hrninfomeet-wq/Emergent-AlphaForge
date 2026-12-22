@@ -10,6 +10,12 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA opening diagnostics · 23 December 2026
+
+Published `65a7e2c..b71faa3` to `origin/main` by fast-forward. The independent recorder's final 22 December operator report was 281/281 slots, 99.07% valid quotes, 281/281 VIX, 5/5 opening spot bars, 14/20 opening option bars and a full quote gap at 13:14 IST followed by recovery. The later weekly premiums cannot support a current-expiry decision. The missing reasons are unknown for that recording.
+
+Added a default-off opening-only third targeted attempt behind `ALPHAFORGE_S5_OPEN_RETRY` with both current flags. Freeze at discovery. Queue at +1, +4 and +7 seconds under the shared lease with a +10 second hard cut. Max six OHLC reads across both venues that minute. Preserve the first valid traded candle. Cursor-bounded coverage retains individual keys, failure windows and recoveries. The 44 offline capture tests passed, including both six-missing fixtures and a persistent zero-volume veto. No rollouts.
+
 ### ASTRA observation candidate · 2026-12-22
 
 - **2026-12-22 — [ASTRA reliability and integration review](astra/observation.md).** The current-expiry control remains strict. Capture diagnostics, shared rate limits, exact chart links and the gated observation audit passed offline checks. The candidate starts at `origin/main` commit `65a7e2c`. Preserve Dot's separate recorder. No publication, activation or Docker change. Next evidence needed is independent dated listings, clock and receipt latency, and disposable database recovery before a separate rollout decision.

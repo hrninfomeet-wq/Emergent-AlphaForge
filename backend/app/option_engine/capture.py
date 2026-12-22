@@ -14,7 +14,8 @@ from pymongo.errors import DuplicateKeyError
 from app.chain_snapshot import CHAIN_SOURCE, normalize_chain_response
 from .budget import admission
 from .config import (CAPTURES, DISCOVERY, DISCOVERY_END, END, GRACE_MS, IST,
-                     MAX_PER_SIDE, MINUTE, REFERENCE, SIDES, VERSION, Session, capture_index, capturing)
+                     MAX_PER_SIDE, MINUTE, REFERENCE, SIDES, VERSION, Session, capture_index, capturing,
+                     opening_retry)
 from .evidence import option_bar
 from .terms import MissingEvidence, freeze, front, paise, require, stamp
 
@@ -116,7 +117,7 @@ async def _prepare(db, s, reader, clock, sleep):
             "AMBIGUOUS_ACTIVE_TOKEN")
     require(universe["received_ms"] <= clock() <= cutoff, "LATE_DISCOVERY")
     return {"universe": dict(universe, origin=origin, master_source="upstox_active_book",
-                             batch_index=capture_index())}
+                             batch_index=capture_index(), opening_retry=opening_retry())}
 
 
 def _index_quote(s, payload, end, started, received):
@@ -174,8 +175,14 @@ async def _batch(db, s, universe, minute, reader, clock, sleep):
     rows, attempts, issues = [], [], {}
     need_index = universe.get("batch_index", False)
     index = None
-    for offset in (FIRST_READ_MS, RETRY_MS):
+    # The optional last pass can only request outstanding identities on
+    # the *same* completed opening minute. Reserve room to write the receipt.
+    extra = minute == REFERENCE and universe.get("opening_retry") and opening_retry()
+    offsets = (FIRST_READ_MS, 4000, 7000) if extra else (FIRST_READ_MS, RETRY_MS)
+    for offset in offsets:
         if not pending and not need_index:
+            break
+        if offset == 7000 and (clock() > deadline - 1500 or not pending):
             break
         await _until(end + offset, clock, sleep)
         started = clock()
@@ -187,7 +194,7 @@ async def _batch(db, s, universe, minute, reader, clock, sleep):
         try:
             async with admission(db, deadline, clock, sleep) as (started, left):
                 attempt["requested_ms"] = started
-                payload = await asyncio.wait_for(reader.previous(attempt["keys"]), min(3.5, left))
+                payload = await asyncio.wait_for(reader.previous(attempt["keys"]), min(2.5 if extra else 3.5, left))
                 received = clock()
             attempt["received_ms"] = received
             require(started <= received <= deadline, "LATE_OHLC")
@@ -196,6 +203,12 @@ async def _batch(db, s, universe, minute, reader, clock, sleep):
                 index = _index_quote(s, payload, end, started, received)
                 need_index = index is None
             attempt["issues"] = {pending[k]["contract_key"]: reason for k, reason in issues.items()}
+            if minute == REFERENCE:
+                attempt["observed_bar_ms"] = {
+                    pending[q["instrument_token"]]["contract_key"]: stamp(q["prev_ohlc"].get("ts"))
+                    for q in payload["data"].values() if isinstance(q, dict)
+                    and isinstance(q.get("instrument_token"), str) and q["instrument_token"] in issues
+                    and isinstance(q.get("prev_ohlc"), dict)}
             for key, row in found.items():
                 rows.append(row)
                 pending.pop(key)
@@ -213,12 +226,18 @@ async def _batch(db, s, universe, minute, reader, clock, sleep):
     failures = {term["contract_key"]: error or issues.get(key, "MISSING_TOKEN")
                 for key, term in pending.items()}
     return {"expiry": universe["expiry"], "dte": universe["dte"], "rows": rows, "attempts": attempts,
+            "expected_bar_ms": end - MINUTE, "deadline_ms": deadline,
             "batch_index": universe.get("batch_index", False), "index": index,
             "coverage": dict(requested=len(terms), received=len(rows), failed=len(failures), issues=failures)}
 
 
 async def receipt(db, s: Session, slot):
     doc = await db[CAPTURES].find_one({"_id": f"{s.key}:{slot}"})
+    return checked_receipt(doc, s, slot)
+
+
+def checked_receipt(doc, s, slot):
+    require(not doc or doc["_id"] == f"{s.key}:{slot}", "WRONG_CAPTURE_SCOPE")
     require(doc and doc.get("sealed") is True, "SHORTLIST_UNAVAILABLE" if slot == PLAN else "CAPTURE_UNAVAILABLE")
     require(doc.get("symbol") == s.symbol and doc.get("session") == s.day
             and doc.get("slot") == slot and doc.get("version") == VERSION, "WRONG_CAPTURE_SCOPE")
