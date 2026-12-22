@@ -15,13 +15,9 @@ split that in two (NSE, BSE and MSEI alike):
   * **Equity derivatives** (index + stock F&O) — trade on to **15:40**, ten
     minutes past the old close. No auction applies to the derivatives segment.
 
-So the two series we store no longer share a day length: spot is 375 bars,
-options are 385. That is the reason this module exists.
-
-Everything keys off `CAS_EFFECTIVE_DATE`. Dates before it MUST resolve to the
-pre-CAS shape — roughly two years of stored history and every backtest built on
-it have to keep computing exactly as they did. `tests/test_session_spec.py`
-guards that boundary.
+From December 7, 2026 (NSE/FAOP/77356), expiring index derivatives close
+at 15:30 on their own expiry date. Other equity derivatives close at 15:45.
+Cash continuous trading ends at 15:30. Special sessions have dated overrides.
 
 Usage:
     from app.session_spec import session_spec, Segment
@@ -34,12 +30,13 @@ Usage:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 from datetime import time as dtime
 from typing import Any, Optional
 
 import pandas as pd
 
-from app.nse_calendar import MUHURAT_SESSIONS, is_trading_day
+from app.nse_calendar import SPECIAL_SESSION_HOURS, is_trading_day
 
 # Segment identifiers. "spot" covers the cash/index series we store as the
 # signal source; "options" covers anything trading in the F&O segment.
@@ -48,6 +45,7 @@ OPTIONS = "options"
 
 # The day SEBI's Closing Auction Session framework took effect across NSE/BSE/MSEI.
 CAS_EFFECTIVE_ISO = "2026-08-03"
+CAS_REVISED_ISO = "2026-12-07"
 
 SESSION_OPEN_MIN = 9 * 60 + 15        # 09:15
 LEGACY_CLOSE_MIN = 15 * 60 + 30       # 15:30, exclusive — the pre-CAS close
@@ -104,52 +102,36 @@ def cas_in_effect(iso_date: str) -> bool:
     return str(iso_date) >= CAS_EFFECTIVE_ISO
 
 
-def session_spec(iso_date: str, segment: str = SPOT) -> SessionSpec:
-    """Return the session bounds for a trading date and segment.
+@lru_cache(maxsize=4096)
+def session_spec(iso_date: str, segment: str = SPOT, *, index_expiry: str | None = None) -> SessionSpec:
+    """Resolve regular candle minutes using the trading date and contract terms.
 
-    `segment` is "spot" (cash/index) or "options" (F&O); any other value is
-    treated as "spot", which is the conservative choice because it keeps the
-    narrower 15:30 bound rather than silently widening a caller's window.
-
-    Non-trading days return the regular bounds with `expected_candles == 0`,
-    mirroring `nse_calendar.expected_candle_count`. Muhurat evening sessions keep
-    their curated short count; their unusual bounds are deliberately not modeled
-    (the same simplification `nse_calendar.market_status` already makes).
+    index_expiry is the actual expiry of an index derivative in the contract
+    master. Stock derivatives and market-wide calendars use the segment close.
+    Spot describes the published regular index minute series. The separate
+    closing auction can establish a closing price without a minute-by-minute tape.
     """
     iso = str(iso_date)
-    is_options = segment == OPTIONS
-    cas = cas_in_effect(iso)
-
-    if is_options and cas:
-        close_min = OPTIONS_CLOSE_MIN_CAS
-        full_day_candles = OPTIONS_SESSION_CANDLES_CAS
-    else:
-        close_min = LEGACY_CLOSE_MIN
-        full_day_candles = LEGACY_SESSION_CANDLES
-
-    # The auction lives in the cash/index segment only — derivatives trade
-    # continuously straight through it.
-    if cas and not is_options:
-        cas_start: Optional[int] = CAS_START_MIN
-        cas_end: Optional[int] = CAS_END_MIN
-    else:
-        cas_start = None
-        cas_end = None
-
-    if iso in MUHURAT_SESSIONS:
-        expected = int(MUHURAT_SESSIONS[iso])
-    elif not is_trading_day(iso):
-        expected = 0
-    else:
-        expected = full_day_candles
-
-    return SessionSpec(
-        open_min=SESSION_OPEN_MIN,
-        close_min=close_min,
-        cas_start_min=cas_start,
-        cas_end_min=cas_end,
-        expected_candles=expected,
-    )
+    derivatives = segment == OPTIONS
+    start = SESSION_OPEN_MIN
+    close = LEGACY_CLOSE_MIN
+    cas_start = cas_end = None
+    if iso in SPECIAL_SESSION_HOURS:
+        start, spot_end, option_end = SPECIAL_SESSION_HOURS[iso]
+        close = option_end if derivatives else spot_end
+        if not derivatives and iso >= CAS_EFFECTIVE_ISO:
+            cas_start, cas_end = CAS_START_MIN, close
+    elif derivatives:
+        if iso >= CAS_REVISED_ISO:
+            close = LEGACY_CLOSE_MIN if index_expiry == iso else 15 * 60 + 45
+        elif iso >= CAS_EFFECTIVE_ISO:
+            close = OPTIONS_CLOSE_MIN_CAS
+    elif iso >= CAS_REVISED_ISO:
+        cas_start, cas_end = LEGACY_CLOSE_MIN, 15 * 60 + 45
+    elif iso >= CAS_EFFECTIVE_ISO:
+        cas_start, cas_end = CAS_START_MIN, CAS_END_MIN
+    expected = close - start if is_trading_day(iso) else 0
+    return SessionSpec(start, close, cas_start, cas_end, expected)
 
 
 def _to_time(minute_of_day: int) -> dtime:
@@ -190,12 +172,7 @@ def session_rows_mask(df: Any, segment: str = SPOT, *, ts_col: str = "ts") -> pd
       * the date must be a trading day, and
       * the minute must fall inside that (date, segment)'s session.
 
-    **Short sessions are exempt from the second rule.** Muhurat bounds are not
-    modeled (`nse_calendar.market_status` makes the same simplification) — the
-    exchange has scheduled it in the afternoon and in the evening in different
-    years — so every bar on such a day is kept and the day-level expected count
-    remains the only check. Dropping them on an assumed window would silently
-    destroy a whole session.
+    Special sessions use their published windows.
     """
     if df is None or len(df) == 0 or ts_col not in getattr(df, "columns", []):
         return pd.Series([], dtype=bool)
@@ -208,16 +185,14 @@ def session_rows_mask(df: Any, segment: str = SPOT, *, ts_col: str = "ts") -> pd
     # A non-trading day gets an empty window (open > close), so nothing matches.
     open_min: dict = {}
     close_min: dict = {}
-    short_session: dict = {}
     for day in iso.unique():
         trading = is_trading_day(day)
         spec = session_spec(day, segment)
         open_min[day] = spec.open_min if trading else 1
         close_min[day] = spec.close_min if trading else 0
-        short_session[day] = trading and day in MUHURAT_SESSIONS
 
     within = (minute >= iso.map(open_min)) & (minute < iso.map(close_min))
-    return (within | iso.map(short_session)).fillna(False).astype(bool)
+    return within.fillna(False).astype(bool)
 
 
 def expected_candle_count(iso_date: str, segment: str = SPOT) -> int:

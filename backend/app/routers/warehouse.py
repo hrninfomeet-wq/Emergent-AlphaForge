@@ -132,6 +132,7 @@ async def warehouse_intraday_backfill(instrument: str):
             if df.empty:
                 results.append({"instrument": t, "status": "empty", "candles_added": 0})
                 continue
+            df.attrs["bar_source"] = "upstox_intraday"
             saved = await persist_candles_df(t, df)
             results.append({
                 "instrument": t,
@@ -311,42 +312,8 @@ async def upstox_warehouse_ingest(req: UpstoxIngestReq):
         )
         return {"run_id": run_id, "status": "empty", "candles_added": 0, "chunk_guidance": guidance}
 
-    # Upsert into candles_1m + integrity hashes (same logic as warehouse.ingest_yfinance)
-    import hashlib
-    coll = db.candles_1m
-    inserted = updated = 0
-    for d in df.to_dict(orient="records"):
-        result = await coll.update_one(
-            {"instrument": d["instrument"], "ts": int(d["ts"])},
-            {"$set": {
-                "instrument": d["instrument"], "ts": int(d["ts"]),
-                "datetime": str(d["datetime"]),
-                "open": float(d["open"]), "high": float(d["high"]),
-                "low": float(d["low"]), "close": float(d["close"]),
-                "volume": float(d.get("volume", 0) or 0),
-            }},
-            upsert=True,
-        )
-        if result.upserted_id is not None:
-            inserted += 1
-        elif result.modified_count > 0:
-            updated += 1
-
-    df["date_str"] = pd.to_datetime(df["ts"], unit="ms", utc=True).dt.tz_convert("Asia/Kolkata").dt.strftime("%Y-%m-%d")
-    for date_str, grp in df.groupby("date_str"):
-        payload = grp[["ts", "open", "high", "low", "close", "volume"]].to_json(orient="values").encode("utf-8")
-        h = hashlib.sha256(payload).hexdigest()[:16]
-        await db.integrity_hashes.update_one(
-            {"instrument": req.instrument.upper(), "date": date_str},
-            {"$set": {
-                "instrument": req.instrument.upper(),
-                "date": date_str,
-                "hash": h,
-                "candle_count": int(len(grp)),
-                "computed_at": datetime.now(timezone.utc).isoformat(),
-            }},
-            upsert=True,
-        )
+    saved = await persist_candles_df(req.instrument, df)
+    inserted, updated = saved["candles_added"], saved["candles_updated"]
 
     await db.warehouse_runs.update_one(
         {"id": run_id},
@@ -720,9 +687,9 @@ async def _run_warehouse_sync(req: DataHygieneCatchUpReq):
                 continue
             band_plan = await build_band_fetch_plan(
                 db, instrument, default_scope_start(), target_end,
-                legs=list(req.legs or HYGIENE_DEFAULT_LEGS),
+                legs=list(req.legs or HYGIENE_DEFAULT_LEGS), resolve_contracts=True,
             )
-            if band_plan.get("items"):
+            if band_plan.get("items") or band_plan.get("unresolved_contracts"):
                 band_sweeps.append((instrument, band_plan))
 
     if total_actions == 0 and not band_sweeps:

@@ -71,6 +71,55 @@ def test_reconfiguration_retains_viewers_and_required_instruments():
     asyncio.run(run())
 
 
+def test_atm_recenter_rotates_only_unowned_keys_on_the_existing_socket():
+    async def run():
+        obj = manager()
+        index = "NSE_INDEX|Nifty 50"
+        old, new, viewed, held = ("BSE_FO|" + k for k in ("old", "new", "viewed", "held"))
+        await obj.update_baseline([index, old, viewed, held])
+        lease = await obj.acquire_chart_instrument(viewed)
+        await obj.ensure_instruments([held])
+        socket = obj._active_websocket
+        socket.messages.clear()
+        assert await obj.update_baseline([index, new])
+        assert obj._active_websocket is socket
+        assert obj.status()["session_id"] == "test"
+        assert [(m["method"], m["data"]["instrumentKeys"]) for m in socket.messages] == [
+            ("sub", [new]), ("unsub", [old]),
+        ]
+        assert set(obj.status()["instrument_keys"]) == {index, new, viewed, held}
+        assert not await obj.update_baseline([index, new])
+        assert len(socket.messages) == 2
+        await obj.release_chart_instrument(lease)
+        assert set(obj.status()["instrument_keys"]) == {index, new, held}
+    asyncio.run(run())
+
+
+def test_failed_atm_recenter_retries_without_dropping_current_subscriptions():
+    async def run():
+        obj = manager()
+        index = "NSE_INDEX|Nifty 50"
+        old, new = "BSE_FO|old", "BSE_FO|new"
+        await obj.update_baseline([index, old])
+        socket = obj._active_websocket
+        send = socket.send
+        async def delivered_then_failed(data):
+            await send(data)
+            raise OSError("uncertain acknowledgement")
+        socket.send = delivered_then_failed
+        with pytest.raises(OSError):
+            await obj.update_baseline([index, new])
+        assert set(obj.status()["execution_instrument_keys"]) == {index, old}
+        assert new in obj._chart_pending_removals
+        socket.send = send
+        assert await obj.update_baseline([index, new])
+        assert [(m["method"], m["data"]["instrumentKeys"]) for m in socket.messages][-3:] == [
+            ("sub", [new]), ("sub", [new]), ("unsub", [old]),
+        ]
+        assert set(obj.status()["execution_instrument_keys"]) == {index, new}
+    asyncio.run(run())
+
+
 def test_failed_send_keeps_uncertain_subscription_budgeted_then_retries():
     async def run():
         obj = manager()

@@ -52,7 +52,7 @@ class FakeDB:
         self.rows = {}
         for inst, ts_list in (seed or {}).items():
             for t in ts_list:
-                self.rows[(inst, t)] = {"instrument": inst, "ts": t}
+                self.rows[(inst, t)] = {"instrument": inst, "ts": t, "bar_status": "final", "available_ms": t + MINUTE_MS}
         self.candles_1m = self._Coll(self)
 
     class _Coll:
@@ -61,7 +61,7 @@ class FakeDB:
 
         def find(self, q, proj=None):
             inst, lo, hi = q["instrument"], q["ts"]["$gte"], q["ts"]["$lt"]
-            got = [{"ts": t} for (i, t) in self.db.rows if i == inst and lo <= t < hi]
+            got = [r for (i, t), r in self.db.rows.items() if i == inst and lo <= t < hi]
 
             class _Cur:
                 async def to_list(self_inner, length=None):
@@ -74,7 +74,7 @@ class FakeDB:
             key = (instrument, int(t))
             updated += key in self.rows
             added += key not in self.rows
-            self.rows[key] = {"instrument": instrument, "ts": int(t)}
+            self.rows[key] = {"instrument": instrument, "ts": int(t), "bar_status": "final", "available_ms": int(t) + MINUTE_MS}
         return {"candles_added": added, "candles_updated": updated}
 
 

@@ -25,11 +25,9 @@ Broker capabilities, established from the code and the decoded vendor spec:
 
 Two invariants are load-bearing:
 
-1. **Never write the in-progress minute.** `persist_candles_df` is an unconditional
-   `$set` upsert — last writer wins, with no merge. A fetch of "today so far"
-   includes a partial current minute; writing it could replace a complete
-   roller-built bar with a partial one. Bars are therefore filtered to minutes that
-   have CLOSED, which is also exactly what `candle_gap.expected_minute_ts` demands.
+1. **Never write the in-progress minute.** A fetch of "today so far" can include
+   a forming minute. Both this assessment and the versioned writer filter at the
+   request clock. A late quote can flag a live minute for broker re-verification.
 2. **Recovery is idempotent and restart-safe by construction.** The gap assessment
    IS the state — it is recomputed from the warehouse on every run, so a process
    that dies mid-backfill simply finds a smaller gap next time. There is no progress
@@ -43,7 +41,6 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence
 
 from app.candle_gap import (
-    MINUTE_MS,
     assess_completeness,
     expected_minute_ts,
     format_ranges_ist,
@@ -70,25 +67,16 @@ def _today_ist(now_ms: Optional[int] = None) -> str:
     return datetime.fromtimestamp(ts / 1000, IST).strftime("%Y-%m-%d")
 
 
-def _last_closed_minute_ms(now_ms: int) -> int:
-    return (int(now_ms) // MINUTE_MS) * MINUTE_MS - MINUTE_MS
-
-
-async def _present_ts(db: Any, instrument: str, iso_date: str) -> List[int]:
-    """Every stored bar timestamp for one instrument-day.
-
-    Reads `ts` only — never the `datetime` string. `candles_1m` holds TWO datetime
-    formats (roller `2026-08-14 09:50:00` vs ingest `2026-08-14T09:15:00+05:30`)
-    which sort INVERTED against each other, so `ts` is the only safe key. It also
-    carries the collection's unique index.
-    """
+async def _present_ts(db: Any, instrument: str, iso_date: str, *, require_final: bool) -> List[int]:
+    """Timestamps the engine can use. Historical coverage accepts legacy candles."""
     start = int(datetime.fromisoformat(f"{iso_date}T00:00:00+05:30").timestamp() * 1000)
     end = start + 24 * 60 * 60 * 1000
     rows = await db.candles_1m.find(
         {"instrument": instrument.upper(), "ts": {"$gte": start, "$lt": end}},
-        {"_id": 0, "ts": 1},
+        {"_id": 0, "ts": 1, "repair_pending_ms": 1, "bar_status": 1, "available_ms": 1},
     ).to_list(length=3000)
-    return [int(r["ts"]) for r in rows if r.get("ts") is not None]
+    return [int(r["ts"]) for r in rows if r.get("ts") is not None and not r.get("repair_pending_ms")
+            and (not require_final or (r.get("bar_status") == "final" and r.get("available_ms") is not None))]
 
 
 class RecoveryReport(dict):
@@ -106,90 +94,13 @@ async def recover_instrument(
     fallback_fetch: Optional[Callable[[str, int, int], Awaitable[Any]]] = None,
     segment: str = SPOT,
 ) -> Dict[str, Any]:
-    """Assess -> fetch -> persist -> RE-assess, for one instrument-day.
-
-    The closing re-assessment is the point: it reports what is true AFTER the
-    attempt, from the warehouse itself, rather than what the fetch claimed. A
-    broker that returns a truncated day is therefore reported as still-incomplete
-    rather than as a success.
-
-    `primary_fetch(instrument)` -> DataFrame (Upstox intraday; no date args).
-    `fallback_fetch(instrument, start_ms, end_ms)` -> DataFrame, tried only when the
-    primary yields nothing usable. `persist(instrument, df)` -> counts.
-    """
-    before = assess_completeness(
-        iso_date, await _present_ts(db, instrument, iso_date),
-        segment=segment, now_ms=now_ms)
-
-    out: Dict[str, Any] = {
-        "instrument": instrument, "date": iso_date, "segment": segment,
-        "before": before, "source": None, "attempts": 0,
-        "fetched": 0, "written": 0, "errors": [],
-    }
-    if before["complete"]:
-        out["after"] = before
-        out["status"] = "already_complete"
-        return out
-
-    cutoff = _last_closed_minute_ms(now_ms)
-    sources: List[tuple] = [("upstox_intraday", lambda: primary_fetch(instrument))]
-    if fallback_fetch is not None:
-        lo = before["first_missing"] or expected_minute_ts(
-            iso_date, segment=segment, now_ms=now_ms)[0]
-        hi = min(before["last_missing"] or cutoff, cutoff)
-        sources.append(("flattrade_tpseries", lambda: fallback_fetch(instrument, lo, hi)))
-
-    for name, call in sources:
-        if out["attempts"] >= MAX_ATTEMPTS_PER_INSTRUMENT:
-            break
-        out["attempts"] += 1
-        try:
-            df = await call()
-        except Exception as exc:                       # noqa: BLE001
-            out["errors"].append(f"{name}: {str(exc)[:200]}")
-            log.warning("candle recovery: %s fetch failed for %s: %s",
-                        name, instrument, exc)
-            continue
-        if df is None or getattr(df, "empty", True):
-            out["errors"].append(f"{name}: empty")
-            continue
-
-        # INVARIANT 1 — never write the in-progress minute. persist_candles_df is
-        # an unconditional $set; a partial current bar would otherwise overwrite a
-        # complete roller-built one.
-        try:
-            usable = df[df["ts"] <= cutoff]
-        except Exception:                              # noqa: BLE001
-            usable = df
-        if getattr(usable, "empty", True):
-            out["errors"].append(f"{name}: nothing closed yet")
-            continue
-
-        out["fetched"] = int(len(usable))
-        try:
-            saved = await persist(instrument, usable)
-        except Exception as exc:                       # noqa: BLE001
-            out["errors"].append(f"{name}: persist failed: {str(exc)[:200]}")
-            log.exception("candle recovery: persist failed for %s", instrument)
-            continue
-        out["written"] = int((saved or {}).get("candles_added") or 0) + \
-            int((saved or {}).get("candles_updated") or 0)
-        out["source"] = name
-        break
-
-    after = assess_completeness(
-        iso_date, await _present_ts(db, instrument, iso_date),
-        segment=segment, now_ms=now_ms)
-    out["after"] = after
-    out["status"] = ("recovered" if after["complete"]
-                     else ("improved" if after["missing"] < before["missing"]
-                           else "unresolved"))
-    log.info("candle recovery %s %s: %s  %d/%d -> %d/%d  source=%s  gaps=%s",
-             instrument, iso_date, out["status"],
-             before["present"], before["expected"],
-             after["present"], after["expected"], out["source"],
-             format_ranges_ist(after["ranges"]))
-    return out
+    """Recover one current-session instrument using the shared day-repair rules."""
+    result = await recover_day(
+        db, instrument, iso_date=iso_date, today_iso=iso_date, now_ms=now_ms,
+        intraday_fetch=primary_fetch, fallback_fetch=fallback_fetch, persist=persist, segment=segment,
+    )
+    result.pop("is_today", None)
+    return result
 
 
 async def recover_today(
@@ -282,9 +193,11 @@ async def recover_day(
     is_today = str(iso_date) == str(today_iso)
     assess_now = now_ms if is_today else None
 
-    before = assess_completeness(
-        iso_date, await _present_ts(db, instrument, iso_date),
-        segment=segment, now_ms=assess_now)
+    async def coverage():
+        present = await _present_ts(db, instrument, iso_date, require_final=is_today)
+        return assess_completeness(iso_date, present, segment=segment, now_ms=assess_now)
+
+    before = await coverage()
 
     out: Dict[str, Any] = {
         "instrument": instrument, "date": iso_date, "segment": segment,
@@ -296,9 +209,8 @@ async def recover_day(
         out["status"] = "already_complete"
         return out
 
-    # Only today's in-progress minute needs excluding; a completed day has none.
-    cutoff = _last_closed_minute_ms(now_ms) if is_today else None
-
+    expected = set(expected_minute_ts(iso_date, segment=segment, now_ms=assess_now))
+    remaining = before
     sources: List[tuple] = []
     if is_today and intraday_fetch is not None:
         sources.append(("upstox_intraday", lambda: intraday_fetch(instrument)))
@@ -306,13 +218,8 @@ async def recover_day(
         sources.append(("upstox_historical",
                         lambda: historical_fetch(instrument, iso_date)))
     if fallback_fetch is not None:
-        lo = before["first_missing"]
-        hi = before["last_missing"]
-        if lo is not None and hi is not None:
-            if cutoff is not None:
-                hi = min(hi, cutoff)
-            sources.append(("flattrade_tpseries",
-                            lambda: fallback_fetch(instrument, lo, hi)))
+        sources.append(("flattrade_tpseries", lambda: fallback_fetch(
+            instrument, remaining["first_missing"], remaining["last_missing"])))
 
     for name, call in sources:
         if out["attempts"] >= MAX_ATTEMPTS_PER_INSTRUMENT:
@@ -328,31 +235,28 @@ async def recover_day(
         if df is None or getattr(df, "empty", True):
             out["errors"].append(f"{name}: empty")
             continue
-        usable = df
-        if cutoff is not None:
-            try:
-                usable = df[df["ts"] <= cutoff]
-            except Exception:                          # noqa: BLE001
-                usable = df
-        if getattr(usable, "empty", True):
-            out["errors"].append(f"{name}: nothing closed yet")
+        usable = df[df["ts"].isin(expected)].copy() if "ts" in df else None
+        if usable is None or usable.empty:
+            out["errors"].append(f"{name}: no completed minutes for the requested session")
             continue
-        out["fetched"] = int(len(usable))
+        out["fetched"] += len(usable)
         try:
+            usable.attrs["bar_source"] = name
+            usable.attrs.setdefault("requested_ms", now_ms)
             saved = await persist(instrument, usable)
         except Exception as exc:                       # noqa: BLE001
             out["errors"].append(f"{name}: persist failed: {str(exc)[:200]}")
             log.exception("candle recovery: persist failed for %s %s",
                           instrument, iso_date)
             continue
-        out["written"] = int((saved or {}).get("candles_added") or 0) + \
+        out["written"] += int((saved or {}).get("candles_added") or 0) + \
             int((saved or {}).get("candles_updated") or 0)
         out["source"] = name
-        break
+        remaining = await coverage()
+        if remaining["complete"]:
+            break
 
-    after = assess_completeness(
-        iso_date, await _present_ts(db, instrument, iso_date),
-        segment=segment, now_ms=assess_now)
+    after = remaining if remaining["complete"] else await coverage()
     out["after"] = after
     out["status"] = ("recovered" if after["complete"]
                      else ("improved" if after["missing"] < before["missing"]

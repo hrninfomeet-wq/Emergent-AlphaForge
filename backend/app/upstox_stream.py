@@ -8,7 +8,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 import math
 import struct
 import time
@@ -722,6 +721,34 @@ class UpstoxMarketStreamManager:
                     self._session["instrument_keys"] = sorted(existing)
                     raise
 
+    async def update_baseline(self, instrument_keys: Iterable[str]) -> bool:
+        """Move the ATM band on the current socket without interrupting retained keys."""
+        desired = set(instrument_keys)
+        async with self._subscription_lock:
+            old = self._baseline_keys
+            existing = set(self._session["instrument_keys"])
+            added = (desired - existing) | (desired & self._chart_pending_removals)
+            ceiling = 50 if self._session["mode"] == "full_d30" else 1500
+            if len(existing | added) > ceiling:
+                raise ValueError("The shared feed subscription budget is full")
+            self._session["instrument_keys"] = sorted(existing | added)
+            try:
+                if added and self._active_websocket is not None:
+                    await self._active_websocket.send(build_subscription_message(
+                        str(uuid.uuid4()), sorted(added), self._session["mode"]))
+            except BaseException:
+                # Delivery may have happened. Keep uncertain unowned keys in the budget.
+                self._chart_pending_removals.update(added - self._owned_keys())
+                raise
+            self._baseline_keys = desired
+            self._chart_pending_removals.difference_update(added)
+            removed = old - self._owned_keys()
+            self._chart_pending_removals.update(removed)
+            for key in removed:
+                self._latest_ticks.pop(key, None)
+            await self._flush_chart_removals()
+            return old != desired or bool(added)
+
     def _owned_keys(self) -> set[str]:
         return self._baseline_keys | self._required_keys | set(self._chart_leases.values()) | set().union(*self._quote_leases.values())
 
@@ -937,7 +964,8 @@ class UpstoxMarketStreamManager:
                 connector = await self._connect(url)
                 async with connector as websocket:
                     attempt = 0
-                    mark_snapshots = os.getenv("ALPHAFORGE_S5_CAPTURE", "").strip() == "1"
+                    connection_id = uuid.uuid4().hex
+                    connected_ms = int(time.time() * 1000)
                     self._session["running"] = True
                     self._session["connected"] = True
                     self._session["updated_at"] = _now_iso()
@@ -969,8 +997,9 @@ class UpstoxMarketStreamManager:
                         ingest_ts = int(time.time() * 1000)
                         for tick in ticks:
                             tick["ingest_ts"] = ingest_ts
-                            if mark_snapshots:
-                                tick["initial_snapshot"] = decoded.get("type") in ("", "initial_feed")
+                            tick["stream_connection"] = connection_id
+                            tick["stream_connected_ms"] = connected_ms
+                            tick["initial_snapshot"] = decoded.get("type") in ("", "initial_feed")
                             self._latest_ticks[tick["instrument_key"]] = tick
                         self._session["tick_count"] = int(self._session.get("tick_count") or 0) + len(ticks)
                         self._session["last_tick_at"] = _now_iso()

@@ -49,7 +49,7 @@ from app.warehouse import attach_required_data, load_candles_df
 from app.option_backtest import simulate_paired_option_trades, build_candles_by_key
 from app.options_universe import select_contract_for_signal
 from app.deployment_quality import compute_spot_option_correlation
-from app.dte import compute_dte, normalize_dte_filter
+from app.dte import compute_dte, normalize_dte_filter, premium_sessions
 from app.survival import survival_verdict, SurvivalConfig, oos_fold_index_ranges
 from app.early_stop import is_significant_improvement, should_early_stop, effective_warmup_patience
 from app.analyze_budget import over_budget, ewma, eta_seconds
@@ -831,6 +831,13 @@ def _premium_zero_metrics() -> Dict[str, Any]:
             "total_option_pnl_value": 0.0}
 
 
+def _premium_with_costs(params, cost_config):
+    """Use the same option charges at trial, finalist and survival scoring."""
+    if cost_config is not None and params.get("cost_config") is None:
+        return dict(params, cost_config=cost_config)
+    return params
+
+
 def _evaluate_premium_trigger(
     strategy, merged_params: Dict[str, Any], spot_df, option_candles, contracts,
     instrument: str, objective: str, lot_size: int, min_trades: int,
@@ -862,9 +869,7 @@ def _evaluate_premium_trigger(
     # present and every premium trial was scored on GROSS P&L, while the Backtest
     # Lab injects the option form's cost model and reports NET. Ranking under the
     # more forgiving regime than the one used to verify the winner.
-    if cost_config is not None and merged_params.get("cost_config") is None:
-        merged_params = dict(merged_params)
-        merged_params["cost_config"] = cost_config
+    merged_params = _premium_with_costs(merged_params, cost_config)
     result = dispatch_full_backtest(
         strategy_id=strategy.id, merged_params=merged_params,
         spot_df=spot_df, option_candles=option_candles, contracts=contracts,
@@ -1253,6 +1258,7 @@ async def _survival_eval_oos_premium_trigger(
     from app.portfolio import build_rupee_equity_curve
     from app.premium_trigger_dispatch import dispatch_full_backtest
 
+    merged_params = _premium_with_costs(merged_params, option_cfg.get("cost_config"))
     capital = float((option_cfg.get("sizing_config") or {}).get("capital", 200_000) or 200_000)
     all_paired: List[Dict[str, Any]] = []
     fold_pass: List[bool] = []
@@ -1263,6 +1269,7 @@ async def _survival_eval_oos_premium_trigger(
             _dt = pd.to_datetime(test_df["ts"], unit="ms", utc=True).dt.tz_convert("Asia/Kolkata")
             test_df["session_date"] = _dt.dt.strftime("%Y-%m-%d")
             test_df["ist_time"] = _dt.dt.strftime("%H:%M")
+        test_df, _ = premium_sessions(test_df, contracts, option_cfg.get("dte_filter"))
         pm_result = await asyncio.to_thread(
             dispatch_full_backtest, strategy_id=strategy.id, merged_params=merged_params,
             spot_df=test_df, option_candles=candles_df, contracts=contracts,
@@ -1445,7 +1452,7 @@ def survival_worker(strategy_id: str, params: Dict[str, Any], instrument: str, c
 
 async def _option_rerank_premium_trigger(
     candidates: List[Dict[str, Any]], get_enriched, strategy, instrument: str,
-    *, min_trades: int = 0, should_stop=None,
+    *, min_trades: int = 0, should_stop=None, dte_filter=None, cost_config=None,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Any, bool, bool]:
     """premium_momentum's Stage-2 re-rank. `strategy.evaluate()` is a deliberate
     stub (real logic lives only in deployment_evaluator.py's dedicated branch), so
@@ -1469,7 +1476,8 @@ async def _option_rerank_premium_trigger(
     if not candidates:
         return ([], [], pd.DataFrame(), False, False)
 
-    merged_list = [strategy.merged_params(c["params"]) for c in candidates]
+    merged_list = [_premium_with_costs(strategy.merged_params(c["params"]), cost_config)
+                   for c in candidates]
     enr0 = get_enriched(merged_list[0])
     if enr0.empty or "ts" not in enr0.columns:
         return ([_degenerate(c) for c in candidates], [], pd.DataFrame(), False, False)
@@ -1482,6 +1490,7 @@ async def _option_rerank_premium_trigger(
     if loaded is None:
         return ([_degenerate(c) for c in candidates], [], pd.DataFrame(), False, False)
     spot_df, option_candles, contracts = loaded
+    spot_df, _ = premium_sessions(spot_df, contracts, dte_filter)
 
     ranked: List[Dict[str, Any]] = []
     stopped = False
@@ -1529,6 +1538,8 @@ async def _option_rerank(
     in-memory. Returns candidates ranked by option net-rupee P&L."""
     if is_premium_trigger_strategy(strategy):
         return await _option_rerank_premium_trigger(candidates, get_enriched, strategy, instrument,
+                                                   dte_filter=option_cfg.get("dte_filter"),
+                                                   cost_config=option_cfg.get("cost_config"),
                                                    min_trades=min_trades,
                                                    should_stop=should_stop)
 
@@ -1958,6 +1969,7 @@ async def run_optimization(job_id: str, payload: Dict[str, Any], resume: bool = 
                                 "window — every trial scored as zero-trade")})
             else:
                 pm_spot_df, pm_option_candles, pm_contracts = _pm_loaded
+                pm_spot_df, _ = premium_sessions(pm_spot_df, pm_contracts, option_cfg.get("dte_filter"))
 
         # Guard-aware closures used by every trial / analysis below.
         def evaluate(params: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:

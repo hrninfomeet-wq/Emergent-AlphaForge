@@ -177,6 +177,7 @@ def test_warehouse_survives_broker_failure_with_valid_sorted_unique_ohlc():
             saved_row(OPEN + 360, h=float("nan")), saved_row(OPEN + 420, h=90)]
     fixture = Fixture(rows=rows, broker=RuntimeError("Bearer do-not-expose-this"))
     result = run(fixture.service.history("NIFTY", "5m", 20))
+    assert result["incomplete_buckets"] == [OPEN, OPEN + 300]
     assert result["bars"] == [
         dict(time=OPEN, open=100, high=112, low=98, close=109, volume=None),
         dict(time=OPEN + 300, open=109, high=115, low=105, close=113, volume=None)]
@@ -198,6 +199,87 @@ def test_exclusive_history_pagination_never_repeats_the_boundary():
     assert [b["time"] for b in third["bars"]] == [OPEN]
     assert all(b["time"] < first["next_before"] for b in second["bars"])
     assert fixture.warehouse_calls[1][2] == first["next_before"] * 1000 - 1
+
+
+def test_history_around_floors_ist_time_and_includes_next_trading_session():
+    next_open = ts("2026-11-02T09:15:00+05:30")
+    fixture = Fixture(now=next_open + 3 * cd.DAY,
+                      rows=[saved_row(stamp) for stamp in (
+                          *range(OPEN, OPEN + 15 * 60, 60), *range(next_open, next_open + 300, 60),
+                          next_open + cd.DAY,
+                      )])
+    selected = ts("2026-10-30T09:22:41+05:30")
+    result = run(fixture.service.history_around("NIFTY", "5m", selected))
+    assert result["candle_time"] == ts("2026-10-30T09:20:00+05:30")
+    assert result["replay_available"] is True and "replay_reason" not in result
+    assert [bar["time"] for bar in result["bars"]] == [OPEN, OPEN + 300, OPEN + 600, next_open]
+    assert fixture.warehouse_calls[0][2] == ts("2026-11-03T00:00:00+05:30") * 1000 - 1
+    assert run(fixture.service.history_around("NIFTY", "5m", selected + 1)) == result
+    assert len(fixture.warehouse_calls) == 1
+
+
+@pytest.mark.parametrize(("selected", "message"), [
+    ("2026-10-30T08:59:59+05:30", "outside.*trading session"),
+    ("2026-10-30T15:30:00+05:30", "outside.*trading session"),
+    ("2026-10-31T09:15:00+05:30", "outside.*trading session"),
+    ("2026-10-30T09:20:00+05:30", "No chart candle"),
+    ("2026-11-01T12:00:01+05:30", "already occurred"),
+])
+def test_history_around_rejects_invalid_or_missing_exact_bucket(selected, message):
+    fixture = Fixture(rows=[saved_row(OPEN)])
+    with pytest.raises(ValueError, match=message):
+        run(fixture.service.history_around("NIFTY", "1m", ts(selected)))
+
+
+def test_history_around_reports_incomplete_and_forming_candles():
+    incomplete = Fixture(rows=[saved_row(OPEN)])
+    result = run(incomplete.service.history_around("NIFTY", "5m", OPEN))
+    assert result["replay_available"] is False and "incomplete" in result["replay_reason"]
+
+    forming = Fixture(now=OPEN + 59, broker=[candle(OPEN)])
+    result = run(forming.service.history_around("NIFTY", "1m", OPEN))
+    assert result["replay_available"] is False and "closed" in result["replay_reason"]
+    forming.now += 1
+    result = run(forming.service.history_around("NIFTY", "1m", OPEN))
+    # Crossing a minute boundary forces a new request even inside the 15s cache TTL.
+    assert result["requested_at_ms"] == (OPEN + 60) * 1000
+    assert result["replay_available"] is True
+    forming.now += 15
+    result = run(forming.service.history_around("NIFTY", "1m", OPEN))
+    assert result["replay_available"] is True
+
+
+def test_history_around_daily_and_weekly_require_the_requested_ist_bucket():
+    fixture = Fixture(rows=[saved_row(OPEN)])
+    friday = ts("2026-10-30T00:00:00+05:30")
+    saturday = ts("2026-10-31T00:00:00+05:30")
+    monday = ts("2026-10-26T00:00:00+05:30")
+    daily = run(fixture.service.history_around("NIFTY", "1d", friday))
+    weekly = run(fixture.service.history_around("NIFTY", "1w", saturday))
+    assert daily["candle_time"] == friday and weekly["candle_time"] == monday
+    assert daily["replay_available"] is weekly["replay_available"] is False
+    with pytest.raises(ValueError, match="outside.*trading session"):
+        run(fixture.service.history_around("NIFTY", "1d", saturday))
+    with pytest.raises(ValueError, match="No chart candle"):
+        run(fixture.service.history_around("NIFTY", "1w", monday - cd.DAY))
+
+
+def test_history_around_route_returns_target_or_helpful_bad_request(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.routers import charts
+
+    fixture = Fixture(rows=[saved_row(OPEN)])
+    monkeypatch.setattr(charts, "get_chart_data_service", lambda: fixture.service)
+    app = FastAPI()
+    app.include_router(charts.api, prefix="/api")
+    with TestClient(app) as client:
+        params = {"instrument_key": "NIFTY", "timeframe": "1m", "at": OPEN + 17}
+        found = client.get("/api/charts/history/around", params=params)
+        missing = client.get("/api/charts/history/around", params={**params, "at": OPEN + 60})
+    assert found.status_code == 200
+    assert found.json()["candle_time"] == OPEN and found.json()["replay_available"] is True
+    assert missing.status_code == 400 and "No chart candle" in missing.json()["detail"]
 
 
 @pytest.mark.parametrize(("timeframe", "native_path", "stamp"), [
@@ -250,12 +332,12 @@ def test_rest_reconciles_only_the_currently_forming_saved_bucket():
     assert any("forming bucket" in w for w in result["warnings"])
 
 
-def test_off_hours_saved_candles_preserve_special_sessions_with_warning():
+def test_off_hours_saved_candles_omitted_on_dated_regular_session():
     evening = ts("2026-10-30T18:30:00+05:30")
     fixture = Fixture(rows=[saved_row(evening)], broker=RuntimeError("offline"))
     result = run(fixture.service.history("NIFTY"))
-    assert result["bars"][0]["time"] == evening
-    assert any("special sessions or feed artifacts" in w for w in result["warnings"])
+    assert result["bars"] == []
+    assert any("outside the dated trading session" in w for w in result["warnings"])
 
 
 def test_unaligned_native_bars_and_invalid_timestamps_are_not_relabelled():
@@ -328,7 +410,7 @@ def test_before_precedes_provider_history_floor_without_invalid_request():
 def test_default_warehouse_reads_latest_saved_data_even_months_after_disconnect(monkeypatch):
     from types import SimpleNamespace
     from app import db, warehouse
-    old = ts("2026-06-01T18:30:00+05:30")
+    old = ts("2026-06-01T12:30:00+05:30")
     seed = [dict(instrument="NIFTY", **saved_row(old + i * 60)) for i in range(4)]
     observed = []
 

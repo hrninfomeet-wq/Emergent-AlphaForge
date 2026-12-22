@@ -107,6 +107,20 @@ class TestRawColumns:
         assert second["pe_oi_delta"] == -100.0
 
 
+def test_oi_change_does_not_bridge_a_missing_leg_or_minute():
+    from app.option_flow import build_option_flow_rows
+    day = "2026-11-19"
+    spot = [spot_bar(day, "09:15", 24000)]
+    opts = [opt_bar(day, minute, side=side, strike=24000, expiry=day, volume=100, oi=oi)
+            for minute, side, oi in [("09:15", "CE", 10), ("09:15", "PE", 20),
+                                     ("09:16", "PE", 21), ("09:17", "CE", 15),
+                                     ("09:17", "PE", 22), ("09:19", "PE", 24)]]
+    rows, _ = build_option_flow_rows(spot_rows=spot, option_rows=opts, expiries=[day], strike_step=50,
+                                     frame_ts=[ts_at(day, minute) for minute in ("09:17", "09:19")])
+    assert math.isnan(rows[0]["ce_oi_delta"]) and rows[0]["pe_oi_delta"] == 1
+    assert math.isnan(rows[1]["pe_oi_delta"])
+
+
 class TestEveryFieldIsAlwaysPresent:
     """`app.vix.build_asof_index` falls back to 0.0 for a row that LACKS the
     field it is asked for. A z-score of 0.0 reads as 'perfectly typical', so an

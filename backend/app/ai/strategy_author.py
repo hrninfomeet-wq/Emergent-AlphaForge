@@ -111,8 +111,12 @@ Each condition is {{"left": <column>, "op": <operator>, "right": <number | colum
   (`cross_above`/`cross_below` mean `left` crossed over/under `right` on THIS bar.)
 - `right` may be a number (e.g. 30), another column from the list above, or "param:NAME" to \
 reference a tunable parameter you declare in `params`.
-- entry_ce conditions are ANDed together (ALL must hold to buy a CALL). Same for entry_pe \
-(buy a PUT). At least one of entry_ce / entry_pe must be non-empty.
+- For entry_ce (CALL) and entry_pe (PUT), a flat list of conditions means AND. For OR, \
+use a list of alternative groups on that side. Each group has one key "all_of" containing \
+a non-empty list of conditions. For (A AND B) OR C use [{{"all_of":[A,B]}},{{"all_of":[C]}}] \
+with real condition objects in place of A, B and C. Repeat any shared filter in each group. \
+Never mix flat conditions and groups on one side. If both sides match, no trade fires. \
+At least one side must be non-empty unless using premium_trigger.
 
 # Tunable params (optional)
 If a rule has a numeric threshold the user would likely want to tune (e.g. an RSI level, an \

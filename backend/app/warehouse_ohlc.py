@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional
 
 import pandas as pd
 
-from app.nse_calendar import is_trading_day
+from app.session_spec import session_spec, session_rows_mask
 
 # Supported chart timeframes -> pandas resample rule (on IST-localized index).
 TIMEFRAME_RULES: Dict[str, str] = {
@@ -26,28 +26,15 @@ TIMEFRAME_RULES: Dict[str, str] = {
     "1d": "1D",
 }
 
-EXPECTED_1M_PER_SESSION = 375  # NSE 09:15-15:30 inclusive
-SESSION_START_MINUTE = 9 * 60 + 15
-SESSION_END_MINUTE_EXCLUSIVE = 15 * 60 + 30
-
-
 def _regular_session_rows(df: pd.DataFrame) -> pd.DataFrame:
-    """Return only regular-market rows on calendar-approved trading sessions.
-
-    Stored data can contain occasional weekend/off-session rows from live or
-    retry paths. The chart is a trust surface, so it should render only the
-    same regular 09:15-15:30 IST sessions that the Data Trust Audit expects.
-    """
+    """Keep candles within their published trading session."""
     if df is None or df.empty:
         return pd.DataFrame()
 
     work = df.copy()
     work["dt"] = pd.to_datetime(work["ts"], unit="ms", utc=True).dt.tz_convert("Asia/Kolkata")
     work["date"] = work["dt"].dt.strftime("%Y-%m-%d")
-    minute = work["dt"].dt.hour * 60 + work["dt"].dt.minute
-    session_mask = (minute >= SESSION_START_MINUTE) & (minute < SESSION_END_MINUTE_EXCLUSIVE)
-    trading_mask = work["date"].map(is_trading_day)
-    return work.loc[session_mask & trading_mask].copy()
+    return work.loc[session_rows_mask(work)].drop_duplicates("ts", keep="last")
 
 
 def resample_ohlc(df: pd.DataFrame, timeframe: str) -> List[Dict[str, Any]]:
@@ -72,25 +59,16 @@ def resample_ohlc(df: pd.DataFrame, timeframe: str) -> List[Dict[str, Any]]:
         # No aggregation needed; just normalize the rows.
         bars = work.reset_index()
     else:
-        resample_kwargs = {"label": "left", "closed": "left"}
-        if timeframe != "1d":
-            # Intraday buckets must align to the 09:15 IST session open.
-            # Otherwise 1h candles start at 09:00 because pandas anchors hourly
-            # resampling at midnight by default.
-            resample_kwargs.update({
-                "origin": "start_day",
-                "offset": pd.Timedelta(minutes=SESSION_START_MINUTE),
-            })
-        agg = work.resample(rule, **resample_kwargs).agg({
-            "open": "first",
-            "high": "max",
-            "low": "min",
-            "close": "last",
-            "volume": "sum",
-        })
-        # Drop empty buckets (weekends/holidays/overnight produce all-NaN rows).
-        agg = agg.dropna(subset=["open", "high", "low", "close"])
-        bars = agg.reset_index()
+        if timeframe == "1d":
+            buckets = work.index.normalize()
+        else:
+            midnight = work.index.normalize()
+            opens = pd.to_timedelta(work["date"].map(lambda day: session_spec(day).open_min), unit="min")
+            anchors = midnight + pd.TimedeltaIndex(opens)
+            buckets = anchors + (work.index - anchors).floor(rule)
+        bars = work.groupby(buckets.rename("dt"), sort=True).agg({
+            "open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum",
+        }).reset_index()
 
     out: List[Dict[str, Any]] = []
     for row in bars.to_dict(orient="records"):
@@ -123,7 +101,7 @@ def find_intraday_gaps(
     max_report: int = 50,
     now: Optional[pd.Timestamp] = None,
 ) -> List[Dict[str, Any]]:
-    """Identify trading days whose stored 1m count is below the expected 375.
+    """Identify trading days whose stored minutes fall short of the dated session.
 
     Returns up to `max_report` day summaries with the stored count and a small
     sample of missing minute timestamps (HH:MM IST), so the chart/audit can show
@@ -141,20 +119,20 @@ def find_intraday_gaps(
     current_date = current.strftime("%Y-%m-%d")
     current_minute = current.hour * 60 + current.minute
     for date_str, grp in work.groupby("date"):
-        if date_str == current_date and current_minute < SESSION_END_MINUTE_EXCLUSIVE:
+        spec = session_spec(date_str)
+        if date_str == current_date and current_minute < spec.close_min:
             continue
         stored = int(len(grp))
-        if stored >= EXPECTED_1M_PER_SESSION:
+        if stored >= spec.expected_candles:
             continue
-        # Build the set of expected session minutes (09:15 .. 15:29 inclusive = 375).
-        day = pd.Timestamp(f"{date_str} 09:15", tz="Asia/Kolkata")
-        expected_index = pd.date_range(day, periods=EXPECTED_1M_PER_SESSION, freq="1min")
+        day = pd.Timestamp(date_str, tz="Asia/Kolkata") + pd.Timedelta(minutes=spec.open_min)
+        expected_index = pd.date_range(day, periods=spec.expected_candles, freq="1min")
         present = set(grp["dt"].dt.floor("min"))
         missing = [t for t in expected_index if t not in present]
         gaps.append({
             "date": date_str,
             "stored": stored,
-            "expected": EXPECTED_1M_PER_SESSION,
+            "expected": spec.expected_candles,
             "missing_count": len(missing),
             "missing_sample": [t.strftime("%H:%M") for t in missing[:20]],
         })

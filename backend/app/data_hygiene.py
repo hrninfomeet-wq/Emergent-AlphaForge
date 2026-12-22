@@ -431,6 +431,34 @@ async def record_broker_empty_pairs(
     return len(candidates)
 
 
+async def _refresh_missing_band_contracts(db, instrument, missing, *, today):
+    """Fetch each missing chain once and store only the exact band contracts needed."""
+    from app import upstox_client
+    from app.option_contract_store import upsert_option_contracts
+
+    needed = {}
+    for row in missing:
+        needed.setdefault(row["expiry"], set()).add((row["side"], row["strike"]))
+    resolved, errors = {}, {}
+    for expiry, contracts in sorted(needed.items()):
+        fetch = (upstox_client.fetch_expired_option_contracts if expiry < today
+                 else upstox_client.fetch_option_contracts)
+        try:
+            rows = await fetch(instrument, expiry)
+        except Exception as exc:
+            errors[expiry] = str(exc)[:300] or type(exc).__name__
+            continue
+        matches = {
+            (expiry, r["side"], r["strike"]): r for r in rows
+            if r.get("underlying") == instrument and r.get("expiry_date") == expiry
+            and r.get("underlying_key", upstox_client.INSTRUMENT_KEYS[instrument]) == upstox_client.INSTRUMENT_KEYS[instrument]
+            and r.get("instrument_key") and (r.get("side"), r.get("strike")) in contracts
+        }
+        await upsert_option_contracts(db, matches.values())
+        resolved.update(matches)
+    return resolved, errors
+
+
 async def build_band_fetch_plan(
     db: Any,
     instrument: str,
@@ -440,6 +468,7 @@ async def build_band_fetch_plan(
     legs: Optional[List[str]] = None,
     pad_steps: int = BAND_PAD_STEPS,
     retest_known_empty: bool = False,
+    resolve_contracts: bool = False,
 ) -> Dict[str, Any]:
     """Build an exact option-candle fetch plan from the completeness band.
 
@@ -451,7 +480,8 @@ async def build_band_fetch_plan(
     rounded to 25150 and the +1 pad demanded 25200) were judged "missing"
     forever yet never fetched, even though the broker had the candles. Driving
     the fetch from `missing_band_pairs` closes that loop. Returns a plan dict
-    consumable by `run_option_warehouse_fetch_job`.
+    consumable by `run_option_warehouse_fetch_job`. Planning is read-only by
+    default. The ingestion paths opt in to look up and persist missing contracts.
     """
     instrument = instrument.upper()
     legs_list = list(legs or DEFAULT_LEGS)
@@ -493,6 +523,13 @@ async def build_band_fetch_plan(
         contract_map.setdefault(key, contract)
 
     grouped = fetch_items_from_missing_pairs(missing, contract_map, underlying=instrument)
+    errors = {}
+    if resolve_contracts and grouped["unresolved_contracts"]:
+        recovered, errors = await _refresh_missing_band_contracts(
+            db, instrument, grouped["unresolved_contracts"], today=_today_ist_iso(),
+        )
+        contract_map.update(recovered)
+        grouped = fetch_items_from_missing_pairs(missing, contract_map, underlying=instrument)
     return {
         "items": grouped["items"],
         "instrument": instrument,
@@ -501,6 +538,7 @@ async def build_band_fetch_plan(
         "missing_pairs": len(missing),
         "fetch_contracts": len(grouped["items"]),
         "unresolved_contracts": grouped["unresolved_contracts"],
+        "contract_lookup_errors": errors,
     }
 
 

@@ -1,7 +1,7 @@
 """Container test for POST /premium-momentum/backtest (Task 1.4).
 
-This is an I/O test: it mounts the real router and hits the real warehouse
-(motor -> mongo) inside the container. The premium-momentum SIM math is unit-
+This I/O test mounts the real router and uses a dedicated temporary warehouse
+on AF_DISPOSABLE_MONGO_URL. The premium-momentum SIM math is unit-
 tested in tests/test_premium_momentum_backtest.py; here we lock the route
 WIRING — that it loads spot candles, resolves the weekly expiry, locks the
 strikes, loads their full-day options_1m series, calls the sim, and returns
@@ -21,10 +21,13 @@ import asyncio
 import sys
 from pathlib import Path
 from typing import Any, Dict
+from uuid import uuid4
 
 import pandas as pd
+import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests import disposable_mongo_url
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
@@ -37,11 +40,31 @@ def _ms(ist: str) -> int:
     return int(pd.Timestamp(ist, tz="Asia/Kolkata").value // 1_000_000)
 
 
+@pytest.fixture(autouse=True)
+def warehouse(monkeypatch):
+    from pymongo import MongoClient
+    url = disposable_mongo_url()
+    name = "test_premium_route_" + uuid4().hex
+    monkeypatch.setenv("MONGO_URL", url)
+    monkeypatch.setenv("DB_NAME", name)
+    monkeypatch.setattr(_dbmod, "_client", None)
+    monkeypatch.setattr(_dbmod, "_db", None)
+    with MongoClient(url, serverSelectionTimeoutMS=3000) as client:
+        try:
+            client[name].candles_1m.insert_many([
+                dict(instrument="NIFTY", ts=_ms(day + " 09:15") + i * 60000,
+                     open=25000, high=25001, low=24999, close=25000, volume=100)
+                for day in ("2026-06-15", "2026-06-16") for i in range(375)
+            ])
+            yield
+        finally:
+            if _dbmod._client is not None:
+                _dbmod._client.close()
+            client.drop_database(name)
+
+
 def _post(body: Dict[str, Any]) -> Dict[str, Any]:
     async def _run() -> Dict[str, Any]:
-        # Bind a fresh motor client to THIS event loop.
-        _dbmod._client = None
-        _dbmod._db = None
         app = FastAPI()
         app.include_router(_routes.api)
         transport = ASGITransport(app=app)
@@ -74,8 +97,10 @@ def test_route_runs_a_real_warehouse_backtest():
                 "sessions_no_signal", "exclude_reasons"):
         assert key in cov, f"coverage missing {key}"
     assert isinstance(cov["sessions_total"], int)
-    # Spot candles exist for this range -> a real run saw >=1 session.
-    assert cov["sessions_total"] >= 1
+    # Both seeded days must reach the simulator even without option prices.
+    assert cov["sessions_total"] == 2
+    assert cov["sessions_traded"] == 0
+    assert not out["trades"]
     # Coverage accounting is exhaustive (never a mis-fill: every session is
     # traded, excluded, or no-signal).
     assert cov["sessions_total"] == (

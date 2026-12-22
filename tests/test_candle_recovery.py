@@ -45,7 +45,7 @@ class FakeDB:
         self.rows = {}                       # (inst, ts) -> doc
         for inst, ts_list in (seed or {}).items():
             for t in ts_list:
-                self.rows[(inst, t)] = {"instrument": inst, "ts": t}
+                self.rows[(inst, t)] = {"instrument": inst, "ts": t, "bar_status": "final", "available_ms": t + MINUTE_MS}
         self.candles_1m = self._Coll(self)
 
     class _Coll:
@@ -56,7 +56,7 @@ class FakeDB:
             inst = q["instrument"]
             lo = q["ts"]["$gte"]
             hi = q["ts"]["$lt"]
-            got = [{"ts": t} for (i, t) in self.db.rows if i == inst and lo <= t < hi]
+            got = [r for (i, t), r in self.db.rows.items() if i == inst and lo <= t < hi]
 
             class _Cur:
                 async def to_list(self_inner, length=None):
@@ -71,7 +71,7 @@ class FakeDB:
                 updated += 1
             else:
                 added += 1
-            self.rows[key] = {"instrument": instrument, "ts": int(t)}
+            self.rows[key] = {"instrument": instrument, "ts": int(t), "bar_status": "final", "available_ms": int(t) + MINUTE_MS}
         return {"candles_added": added, "candles_updated": updated}
 
     def count(self, inst):
@@ -115,6 +115,38 @@ def test_a_healthy_mid_session_state_is_also_a_noop():
     r = _run(recover_instrument(db, "NIFTY", iso_date=DAY, now_ms=now,
                                 primary_fetch=fetch, persist=db.persist))
     assert r["status"] == "already_complete" and calls == []
+
+
+def test_same_day_legacy_minutes_are_verified_before_counting_as_complete():
+    db = FakeDB({"NIFTY": [OPEN_MS]})
+    del db.rows["NIFTY", OPEN_MS]["bar_status"]
+    calls = []
+
+    async def primary(inst):
+        calls.append(inst)
+        return _bars([OPEN_MS])
+
+    result = _run(recover_instrument(db, "NIFTY", iso_date=DAY, now_ms=_ist(9, 16),
+                                     primary_fetch=primary, persist=db.persist))
+    assert calls == ["NIFTY"] and result["before"]["missing"] == 1
+    assert result["status"] == "recovered"
+
+
+def test_truncated_primary_uses_fallback_only_for_remaining_closed_gaps():
+    db = FakeDB()
+    calls = []
+    async def primary(inst):
+        return _bars([OPEN_MS - 86_400_000, OPEN_MS, OPEN_MS + MINUTE_MS * 2])
+
+    async def fallback(inst, lo, hi):
+        calls.append((lo, hi))
+        return _bars([lo])
+
+    result = _run(recover_instrument(db, "NIFTY", iso_date=DAY, now_ms=_ist(9, 18),
+                                     primary_fetch=primary, fallback_fetch=fallback, persist=db.persist))
+    assert calls == [(OPEN_MS + MINUTE_MS, OPEN_MS + MINUTE_MS)]
+    assert result["status"] == "recovered" and result["written"] == result["fetched"] == 3
+    assert ("NIFTY", OPEN_MS - 86_400_000) not in db.rows
 
 
 # --------------------------------------------------------------------------

@@ -126,7 +126,13 @@ def configure_research(app, instruments, database=None):
         # Reuse the explicitly opened isolated client; never import app.db.
         collection = app.state.watchlist_client[FIXTURE_DATABASE].chart_predictions
     journal = PredictionJournal(collection, clock=lambda: market.now)
-    research = FixtureResearchService(history=market, journal=journal, clock=lambda: market.now)
+    async def fixture_flow(symbol, bars):
+        # This synthetic market has no option candles. Never read production
+        # option flow just because the test browser selected its preview.
+        return None
+
+    research = FixtureResearchService(history=market, journal=journal, clock=lambda: market.now,
+                                      option_flow_loader=fixture_flow)
     app.state.research_market = market
     app.state.research_collection = collection
     app.state.research_service = research

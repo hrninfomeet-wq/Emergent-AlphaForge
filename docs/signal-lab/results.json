@@ -1,0 +1,2743 @@
+{
+  "version": "opening-confirmation-1",
+  "first": "2024-11-25",
+  "last": "2026-12-17",
+  "counts": {
+    "development": 274,
+    "validation": 99,
+    "final": 138
+  },
+  "coverage": {
+    "NIFTY": {
+      "opening": {
+        "inside_range": 146,
+        "small_gap": 322,
+        "confirmed": 39,
+        "peer_disagrees": 4
+      },
+      "shock": {
+        "missing_prior_minute": 2,
+        "no_break": 129,
+        "trigger": 378,
+        "incomplete_spot": 2
+      }
+    },
+    "SENSEX": {
+      "opening": {
+        "inside_range": 158,
+        "small_gap": 311,
+        "confirmed": 42
+      },
+      "shock": {
+        "missing_prior_minute": 2,
+        "no_break": 131,
+        "trigger": 376,
+        "incomplete_spot": 2
+      }
+    }
+  },
+  "stats": {
+    "NIFTY/confirmed/all": {
+      "development": {
+        "attempts": 16,
+        "closed": 16,
+        "unresolved": 0,
+        "states": {
+          "closed": 16
+        },
+        "wins": 3,
+        "net": -7409.03,
+        "drawdown": 8338.06,
+        "ex_best": -9038.84,
+        "stress": -8555.99,
+        "delayed": -3620.22
+      },
+      "validation": {
+        "attempts": 9,
+        "closed": 9,
+        "unresolved": 0,
+        "states": {
+          "closed": 9
+        },
+        "wins": 2,
+        "net": -5667.9,
+        "drawdown": 5667.9,
+        "ex_best": -6407.48,
+        "stress": -6548.22,
+        "delayed": -3371.75
+      },
+      "final": {
+        "attempts": 14,
+        "closed": 14,
+        "unresolved": 0,
+        "states": {
+          "closed": 14
+        },
+        "wins": 4,
+        "net": -241.69,
+        "drawdown": 8335.39,
+        "ex_best": -6024.33,
+        "stress": -1154.26,
+        "delayed": 4349.75
+      },
+      "interval": [
+        -13034.42,
+        14176.43
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "NIFTY/confirmed/0": {
+      "development": {
+        "attempts": 5,
+        "closed": 5,
+        "unresolved": 0,
+        "states": {
+          "closed": 5
+        },
+        "wins": 3,
+        "net": 1406.89,
+        "drawdown": 1341.34,
+        "ex_best": -222.92,
+        "stress": 1212.0,
+        "delayed": 2345.06
+      },
+      "validation": {
+        "attempts": 2,
+        "closed": 2,
+        "unresolved": 0,
+        "states": {
+          "closed": 2
+        },
+        "wins": 1,
+        "net": -1907.92,
+        "drawdown": 2546.62,
+        "ex_best": -2546.62,
+        "stress": -2011.89,
+        "delayed": -2132.3
+      },
+      "final": {
+        "attempts": 3,
+        "closed": 3,
+        "unresolved": 0,
+        "states": {
+          "closed": 3
+        },
+        "wins": 2,
+        "net": 6006.94,
+        "drawdown": 1662.88,
+        "ex_best": 224.3,
+        "stress": 5838.1,
+        "delayed": 7870.83
+      },
+      "interval": [
+        -3325.76,
+        19804.8
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "validation not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "NIFTY/confirmed/1": {
+      "development": {
+        "attempts": 1,
+        "closed": 1,
+        "unresolved": 0,
+        "states": {
+          "closed": 1
+        },
+        "wins": 0,
+        "net": -203.82,
+        "drawdown": 203.82,
+        "ex_best": 0.0,
+        "stress": -241.3,
+        "delayed": -462.34
+      },
+      "validation": {
+        "attempts": 3,
+        "closed": 3,
+        "unresolved": 0,
+        "states": {
+          "closed": 3
+        },
+        "wins": 1,
+        "net": -594.14,
+        "drawdown": 990.63,
+        "ex_best": -1333.72,
+        "stress": -915.71,
+        "delayed": -1950.21
+      },
+      "final": {
+        "attempts": 4,
+        "closed": 4,
+        "unresolved": 0,
+        "states": {
+          "closed": 4
+        },
+        "wins": 1,
+        "net": -919.56,
+        "drawdown": 2078.28,
+        "ex_best": -2262.44,
+        "stress": -1117.68,
+        "delayed": -395.18
+      },
+      "interval": [
+        -4797.08,
+        2941.44
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "NIFTY/confirmed/2": {
+      "development": {
+        "attempts": 4,
+        "closed": 4,
+        "unresolved": 0,
+        "states": {
+          "closed": 4
+        },
+        "wins": 0,
+        "net": -3339.32,
+        "drawdown": 3339.32,
+        "ex_best": -3277.57,
+        "stress": -3635.43,
+        "delayed": -4359.4
+      },
+      "validation": {
+        "attempts": 2,
+        "closed": 2,
+        "unresolved": 0,
+        "states": {
+          "closed": 2
+        },
+        "wins": 0,
+        "net": -1937.04,
+        "drawdown": 1937.04,
+        "ex_best": -1091.17,
+        "stress": -2161.19,
+        "delayed": 770.51
+      },
+      "final": {
+        "attempts": 3,
+        "closed": 3,
+        "unresolved": 0,
+        "states": {
+          "closed": 3
+        },
+        "wins": 1,
+        "net": -1035.84,
+        "drawdown": 2474.95,
+        "ex_best": -2474.95,
+        "stress": -1240.44,
+        "delayed": -726.99
+      },
+      "interval": [
+        -5953.68,
+        3313.55
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "NIFTY/confirmed/3": {
+      "development": {
+        "attempts": 6,
+        "closed": 6,
+        "unresolved": 0,
+        "states": {
+          "closed": 6
+        },
+        "wins": 0,
+        "net": -5272.78,
+        "drawdown": 5272.78,
+        "ex_best": -5164.49,
+        "stress": -5891.26,
+        "delayed": -1143.54
+      },
+      "validation": {
+        "attempts": 2,
+        "closed": 2,
+        "unresolved": 0,
+        "states": {
+          "closed": 2
+        },
+        "wins": 0,
+        "net": -1228.8,
+        "drawdown": 1228.8,
+        "ex_best": -615.61,
+        "stress": -1459.43,
+        "delayed": -59.75
+      },
+      "final": {
+        "attempts": 4,
+        "closed": 4,
+        "unresolved": 0,
+        "states": {
+          "closed": 4
+        },
+        "wins": 0,
+        "net": -4293.23,
+        "drawdown": 4293.23,
+        "ex_best": -4222.52,
+        "stress": -4634.24,
+        "delayed": -2398.91
+      },
+      "interval": [
+        -9249.04,
+        -70.71
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "NIFTY/follow/all": {
+      "development": {
+        "attempts": 82,
+        "closed": 81,
+        "unresolved": 1,
+        "states": {
+          "closed": 81,
+          "missing_signal_minute": 1
+        },
+        "wins": 32,
+        "net": -25181.0,
+        "drawdown": 32896.61,
+        "ex_best": -28549.42,
+        "stress": -30423.49,
+        "delayed": -18289.76
+      },
+      "validation": {
+        "attempts": 49,
+        "closed": 49,
+        "unresolved": 0,
+        "states": {
+          "closed": 49
+        },
+        "wins": 17,
+        "net": -9455.49,
+        "drawdown": 14030.43,
+        "ex_best": -13089.42,
+        "stress": -14083.99,
+        "delayed": -9186.85
+      },
+      "final": {
+        "attempts": 58,
+        "closed": 58,
+        "unresolved": 0,
+        "states": {
+          "closed": 58
+        },
+        "wins": 28,
+        "net": -4322.67,
+        "drawdown": 10640.07,
+        "ex_best": -6694.44,
+        "stress": -8115.9,
+        "delayed": -7409.68
+      },
+      "interval": [
+        -18965.57,
+        10379.97
+      ],
+      "issues": [
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "NIFTY/follow/0": {
+      "development": {
+        "attempts": 16,
+        "closed": 16,
+        "unresolved": 0,
+        "states": {
+          "closed": 16
+        },
+        "wins": 7,
+        "net": 1394.93,
+        "drawdown": 3219.58,
+        "ex_best": -1709.16,
+        "stress": 851.47,
+        "delayed": -1502.37
+      },
+      "validation": {
+        "attempts": 10,
+        "closed": 10,
+        "unresolved": 0,
+        "states": {
+          "closed": 10
+        },
+        "wins": 2,
+        "net": -6082.16,
+        "drawdown": 9716.09,
+        "ex_best": -9716.09,
+        "stress": -6562.9,
+        "delayed": -6273.0
+      },
+      "final": {
+        "attempts": 10,
+        "closed": 10,
+        "unresolved": 0,
+        "states": {
+          "closed": 10
+        },
+        "wins": 3,
+        "net": -8619.73,
+        "drawdown": 8639.01,
+        "ex_best": -9646.44,
+        "stress": -8960.76,
+        "delayed": -8686.4
+      },
+      "interval": [
+        -19849.32,
+        164.22
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "NIFTY/follow/1": {
+      "development": {
+        "attempts": 15,
+        "closed": 15,
+        "unresolved": 0,
+        "states": {
+          "closed": 15
+        },
+        "wins": 5,
+        "net": -6779.7,
+        "drawdown": 8750.79,
+        "ex_best": -7856.15,
+        "stress": -7570.6,
+        "delayed": -5852.49
+      },
+      "validation": {
+        "attempts": 9,
+        "closed": 9,
+        "unresolved": 0,
+        "states": {
+          "closed": 9
+        },
+        "wins": 4,
+        "net": 76.04,
+        "drawdown": 2258.32,
+        "ex_best": -1574.28,
+        "stress": -680.79,
+        "delayed": -788.22
+      },
+      "final": {
+        "attempts": 16,
+        "closed": 16,
+        "unresolved": 0,
+        "states": {
+          "closed": 16
+        },
+        "wins": 8,
+        "net": -769.17,
+        "drawdown": 2480.04,
+        "ex_best": -1819.34,
+        "stress": -1668.76,
+        "delayed": -3906.7
+      },
+      "interval": [
+        -6250.11,
+        4265.03
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "NIFTY/follow/2": {
+      "development": {
+        "attempts": 26,
+        "closed": 25,
+        "unresolved": 1,
+        "states": {
+          "closed": 25,
+          "missing_signal_minute": 1
+        },
+        "wins": 8,
+        "net": -17411.95,
+        "drawdown": 19709.99,
+        "ex_best": -19857.68,
+        "stress": -19034.95,
+        "delayed": -12136.5
+      },
+      "validation": {
+        "attempts": 10,
+        "closed": 10,
+        "unresolved": 0,
+        "states": {
+          "closed": 10
+        },
+        "wins": 4,
+        "net": 1100.48,
+        "drawdown": 4053.47,
+        "ex_best": -1904.74,
+        "stress": -3.85,
+        "delayed": 2899.91
+      },
+      "final": {
+        "attempts": 11,
+        "closed": 11,
+        "unresolved": 0,
+        "states": {
+          "closed": 11
+        },
+        "wins": 7,
+        "net": 1734.22,
+        "drawdown": 2738.81,
+        "ex_best": 17.89,
+        "stress": 967.76,
+        "delayed": 952.87
+      },
+      "interval": [
+        -5181.0,
+        8969.61
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "uncertain lower bound"
+      ]
+    },
+    "NIFTY/follow/3": {
+      "development": {
+        "attempts": 25,
+        "closed": 25,
+        "unresolved": 0,
+        "states": {
+          "closed": 25
+        },
+        "wins": 12,
+        "net": -2384.28,
+        "drawdown": 9628.59,
+        "ex_best": -5752.7,
+        "stress": -4669.41,
+        "delayed": 1201.6
+      },
+      "validation": {
+        "attempts": 20,
+        "closed": 20,
+        "unresolved": 0,
+        "states": {
+          "closed": 20
+        },
+        "wins": 7,
+        "net": -4549.85,
+        "drawdown": 5372.99,
+        "ex_best": -5951.64,
+        "stress": -6836.45,
+        "delayed": -5025.54
+      },
+      "final": {
+        "attempts": 21,
+        "closed": 21,
+        "unresolved": 0,
+        "states": {
+          "closed": 21
+        },
+        "wins": 10,
+        "net": 3332.01,
+        "drawdown": 4196.79,
+        "ex_best": 960.24,
+        "stress": 1545.86,
+        "delayed": 4230.55
+      },
+      "interval": [
+        -6169.17,
+        12508.08
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "validation not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "NIFTY/fade/all": {
+      "development": {
+        "attempts": 82,
+        "closed": 81,
+        "unresolved": 1,
+        "states": {
+          "closed": 81,
+          "missing_signal_minute": 1
+        },
+        "wins": 31,
+        "net": -197.6,
+        "drawdown": 14104.35,
+        "ex_best": -8611.91,
+        "stress": -5456.29,
+        "delayed": -12561.88
+      },
+      "validation": {
+        "attempts": 49,
+        "closed": 49,
+        "unresolved": 0,
+        "states": {
+          "closed": 49
+        },
+        "wins": 22,
+        "net": 1393.98,
+        "drawdown": 10155.05,
+        "ex_best": -4455.26,
+        "stress": -3185.76,
+        "delayed": 1580.67
+      },
+      "final": {
+        "attempts": 58,
+        "closed": 58,
+        "unresolved": 0,
+        "states": {
+          "closed": 58
+        },
+        "wins": 23,
+        "net": 3508.01,
+        "drawdown": 9518.91,
+        "ex_best": -2274.63,
+        "stress": -291.68,
+        "delayed": 8582.8
+      },
+      "interval": [
+        -12561.04,
+        20993.13
+      ],
+      "issues": [
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "NIFTY/fade/0": {
+      "development": {
+        "attempts": 16,
+        "closed": 16,
+        "unresolved": 0,
+        "states": {
+          "closed": 16
+        },
+        "wins": 4,
+        "net": -6760.29,
+        "drawdown": 8902.47,
+        "ex_best": -11553.14,
+        "stress": -7330.03,
+        "delayed": -6605.94
+      },
+      "validation": {
+        "attempts": 10,
+        "closed": 10,
+        "unresolved": 0,
+        "states": {
+          "closed": 10
+        },
+        "wins": 6,
+        "net": 7239.54,
+        "drawdown": 3322.6,
+        "ex_best": 1390.3,
+        "stress": 6690.62,
+        "delayed": 6657.71
+      },
+      "final": {
+        "attempts": 10,
+        "closed": 10,
+        "unresolved": 0,
+        "states": {
+          "closed": 10
+        },
+        "wins": 6,
+        "net": 13322.53,
+        "drawdown": 2716.71,
+        "ex_best": 7539.89,
+        "stress": 12893.92,
+        "delayed": 14522.16
+      },
+      "interval": [
+        -887.68,
+        31617.18
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "uncertain lower bound"
+      ]
+    },
+    "NIFTY/fade/1": {
+      "development": {
+        "attempts": 15,
+        "closed": 15,
+        "unresolved": 0,
+        "states": {
+          "closed": 15
+        },
+        "wins": 6,
+        "net": 2061.97,
+        "drawdown": 2325.96,
+        "ex_best": -249.03,
+        "stress": 1301.09,
+        "delayed": 946.12
+      },
+      "validation": {
+        "attempts": 9,
+        "closed": 9,
+        "unresolved": 0,
+        "states": {
+          "closed": 9
+        },
+        "wins": 3,
+        "net": -2725.22,
+        "drawdown": 3137.7,
+        "ex_best": -3657.64,
+        "stress": -3452.81,
+        "delayed": -2302.79
+      },
+      "final": {
+        "attempts": 16,
+        "closed": 16,
+        "unresolved": 0,
+        "states": {
+          "closed": 16
+        },
+        "wins": 5,
+        "net": -2136.22,
+        "drawdown": 4465.78,
+        "ex_best": -3759.12,
+        "stress": -2954.64,
+        "delayed": 1052.18
+      },
+      "interval": [
+        -8280.41,
+        4563.55
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "NIFTY/fade/2": {
+      "development": {
+        "attempts": 26,
+        "closed": 25,
+        "unresolved": 1,
+        "states": {
+          "closed": 25,
+          "missing_signal_minute": 1
+        },
+        "wins": 13,
+        "net": 12078.84,
+        "drawdown": 2264.26,
+        "ex_best": 3664.53,
+        "stress": 10303.5,
+        "delayed": 6222.0
+      },
+      "validation": {
+        "attempts": 10,
+        "closed": 10,
+        "unresolved": 0,
+        "states": {
+          "closed": 10
+        },
+        "wins": 6,
+        "net": -719.84,
+        "drawdown": 3319.82,
+        "ex_best": -2094.14,
+        "stress": -1781.95,
+        "delayed": -3270.35
+      },
+      "final": {
+        "attempts": 11,
+        "closed": 11,
+        "unresolved": 0,
+        "states": {
+          "closed": 11
+        },
+        "wins": 4,
+        "net": -932.67,
+        "drawdown": 4011.74,
+        "ex_best": -2371.78,
+        "stress": -1673.16,
+        "delayed": 337.54
+      },
+      "interval": [
+        -6707.62,
+        4843.21
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "NIFTY/fade/3": {
+      "development": {
+        "attempts": 25,
+        "closed": 25,
+        "unresolved": 0,
+        "states": {
+          "closed": 25
+        },
+        "wins": 8,
+        "net": -7578.12,
+        "drawdown": 9914.5,
+        "ex_best": -9644.15,
+        "stress": -9730.85,
+        "delayed": -13124.06
+      },
+      "validation": {
+        "attempts": 20,
+        "closed": 20,
+        "unresolved": 0,
+        "states": {
+          "closed": 20
+        },
+        "wins": 7,
+        "net": -2400.5,
+        "drawdown": 4846.8,
+        "ex_best": -4563.03,
+        "stress": -4641.62,
+        "delayed": 496.1
+      },
+      "final": {
+        "attempts": 21,
+        "closed": 21,
+        "unresolved": 0,
+        "states": {
+          "closed": 21
+        },
+        "wins": 8,
+        "net": -6745.63,
+        "drawdown": 6745.63,
+        "ex_best": -8750.34,
+        "stress": -8557.8,
+        "delayed": -7329.08
+      },
+      "interval": [
+        -15360.18,
+        2790.25
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "NIFTY/shock/all": {
+      "development": {
+        "attempts": 203,
+        "closed": 201,
+        "unresolved": 2,
+        "states": {
+          "closed": 201,
+          "missing_signal_minute": 2
+        },
+        "wins": 84,
+        "net": -9062.12,
+        "drawdown": 15162.77,
+        "ex_best": -13065.84,
+        "stress": -21491.57,
+        "delayed": -17478.79
+      },
+      "validation": {
+        "attempts": 75,
+        "closed": 75,
+        "unresolved": 0,
+        "states": {
+          "closed": 75
+        },
+        "wins": 32,
+        "net": -11253.25,
+        "drawdown": 15649.11,
+        "ex_best": -14294.68,
+        "stress": -16745.78,
+        "delayed": -12316.85
+      },
+      "final": {
+        "attempts": 100,
+        "closed": 98,
+        "unresolved": 2,
+        "states": {
+          "closed": 98,
+          "missing_signal_minute": 2
+        },
+        "wins": 34,
+        "net": -21622.38,
+        "drawdown": 21968.03,
+        "ex_best": -23959.2,
+        "stress": -27429.19,
+        "delayed": -23817.31
+      },
+      "interval": [
+        -37371.29,
+        -7478.95
+      ],
+      "issues": [
+        "incomplete pricing",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "NIFTY/shock/0": {
+      "development": {
+        "attempts": 42,
+        "closed": 42,
+        "unresolved": 0,
+        "states": {
+          "closed": 42
+        },
+        "wins": 21,
+        "net": -885.77,
+        "drawdown": 6822.07,
+        "ex_best": -2618.34,
+        "stress": -2147.67,
+        "delayed": -3940.87
+      },
+      "validation": {
+        "attempts": 16,
+        "closed": 16,
+        "unresolved": 0,
+        "states": {
+          "closed": 16
+        },
+        "wins": 3,
+        "net": -10003.16,
+        "drawdown": 10003.16,
+        "ex_best": -10536.33,
+        "stress": -10477.42,
+        "delayed": -5720.64
+      },
+      "final": {
+        "attempts": 20,
+        "closed": 20,
+        "unresolved": 0,
+        "states": {
+          "closed": 20
+        },
+        "wins": 6,
+        "net": -3089.91,
+        "drawdown": 4840.54,
+        "ex_best": -4340.02,
+        "stress": -3603.04,
+        "delayed": -982.6
+      },
+      "interval": [
+        -8458.4,
+        2179.94
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "NIFTY/shock/1": {
+      "development": {
+        "attempts": 44,
+        "closed": 44,
+        "unresolved": 0,
+        "states": {
+          "closed": 44
+        },
+        "wins": 13,
+        "net": -9378.29,
+        "drawdown": 11373.71,
+        "ex_best": -11053.02,
+        "stress": -11502.26,
+        "delayed": -9448.7
+      },
+      "validation": {
+        "attempts": 16,
+        "closed": 16,
+        "unresolved": 0,
+        "states": {
+          "closed": 16
+        },
+        "wins": 9,
+        "net": -216.64,
+        "drawdown": 2800.0,
+        "ex_best": -1731.29,
+        "stress": -1324.21,
+        "delayed": -2466.71
+      },
+      "final": {
+        "attempts": 19,
+        "closed": 18,
+        "unresolved": 1,
+        "states": {
+          "closed": 18,
+          "missing_signal_minute": 1
+        },
+        "wins": 6,
+        "net": -3957.84,
+        "drawdown": 4609.01,
+        "ex_best": -4819.13,
+        "stress": -4747.02,
+        "delayed": -4039.95
+      },
+      "interval": [
+        -9883.05,
+        1637.37
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "incomplete pricing",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "NIFTY/shock/2": {
+      "development": {
+        "attempts": 42,
+        "closed": 41,
+        "unresolved": 1,
+        "states": {
+          "closed": 41,
+          "missing_signal_minute": 1
+        },
+        "wins": 15,
+        "net": -4196.04,
+        "drawdown": 7912.82,
+        "ex_best": -7872.77,
+        "stress": -6832.28,
+        "delayed": -6963.57
+      },
+      "validation": {
+        "attempts": 21,
+        "closed": 21,
+        "unresolved": 0,
+        "states": {
+          "closed": 21
+        },
+        "wins": 11,
+        "net": 2100.23,
+        "drawdown": 1777.37,
+        "ex_best": 411.73,
+        "stress": 216.37,
+        "delayed": 1958.07
+      },
+      "final": {
+        "attempts": 22,
+        "closed": 22,
+        "unresolved": 0,
+        "states": {
+          "closed": 22
+        },
+        "wins": 7,
+        "net": -3904.77,
+        "drawdown": 6014.28,
+        "ex_best": -6241.59,
+        "stress": -5330.49,
+        "delayed": -7940.52
+      },
+      "interval": [
+        -15859.84,
+        7573.42
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "NIFTY/shock/3": {
+      "development": {
+        "attempts": 75,
+        "closed": 74,
+        "unresolved": 1,
+        "states": {
+          "closed": 74,
+          "missing_signal_minute": 1
+        },
+        "wins": 35,
+        "net": 5397.98,
+        "drawdown": 5332.85,
+        "ex_best": 1394.26,
+        "stress": -1009.36,
+        "delayed": 2874.35
+      },
+      "validation": {
+        "attempts": 22,
+        "closed": 22,
+        "unresolved": 0,
+        "states": {
+          "closed": 22
+        },
+        "wins": 9,
+        "net": -3133.68,
+        "drawdown": 5934.05,
+        "ex_best": -6175.11,
+        "stress": -5160.52,
+        "delayed": -6087.57
+      },
+      "final": {
+        "attempts": 39,
+        "closed": 38,
+        "unresolved": 1,
+        "states": {
+          "closed": 38,
+          "missing_signal_minute": 1
+        },
+        "wins": 15,
+        "net": -10669.86,
+        "drawdown": 10669.86,
+        "ex_best": -11898.12,
+        "stress": -13748.64,
+        "delayed": -10854.24
+      },
+      "interval": [
+        -21333.96,
+        -521.34
+      ],
+      "issues": [
+        "incomplete pricing",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "NIFTY/continuation/all": {
+      "development": {
+        "attempts": 7,
+        "closed": 7,
+        "unresolved": 0,
+        "states": {
+          "closed": 7
+        },
+        "wins": 2,
+        "net": -3820.28,
+        "drawdown": 4749.31,
+        "ex_best": -5450.09,
+        "stress": -4356.28,
+        "delayed": -1404.04
+      },
+      "validation": {
+        "attempts": 6,
+        "closed": 6,
+        "unresolved": 0,
+        "states": {
+          "closed": 6
+        },
+        "wins": 1,
+        "net": -3144.37,
+        "drawdown": 3540.86,
+        "ex_best": -3883.95,
+        "stress": -3826.53,
+        "delayed": -1783.19
+      },
+      "final": {
+        "attempts": 2,
+        "closed": 2,
+        "unresolved": 0,
+        "states": {
+          "closed": 2
+        },
+        "wins": 0,
+        "net": -2477.84,
+        "drawdown": 2477.84,
+        "ex_best": -1574.8,
+        "stress": -2662.96,
+        "delayed": -3038.45
+      },
+      "interval": [
+        -6530.48,
+        0.0
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "NIFTY/rejection/all": {
+      "development": {
+        "attempts": 9,
+        "closed": 9,
+        "unresolved": 0,
+        "states": {
+          "closed": 9
+        },
+        "wins": 1,
+        "net": -3588.75,
+        "drawdown": 3588.75,
+        "ex_best": -3778.14,
+        "stress": -4199.71,
+        "delayed": -2216.18
+      },
+      "validation": {
+        "attempts": 3,
+        "closed": 3,
+        "unresolved": 0,
+        "states": {
+          "closed": 3
+        },
+        "wins": 1,
+        "net": -2523.53,
+        "drawdown": 3162.23,
+        "ex_best": -3162.23,
+        "stress": -2721.69,
+        "delayed": -1588.56
+      },
+      "final": {
+        "attempts": 12,
+        "closed": 12,
+        "unresolved": 0,
+        "states": {
+          "closed": 12
+        },
+        "wins": 4,
+        "net": 2236.15,
+        "drawdown": 5857.55,
+        "ex_best": -3546.49,
+        "stress": 1508.7,
+        "delayed": 7388.2
+      },
+      "interval": [
+        -9086.77,
+        15859.94
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "SENSEX/confirmed/all": {
+      "development": {
+        "attempts": 17,
+        "closed": 17,
+        "unresolved": 0,
+        "states": {
+          "closed": 17
+        },
+        "wins": 9,
+        "net": -1759.5,
+        "drawdown": 4809.76,
+        "ex_best": -3574.66,
+        "stress": -2779.99,
+        "delayed": 321.91
+      },
+      "validation": {
+        "attempts": 9,
+        "closed": 9,
+        "unresolved": 0,
+        "states": {
+          "closed": 9
+        },
+        "wins": 2,
+        "net": -6617.08,
+        "drawdown": 6617.08,
+        "ex_best": -7216.69,
+        "stress": -7525.6,
+        "delayed": -4994.16
+      },
+      "final": {
+        "attempts": 16,
+        "closed": 16,
+        "unresolved": 0,
+        "states": {
+          "closed": 16
+        },
+        "wins": 7,
+        "net": 1431.03,
+        "drawdown": 5577.82,
+        "ex_best": -3925.58,
+        "stress": 136.0,
+        "delayed": 4840.92
+      },
+      "interval": [
+        -10834.64,
+        14885.46
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "SENSEX/confirmed/0": {
+      "development": {
+        "attempts": 3,
+        "closed": 3,
+        "unresolved": 0,
+        "states": {
+          "closed": 3
+        },
+        "wins": 2,
+        "net": -1.87,
+        "drawdown": 3127.66,
+        "ex_best": -1817.03,
+        "stress": -85.82,
+        "delayed": -1203.91
+      },
+      "validation": {
+        "attempts": 3,
+        "closed": 3,
+        "unresolved": 0,
+        "states": {
+          "closed": 3
+        },
+        "wins": 0,
+        "net": -1920.04,
+        "drawdown": 1920.04,
+        "ex_best": -1766.06,
+        "stress": -2014.98,
+        "delayed": -1376.31
+      },
+      "final": {
+        "attempts": 1,
+        "closed": 1,
+        "unresolved": 0,
+        "states": {
+          "closed": 1
+        },
+        "wins": 0,
+        "net": -1125.14,
+        "drawdown": 1125.14,
+        "ex_best": 0.0,
+        "stress": -1167.11,
+        "delayed": 7.31
+      },
+      "interval": [
+        -3375.42,
+        0.0
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "SENSEX/confirmed/1": {
+      "development": {
+        "attempts": 4,
+        "closed": 4,
+        "unresolved": 0,
+        "states": {
+          "closed": 4
+        },
+        "wins": 1,
+        "net": -2024.02,
+        "drawdown": 2233.1,
+        "ex_best": -2233.1,
+        "stress": -2254.91,
+        "delayed": 905.27
+      },
+      "validation": {
+        "attempts": 1,
+        "closed": 1,
+        "unresolved": 0,
+        "states": {
+          "closed": 1
+        },
+        "wins": 0,
+        "net": -2692.43,
+        "drawdown": 2692.43,
+        "ex_best": 0.0,
+        "stress": -2784.4,
+        "delayed": -2153.58
+      },
+      "final": {
+        "attempts": 2,
+        "closed": 2,
+        "unresolved": 0,
+        "states": {
+          "closed": 2
+        },
+        "wins": 0,
+        "net": -1604.88,
+        "drawdown": 1604.88,
+        "ex_best": -1068.47,
+        "stress": -1711.8,
+        "delayed": -1576.61
+      },
+      "interval": [
+        -4278.23,
+        0.0
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "SENSEX/confirmed/2": {
+      "development": {
+        "attempts": 3,
+        "closed": 3,
+        "unresolved": 0,
+        "states": {
+          "closed": 3
+        },
+        "wins": 0,
+        "net": -2067.82,
+        "drawdown": 2067.82,
+        "ex_best": -1967.54,
+        "stress": -2257.74,
+        "delayed": -253.36
+      },
+      "validation": {
+        "attempts": 1,
+        "closed": 1,
+        "unresolved": 0,
+        "states": {
+          "closed": 1
+        },
+        "wins": 1,
+        "net": 599.61,
+        "drawdown": 0.0,
+        "ex_best": 0.0,
+        "stress": 492.67,
+        "delayed": -413.06
+      },
+      "final": {
+        "attempts": 4,
+        "closed": 4,
+        "unresolved": 0,
+        "states": {
+          "closed": 4
+        },
+        "wins": 3,
+        "net": 6371.0,
+        "drawdown": 1732.81,
+        "ex_best": 1014.39,
+        "stress": 5994.3,
+        "delayed": 7625.78
+      },
+      "interval": [
+        -2718.95,
+        19697.07
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "uncertain lower bound"
+      ]
+    },
+    "SENSEX/confirmed/3": {
+      "development": {
+        "attempts": 7,
+        "closed": 7,
+        "unresolved": 0,
+        "states": {
+          "closed": 7
+        },
+        "wins": 6,
+        "net": 2334.21,
+        "drawdown": 73.25,
+        "ex_best": 1119.12,
+        "stress": 1818.48,
+        "delayed": 873.91
+      },
+      "validation": {
+        "attempts": 4,
+        "closed": 4,
+        "unresolved": 0,
+        "states": {
+          "closed": 4
+        },
+        "wins": 1,
+        "net": -2604.22,
+        "drawdown": 2604.22,
+        "ex_best": -3164.4,
+        "stress": -3218.89,
+        "delayed": -1051.21
+      },
+      "final": {
+        "attempts": 9,
+        "closed": 9,
+        "unresolved": 0,
+        "states": {
+          "closed": 9
+        },
+        "wins": 4,
+        "net": -2209.95,
+        "drawdown": 4511.54,
+        "ex_best": -3885.36,
+        "stress": -2979.39,
+        "delayed": -1215.56
+      },
+      "interval": [
+        -10564.81,
+        6271.55
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "SENSEX/follow/all": {
+      "development": {
+        "attempts": 82,
+        "closed": 80,
+        "unresolved": 2,
+        "states": {
+          "missing_signal_minute": 2,
+          "closed": 80
+        },
+        "wins": 29,
+        "net": -22010.13,
+        "drawdown": 29514.57,
+        "ex_best": -24601.18,
+        "stress": -26727.91,
+        "delayed": -16386.13
+      },
+      "validation": {
+        "attempts": 53,
+        "closed": 53,
+        "unresolved": 0,
+        "states": {
+          "closed": 53
+        },
+        "wins": 23,
+        "net": -11706.98,
+        "drawdown": 18085.65,
+        "ex_best": -14921.99,
+        "stress": -15910.49,
+        "delayed": -9734.65
+      },
+      "final": {
+        "attempts": 65,
+        "closed": 64,
+        "unresolved": 1,
+        "states": {
+          "closed": 64,
+          "unresolved": 1
+        },
+        "wins": 34,
+        "net": 337.43,
+        "drawdown": 7623.29,
+        "ex_best": -1735.02,
+        "stress": -4061.3,
+        "delayed": -1868.91
+      },
+      "interval": [
+        -15317.82,
+        15353.97
+      ],
+      "issues": [
+        "incomplete pricing",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "SENSEX/follow/0": {
+      "development": {
+        "attempts": 18,
+        "closed": 18,
+        "unresolved": 0,
+        "states": {
+          "closed": 18
+        },
+        "wins": 7,
+        "net": 219.44,
+        "drawdown": 10061.56,
+        "ex_best": -2371.61,
+        "stress": -382.27,
+        "delayed": 3106.07
+      },
+      "validation": {
+        "attempts": 15,
+        "closed": 15,
+        "unresolved": 0,
+        "states": {
+          "closed": 15
+        },
+        "wins": 8,
+        "net": 3501.88,
+        "drawdown": 1756.89,
+        "ex_best": 534.3,
+        "stress": 2920.31,
+        "delayed": 2346.4
+      },
+      "final": {
+        "attempts": 11,
+        "closed": 11,
+        "unresolved": 0,
+        "states": {
+          "closed": 11
+        },
+        "wins": 5,
+        "net": 91.77,
+        "drawdown": 2193.38,
+        "ex_best": -663.01,
+        "stress": -264.95,
+        "delayed": -1617.28
+      },
+      "interval": [
+        -3589.86,
+        3785.05
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "SENSEX/follow/1": {
+      "development": {
+        "attempts": 18,
+        "closed": 18,
+        "unresolved": 0,
+        "states": {
+          "closed": 18
+        },
+        "wins": 4,
+        "net": -13105.2,
+        "drawdown": 14048.89,
+        "ex_best": -13724.97,
+        "stress": -14055.78,
+        "delayed": -7846.96
+      },
+      "validation": {
+        "attempts": 15,
+        "closed": 15,
+        "unresolved": 0,
+        "states": {
+          "closed": 15
+        },
+        "wins": 7,
+        "net": -1584.52,
+        "drawdown": 2221.19,
+        "ex_best": -3280.2,
+        "stress": -2579.89,
+        "delayed": -966.74
+      },
+      "final": {
+        "attempts": 15,
+        "closed": 14,
+        "unresolved": 1,
+        "states": {
+          "closed": 14,
+          "unresolved": 1
+        },
+        "wins": 10,
+        "net": 4196.95,
+        "drawdown": 2536.76,
+        "ex_best": 2316.2,
+        "stress": 3375.58,
+        "delayed": 6343.68
+      },
+      "interval": [
+        -3627.68,
+        11710.3
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "incomplete pricing",
+        "validation not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "SENSEX/follow/2": {
+      "development": {
+        "attempts": 10,
+        "closed": 10,
+        "unresolved": 0,
+        "states": {
+          "closed": 10
+        },
+        "wins": 4,
+        "net": -669.54,
+        "drawdown": 2575.13,
+        "ex_best": -1995.11,
+        "stress": -1304.24,
+        "delayed": -559.07
+      },
+      "validation": {
+        "attempts": 10,
+        "closed": 10,
+        "unresolved": 0,
+        "states": {
+          "closed": 10
+        },
+        "wins": 2,
+        "net": -8508.0,
+        "drawdown": 11978.22,
+        "ex_best": -11723.01,
+        "stress": -9601.41,
+        "delayed": -8071.33
+      },
+      "final": {
+        "attempts": 12,
+        "closed": 12,
+        "unresolved": 0,
+        "states": {
+          "closed": 12
+        },
+        "wins": 4,
+        "net": -6098.72,
+        "drawdown": 6859.6,
+        "ex_best": -7104.9,
+        "stress": -6913.13,
+        "delayed": -6728.57
+      },
+      "interval": [
+        -15778.63,
+        1840.86
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "SENSEX/follow/3": {
+      "development": {
+        "attempts": 36,
+        "closed": 34,
+        "unresolved": 2,
+        "states": {
+          "missing_signal_minute": 2,
+          "closed": 34
+        },
+        "wins": 14,
+        "net": -8454.83,
+        "drawdown": 11013.34,
+        "ex_best": -10511.8,
+        "stress": -10985.62,
+        "delayed": -11086.17
+      },
+      "validation": {
+        "attempts": 13,
+        "closed": 13,
+        "unresolved": 0,
+        "states": {
+          "closed": 13
+        },
+        "wins": 6,
+        "net": -5116.34,
+        "drawdown": 6502.47,
+        "ex_best": -5793.6,
+        "stress": -6649.5,
+        "delayed": -3042.98
+      },
+      "final": {
+        "attempts": 27,
+        "closed": 27,
+        "unresolved": 0,
+        "states": {
+          "closed": 27
+        },
+        "wins": 15,
+        "net": 2147.43,
+        "drawdown": 2252.88,
+        "ex_best": 74.98,
+        "stress": -258.8,
+        "delayed": 133.26
+      },
+      "interval": [
+        -7309.37,
+        11720.19
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "SENSEX/fade/all": {
+      "development": {
+        "attempts": 82,
+        "closed": 79,
+        "unresolved": 3,
+        "states": {
+          "missing_signal_minute": 3,
+          "closed": 79
+        },
+        "wins": 33,
+        "net": -11355.32,
+        "drawdown": 16646.37,
+        "ex_best": -14451.44,
+        "stress": -16008.07,
+        "delayed": -11286.94
+      },
+      "validation": {
+        "attempts": 53,
+        "closed": 53,
+        "unresolved": 0,
+        "states": {
+          "closed": 53
+        },
+        "wins": 26,
+        "net": 1075.03,
+        "drawdown": 6544.84,
+        "ex_best": -2831.84,
+        "stress": -3129.44,
+        "delayed": -670.01
+      },
+      "final": {
+        "attempts": 65,
+        "closed": 65,
+        "unresolved": 0,
+        "states": {
+          "closed": 65
+        },
+        "wins": 24,
+        "net": -2348.31,
+        "drawdown": 7842.39,
+        "ex_best": -7704.92,
+        "stress": -6632.15,
+        "delayed": 1213.55
+      },
+      "interval": [
+        -19337.27,
+        16243.9
+      ],
+      "issues": [
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "SENSEX/fade/0": {
+      "development": {
+        "attempts": 18,
+        "closed": 18,
+        "unresolved": 0,
+        "states": {
+          "closed": 18
+        },
+        "wins": 6,
+        "net": -9617.68,
+        "drawdown": 12748.51,
+        "ex_best": -12051.66,
+        "stress": -10136.98,
+        "delayed": -11690.3
+      },
+      "validation": {
+        "attempts": 15,
+        "closed": 15,
+        "unresolved": 0,
+        "states": {
+          "closed": 15
+        },
+        "wins": 6,
+        "net": -1167.98,
+        "drawdown": 2183.09,
+        "ex_best": -2183.09,
+        "stress": -1724.6,
+        "delayed": 255.54
+      },
+      "final": {
+        "attempts": 11,
+        "closed": 11,
+        "unresolved": 0,
+        "states": {
+          "closed": 11
+        },
+        "wins": 4,
+        "net": -2515.18,
+        "drawdown": 3756.41,
+        "ex_best": -3375.18,
+        "stress": -2914.9,
+        "delayed": -390.64
+      },
+      "interval": [
+        -7651.32,
+        1958.03
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "SENSEX/fade/1": {
+      "development": {
+        "attempts": 18,
+        "closed": 17,
+        "unresolved": 1,
+        "states": {
+          "closed": 17,
+          "missing_signal_minute": 1
+        },
+        "wins": 7,
+        "net": -2789.37,
+        "drawdown": 4290.22,
+        "ex_best": -4731.41,
+        "stress": -3760.88,
+        "delayed": -3215.34
+      },
+      "validation": {
+        "attempts": 15,
+        "closed": 15,
+        "unresolved": 0,
+        "states": {
+          "closed": 15
+        },
+        "wins": 7,
+        "net": -1618.91,
+        "drawdown": 5024.95,
+        "ex_best": -3525.39,
+        "stress": -2546.35,
+        "delayed": -1783.76
+      },
+      "final": {
+        "attempts": 15,
+        "closed": 15,
+        "unresolved": 0,
+        "states": {
+          "closed": 15
+        },
+        "wins": 4,
+        "net": -4215.52,
+        "drawdown": 5409.82,
+        "ex_best": -6149.27,
+        "stress": -4998.92,
+        "delayed": -4977.96
+      },
+      "interval": [
+        -12763.26,
+        5128.53
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "SENSEX/fade/2": {
+      "development": {
+        "attempts": 10,
+        "closed": 10,
+        "unresolved": 0,
+        "states": {
+          "closed": 10
+        },
+        "wins": 3,
+        "net": -2925.52,
+        "drawdown": 4286.85,
+        "ex_best": -4640.87,
+        "stress": -3583.22,
+        "delayed": -3040.61
+      },
+      "validation": {
+        "attempts": 10,
+        "closed": 10,
+        "unresolved": 0,
+        "states": {
+          "closed": 10
+        },
+        "wins": 7,
+        "net": 5713.63,
+        "drawdown": 2718.48,
+        "ex_best": 1806.76,
+        "stress": 4532.33,
+        "delayed": 4279.31
+      },
+      "final": {
+        "attempts": 12,
+        "closed": 12,
+        "unresolved": 0,
+        "states": {
+          "closed": 12
+        },
+        "wins": 6,
+        "net": 8751.1,
+        "drawdown": 2437.48,
+        "ex_best": 3394.49,
+        "stress": 7852.8,
+        "delayed": 9491.37
+      },
+      "interval": [
+        -3069.67,
+        23731.11
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "uncertain lower bound"
+      ]
+    },
+    "SENSEX/fade/3": {
+      "development": {
+        "attempts": 36,
+        "closed": 34,
+        "unresolved": 2,
+        "states": {
+          "missing_signal_minute": 2,
+          "closed": 34
+        },
+        "wins": 17,
+        "net": 3977.25,
+        "drawdown": 2456.03,
+        "ex_best": 881.13,
+        "stress": 1473.01,
+        "delayed": 6659.31
+      },
+      "validation": {
+        "attempts": 13,
+        "closed": 13,
+        "unresolved": 0,
+        "states": {
+          "closed": 13
+        },
+        "wins": 6,
+        "net": -1851.71,
+        "drawdown": 2500.61,
+        "ex_best": -3315.45,
+        "stress": -3390.82,
+        "delayed": -3421.1
+      },
+      "final": {
+        "attempts": 27,
+        "closed": 27,
+        "unresolved": 0,
+        "states": {
+          "closed": 27
+        },
+        "wins": 10,
+        "net": -4368.71,
+        "drawdown": 9371.11,
+        "ex_best": -6044.12,
+        "stress": -6571.13,
+        "delayed": -2909.22
+      },
+      "interval": [
+        -14320.04,
+        5773.96
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "SENSEX/shock/all": {
+      "development": {
+        "attempts": 202,
+        "closed": 200,
+        "unresolved": 2,
+        "states": {
+          "closed": 200,
+          "missing_signal_minute": 2
+        },
+        "wins": 84,
+        "net": -698.3,
+        "drawdown": 15916.89,
+        "ex_best": -5364.14,
+        "stress": -11668.41,
+        "delayed": 901.46
+      },
+      "validation": {
+        "attempts": 73,
+        "closed": 73,
+        "unresolved": 0,
+        "states": {
+          "closed": 73
+        },
+        "wins": 27,
+        "net": -13087.12,
+        "drawdown": 15184.75,
+        "ex_best": -16750.98,
+        "stress": -18377.0,
+        "delayed": -21154.09
+      },
+      "final": {
+        "attempts": 101,
+        "closed": 101,
+        "unresolved": 0,
+        "states": {
+          "closed": 101
+        },
+        "wins": 42,
+        "net": -22712.98,
+        "drawdown": 23485.17,
+        "ex_best": -25159.7,
+        "stress": -28653.73,
+        "delayed": -18071.79
+      },
+      "interval": [
+        -35419.3,
+        -9411.38
+      ],
+      "issues": [
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "SENSEX/shock/0": {
+      "development": {
+        "attempts": 41,
+        "closed": 41,
+        "unresolved": 0,
+        "states": {
+          "closed": 41
+        },
+        "wins": 13,
+        "net": 924.83,
+        "drawdown": 5539.27,
+        "ex_best": -3741.01,
+        "stress": -202.11,
+        "delayed": -317.67
+      },
+      "validation": {
+        "attempts": 17,
+        "closed": 17,
+        "unresolved": 0,
+        "states": {
+          "closed": 17
+        },
+        "wins": 5,
+        "net": 100.23,
+        "drawdown": 3346.57,
+        "ex_best": -3563.63,
+        "stress": -358.48,
+        "delayed": -2360.01
+      },
+      "final": {
+        "attempts": 22,
+        "closed": 22,
+        "unresolved": 0,
+        "states": {
+          "closed": 22
+        },
+        "wins": 10,
+        "net": -3763.98,
+        "drawdown": 4216.16,
+        "ex_best": -6210.7,
+        "stress": -4380.55,
+        "delayed": -3796.63
+      },
+      "interval": [
+        -13005.28,
+        5474.57
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "SENSEX/shock/1": {
+      "development": {
+        "attempts": 41,
+        "closed": 41,
+        "unresolved": 0,
+        "states": {
+          "closed": 41
+        },
+        "wins": 23,
+        "net": 8477.32,
+        "drawdown": 1759.35,
+        "ex_best": 4295.49,
+        "stress": 6590.27,
+        "delayed": 7944.53
+      },
+      "validation": {
+        "attempts": 14,
+        "closed": 14,
+        "unresolved": 0,
+        "states": {
+          "closed": 14
+        },
+        "wins": 5,
+        "net": -4860.17,
+        "drawdown": 5163.34,
+        "ex_best": -5754.56,
+        "stress": -5700.68,
+        "delayed": -6073.93
+      },
+      "final": {
+        "attempts": 23,
+        "closed": 23,
+        "unresolved": 0,
+        "states": {
+          "closed": 23
+        },
+        "wins": 10,
+        "net": -7443.93,
+        "drawdown": 7757.71,
+        "ex_best": -8399.81,
+        "stress": -8534.19,
+        "delayed": -4877.72
+      },
+      "interval": [
+        -15292.04,
+        -196.19
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "SENSEX/shock/2": {
+      "development": {
+        "attempts": 44,
+        "closed": 43,
+        "unresolved": 1,
+        "states": {
+          "closed": 43,
+          "missing_signal_minute": 1
+        },
+        "wins": 24,
+        "net": 6013.52,
+        "drawdown": 4749.84,
+        "ex_best": 2512.09,
+        "stress": 3499.77,
+        "delayed": 7757.94
+      },
+      "validation": {
+        "attempts": 15,
+        "closed": 15,
+        "unresolved": 0,
+        "states": {
+          "closed": 15
+        },
+        "wins": 3,
+        "net": -6744.87,
+        "drawdown": 6744.87,
+        "ex_best": -7118.67,
+        "stress": -7912.22,
+        "delayed": -4358.48
+      },
+      "final": {
+        "attempts": 20,
+        "closed": 20,
+        "unresolved": 0,
+        "states": {
+          "closed": 20
+        },
+        "wins": 10,
+        "net": -3955.53,
+        "drawdown": 5612.01,
+        "ex_best": -4980.73,
+        "stress": -5226.62,
+        "delayed": -3239.3
+      },
+      "interval": [
+        -10471.21,
+        2274.31
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "SENSEX/shock/3": {
+      "development": {
+        "attempts": 76,
+        "closed": 75,
+        "unresolved": 1,
+        "states": {
+          "closed": 75,
+          "missing_signal_minute": 1
+        },
+        "wins": 24,
+        "net": -16113.97,
+        "drawdown": 17229.62,
+        "ex_best": -17763.3,
+        "stress": -21556.34,
+        "delayed": -14483.34
+      },
+      "validation": {
+        "attempts": 27,
+        "closed": 27,
+        "unresolved": 0,
+        "states": {
+          "closed": 27
+        },
+        "wins": 14,
+        "net": -1582.31,
+        "drawdown": 5444.54,
+        "ex_best": -3919.85,
+        "stress": -4405.62,
+        "delayed": -8361.67
+      },
+      "final": {
+        "attempts": 36,
+        "closed": 36,
+        "unresolved": 0,
+        "states": {
+          "closed": 36
+        },
+        "wins": 12,
+        "net": -7549.54,
+        "drawdown": 10353.15,
+        "ex_best": -9395.5,
+        "stress": -10512.37,
+        "delayed": -6158.14
+      },
+      "interval": [
+        -16330.61,
+        1600.24
+      ],
+      "issues": [
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "SENSEX/continuation/all": {
+      "development": {
+        "attempts": 5,
+        "closed": 5,
+        "unresolved": 0,
+        "states": {
+          "closed": 5
+        },
+        "wins": 3,
+        "net": 2464.38,
+        "drawdown": 732.28,
+        "ex_best": 649.22,
+        "stress": 2164.54,
+        "delayed": 3171.28
+      },
+      "validation": {
+        "attempts": 4,
+        "closed": 4,
+        "unresolved": 0,
+        "states": {
+          "closed": 4
+        },
+        "wins": 1,
+        "net": -2604.22,
+        "drawdown": 2604.22,
+        "ex_best": -3164.4,
+        "stress": -3218.89,
+        "delayed": -1051.21
+      },
+      "final": {
+        "attempts": 3,
+        "closed": 3,
+        "unresolved": 0,
+        "states": {
+          "closed": 3
+        },
+        "wins": 2,
+        "net": 296.89,
+        "drawdown": 1068.47,
+        "ex_best": -449.78,
+        "stress": 107.03,
+        "delayed": 1053.39
+      },
+      "interval": [
+        -2586.72,
+        2986.68
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "SENSEX/rejection/all": {
+      "development": {
+        "attempts": 12,
+        "closed": 12,
+        "unresolved": 0,
+        "states": {
+          "closed": 12
+        },
+        "wins": 6,
+        "net": -4223.88,
+        "drawdown": 4411.1,
+        "ex_best": -5534.51,
+        "stress": -4944.53,
+        "delayed": -2849.37
+      },
+      "validation": {
+        "attempts": 5,
+        "closed": 5,
+        "unresolved": 0,
+        "states": {
+          "closed": 5
+        },
+        "wins": 1,
+        "net": -4012.86,
+        "drawdown": 4012.86,
+        "ex_best": -4612.47,
+        "stress": -4306.71,
+        "delayed": -3942.95
+      },
+      "final": {
+        "attempts": 13,
+        "closed": 13,
+        "unresolved": 0,
+        "states": {
+          "closed": 13
+        },
+        "wins": 5,
+        "net": 1134.14,
+        "drawdown": 5128.04,
+        "ex_best": -4222.47,
+        "stress": 28.97,
+        "delayed": 3787.53
+      },
+      "interval": [
+        -10391.52,
+        14010.71
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "both/confirmed/all": {
+      "development": {
+        "attempts": 33,
+        "closed": 33,
+        "unresolved": 0,
+        "states": {
+          "closed": 33
+        },
+        "wins": 12,
+        "net": -9168.53,
+        "drawdown": 10394.32,
+        "ex_best": -12013.43,
+        "stress": -11335.98,
+        "delayed": -3298.31
+      },
+      "validation": {
+        "attempts": 18,
+        "closed": 18,
+        "unresolved": 0,
+        "states": {
+          "closed": 18
+        },
+        "wins": 4,
+        "net": -12284.98,
+        "drawdown": 12284.98,
+        "ex_best": -13584.74,
+        "stress": -14073.82,
+        "delayed": -8365.91
+      },
+      "final": {
+        "attempts": 30,
+        "closed": 30,
+        "unresolved": 0,
+        "states": {
+          "closed": 30
+        },
+        "wins": 11,
+        "net": 1189.34,
+        "drawdown": 13913.21,
+        "ex_best": -9949.91,
+        "stress": -1018.26,
+        "delayed": 9190.67
+      },
+      "interval": [
+        -22927.82,
+        28747.39
+      ],
+      "issues": [
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "both/follow/all": {
+      "development": {
+        "attempts": 164,
+        "closed": 161,
+        "unresolved": 3,
+        "states": {
+          "closed": 161,
+          "missing_signal_minute": 3
+        },
+        "wins": 61,
+        "net": -47191.13,
+        "drawdown": 62411.18,
+        "ex_best": -53150.6,
+        "stress": -57151.4,
+        "delayed": -34675.89
+      },
+      "validation": {
+        "attempts": 102,
+        "closed": 102,
+        "unresolved": 0,
+        "states": {
+          "closed": 102
+        },
+        "wins": 40,
+        "net": -21162.47,
+        "drawdown": 31777.82,
+        "ex_best": -28011.41,
+        "stress": -29994.48,
+        "delayed": -18921.5
+      },
+      "final": {
+        "attempts": 123,
+        "closed": 122,
+        "unresolved": 1,
+        "states": {
+          "closed": 122,
+          "unresolved": 1
+        },
+        "wins": 62,
+        "net": -3985.24,
+        "drawdown": 16753.41,
+        "ex_best": -8237.76,
+        "stress": -12177.2,
+        "delayed": -9278.59
+      },
+      "interval": [
+        -32689.91,
+        24003.28
+      ],
+      "issues": [
+        "incomplete pricing",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "both/fade/all": {
+      "development": {
+        "attempts": 164,
+        "closed": 160,
+        "unresolved": 4,
+        "states": {
+          "closed": 160,
+          "missing_signal_minute": 4
+        },
+        "wins": 64,
+        "net": -11552.92,
+        "drawdown": 29630.48,
+        "ex_best": -19967.23,
+        "stress": -21464.36,
+        "delayed": -23848.82
+      },
+      "validation": {
+        "attempts": 102,
+        "closed": 102,
+        "unresolved": 0,
+        "states": {
+          "closed": 102
+        },
+        "wins": 48,
+        "net": 2469.01,
+        "drawdown": 14326.86,
+        "ex_best": -7287.1,
+        "stress": -6315.2,
+        "delayed": 910.66
+      },
+      "final": {
+        "attempts": 123,
+        "closed": 123,
+        "unresolved": 0,
+        "states": {
+          "closed": 123
+        },
+        "wins": 47,
+        "net": 1159.7,
+        "drawdown": 16364.26,
+        "ex_best": -9979.55,
+        "stress": -6923.83,
+        "delayed": 9796.35
+      },
+      "interval": [
+        -30254.2,
+        34707.21
+      ],
+      "issues": [
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "both/shock/all": {
+      "development": {
+        "attempts": 405,
+        "closed": 401,
+        "unresolved": 4,
+        "states": {
+          "closed": 401,
+          "missing_signal_minute": 4
+        },
+        "wins": 168,
+        "net": -9760.42,
+        "drawdown": 29259.33,
+        "ex_best": -17945.97,
+        "stress": -33159.98,
+        "delayed": -16577.33
+      },
+      "validation": {
+        "attempts": 148,
+        "closed": 148,
+        "unresolved": 0,
+        "states": {
+          "closed": 148
+        },
+        "wins": 59,
+        "net": -24340.37,
+        "drawdown": 30833.86,
+        "ex_best": -31045.66,
+        "stress": -35122.78,
+        "delayed": -33470.94
+      },
+      "final": {
+        "attempts": 201,
+        "closed": 199,
+        "unresolved": 2,
+        "states": {
+          "closed": 199,
+          "missing_signal_minute": 2
+        },
+        "wins": 76,
+        "net": -44335.36,
+        "drawdown": 44885.01,
+        "ex_best": -49118.9,
+        "stress": -56082.92,
+        "delayed": -41889.1
+      },
+      "interval": [
+        -67086.34,
+        -20927.16
+      ],
+      "issues": [
+        "incomplete pricing",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "both/continuation/all": {
+      "development": {
+        "attempts": 12,
+        "closed": 12,
+        "unresolved": 0,
+        "states": {
+          "closed": 12
+        },
+        "wins": 5,
+        "net": -1355.9,
+        "drawdown": 4087.49,
+        "ex_best": -4200.8,
+        "stress": -2191.74,
+        "delayed": 1767.24
+      },
+      "validation": {
+        "attempts": 10,
+        "closed": 10,
+        "unresolved": 0,
+        "states": {
+          "closed": 10
+        },
+        "wins": 2,
+        "net": -5748.59,
+        "drawdown": 5934.59,
+        "ex_best": -7048.35,
+        "stress": -7045.42,
+        "delayed": -2834.4
+      },
+      "final": {
+        "attempts": 5,
+        "closed": 5,
+        "unresolved": 0,
+        "states": {
+          "closed": 5
+        },
+        "wins": 2,
+        "net": -2180.95,
+        "drawdown": 3546.31,
+        "ex_best": -2927.62,
+        "stress": -2555.93,
+        "delayed": -1985.06
+      },
+      "interval": [
+        -8832.85,
+        2446.37
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    },
+    "both/rejection/all": {
+      "development": {
+        "attempts": 21,
+        "closed": 21,
+        "unresolved": 0,
+        "states": {
+          "closed": 21
+        },
+        "wins": 7,
+        "net": -7812.63,
+        "drawdown": 7812.63,
+        "ex_best": -9123.26,
+        "stress": -9144.24,
+        "delayed": -5065.55
+      },
+      "validation": {
+        "attempts": 8,
+        "closed": 8,
+        "unresolved": 0,
+        "states": {
+          "closed": 8
+        },
+        "wins": 2,
+        "net": -6536.39,
+        "drawdown": 6536.39,
+        "ex_best": -7774.7,
+        "stress": -7028.4,
+        "delayed": -5531.51
+      },
+      "final": {
+        "attempts": 25,
+        "closed": 25,
+        "unresolved": 0,
+        "states": {
+          "closed": 25
+        },
+        "wins": 9,
+        "net": 3370.29,
+        "drawdown": 10985.59,
+        "ex_best": -7768.96,
+        "stress": 1537.67,
+        "delayed": 11175.73
+      },
+      "interval": [
+        -18802.69,
+        29527.81
+      ],
+      "issues": [
+        "fewer than 30 closes",
+        "validation not positive",
+        "final or stress test not positive",
+        "uncertain lower bound"
+      ]
+    }
+  }
+}

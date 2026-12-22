@@ -10,6 +10,12 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA H1 · AlphaForge service and recorder integration
+
+Reconciled the application changes from local main with the origin-based ASTRA build. The source for Dot's recorder, its independent flag, its tests and its documentation remain unchanged. The chart journal, warehouse, candle integrity and premium feed retain their existing lifecycle alongside the separately gated current-expiry observer. S4 now passes the dated index expiry into the shared session calendar. Both expiry fixtures reject the longer segment close.
+
+The focused integration run passed 181 checks including real disposable MongoDB, seeded history, recovery, timestamp and opening-capture tests. Tests must use a dedicated AF_DISPOSABLE_MONGO_URL. A separate in-process check mounted the real API without startup and exercised both chart and journal routes. No new ASTRA worker activation. No rebuild of any running service.
+
 ### ASTRA chart integration · 23 December 2026
 
 Merged Dot's 2eaa3a1 with the published ASTRA tip b398fa6 in ae37df0. [Adaptive Reversal Zones](chart-terminal/adaptive-reversal-zones.md) stays optional. The ASTRA and S5 overlays keep independent receipt IDs. Added coverage checks for missing trailing and interior candles, the replay window and the dated continuous session boundary. No changes to the running app, backend, broker, execution or recorder.

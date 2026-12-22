@@ -232,7 +232,9 @@ def _s4(s, frame, ladder, old, state):
                 "UNVERIFIED_OI")
         legs[side] = term, book
     require(abs(legs["CE"][1]["oi_ms"] - legs["PE"][1]["oi_ms"]) <= 1000, "OI_CLOCK_SKEW")
-    expiry_ms = s.at(session_spec(s.day, OPTIONS).close_min)
+    # This lane requires same-day expiry. A generic derivatives session may
+    # run longer than the expiring contract and overstate the time left.
+    expiry_ms = s.at(session_spec(s.day, OPTIONS, index_expiry=s.day).close_min)
     require(frame["expiry_ms"] == expiry_ms, "EXPIRY_CLOCK_MISMATCH")
     years = (expiry_ms - cut) / (YEAR_SECONDS * 1000)
     evidence = rank(strike, atm, legs, years)

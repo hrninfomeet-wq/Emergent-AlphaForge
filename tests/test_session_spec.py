@@ -178,3 +178,34 @@ def test_status_publishes_both_segment_closes():
 def test_holidays_and_weekends_still_win_over_the_new_phases():
     assert _status("2026-08-08", 15, 20)["phase"] == "weekend"
     assert _status("2026-10-02", 15, 20)["phase"] == "holiday"
+
+
+def test_muhurat_2026_and_new_derivatives_close_depend_on_date_and_exact_contract():
+    from app.chart_data import chart_bucket_time, in_chart_session
+    from app.nse_calendar import trading_days_in_range
+
+    def stamp(day, clock):
+        return int(datetime.fromisoformat(f"{day}T{clock}:00+05:30").timestamp())
+
+    muhurat = "2026-11-08"
+    assert trading_days_in_range(muhurat, muhurat) == [muhurat]
+    assert session_spec(muhurat).expected_candles == 70
+    assert session_spec(muhurat, OPTIONS).expected_candles == 80
+    assert not in_chart_session(stamp(muhurat, "10:00"), {"kind": "index"})
+    assert chart_bucket_time(stamp(muhurat, "14:55"), "1h") == stamp(muhurat, "14:20")
+    index_option = {"kind": "option", "underlying_key": "BSE_INDEX|SENSEX", "expiry": "2026-12-10"}
+    assert in_chart_session(stamp("2026-12-04", "15:39"), index_option)
+    assert not in_chart_session(stamp("2026-12-04", "15:40"), index_option)
+    assert in_chart_session(stamp("2026-12-07", "15:44"), index_option)
+    assert not in_chart_session(stamp("2026-12-07", "15:45"), index_option)
+    assert not in_chart_session(stamp("2026-12-10", "15:30"), index_option)
+    assert in_chart_session(stamp("2026-12-10", "15:44"), {**index_option, "underlying_key": "NSE_EQ|TEST"})
+
+
+def test_revised_cash_auction_keeps_continuous_indicator_minutes():
+    import pandas as pd
+    from app.indicators import cas_window_mask
+
+    times = ["2026-12-04T15:20", "2026-12-07T15:20", "2026-12-07T15:30", "2026-12-07T15:45"]
+    rows = pd.DataFrame({"ts": [int(datetime.fromisoformat(t + ":00+05:30").timestamp() * 1000) for t in times]})
+    assert list(cas_window_mask(rows)) == [True, False, True, False]

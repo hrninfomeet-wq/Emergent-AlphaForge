@@ -82,6 +82,24 @@ def bucket_ts_ms(now_ms: int, interval_sec: int = CAPTURE_INTERVAL_SEC) -> int:
     return (int(now_ms) // step) * step
 
 
+def next_capture_delay(started: float, finished: float) -> float:
+    """Keep REST latency from accumulating into skipped minute buckets.
+
+    Aim for :45 to leave time for all three replies before the minute closes.
+    Shift by at most ten seconds per cycle to keep ranked snapshots comparable.
+    Skip missed slots after a stall instead of issuing catch-up bursts.
+    """
+    interval = CAPTURE_INTERVAL_SEC
+    phase = started % interval
+    shift = max(-10, min(10, interval - 15 - phase))
+    target = started + interval + shift
+    if finished < started:
+        return interval
+    if finished + 30 > target:
+        target += (1 + (finished + 30 - target) // interval) * interval
+    return target - finished
+
+
 def should_capture(market: Any) -> bool:
     """Whether to capture, given a ``nse_calendar.market_status`` payload.
 
@@ -196,6 +214,9 @@ async def capture_once(
     # happened, and which expiry we asked for (which may differ from the one the
     # response reports if the vendor rolled mid-capture — worth being able to see).
     doc["captured_at_ms"] = true_ms
+    # The bucket and request start can precede the response by several seconds.
+    # Consumers doing as-of joins must know when the response actually arrived.
+    doc["received_at_ms"] = int(datetime.now(timezone.utc).timestamp() * 1000)
     doc["requested_expiry_date"] = expiry
     doc["created_at"] = now.astimezone(timezone.utc).isoformat()  # ISO STRING, never a date
 
@@ -224,20 +245,28 @@ async def chain_recorder_loop() -> None:
     from app.nse_calendar import market_status
 
     last_reason: Dict[str, str] = {}
+    last_bucket: Dict[str, int] = {}
     log.info("Chain recorder started (interval %ss, instruments %s)",
              CAPTURE_INTERVAL_SEC, ", ".join(RECORDED_INSTRUMENTS))
 
     while True:
+        started = datetime.now(IST)
         try:
-            now = datetime.now(IST)
-            if not should_capture(market_status(now)):
+            if not should_capture(market_status(started)):
                 await asyncio.sleep(IDLE_SLEEP_SEC)
                 continue
 
             db = get_db()
             for instrument in RECORDED_INSTRUMENTS:
                 try:
-                    res = await capture_once(db, instrument, now=datetime.now(IST))
+                    now = datetime.now(IST)
+                    bucket = bucket_ts_ms(int(now.timestamp() * 1000))
+                    # If the prior batch crossed a boundary, skip only the
+                    # instruments already requested in this bucket.
+                    if last_bucket.get(instrument) == bucket:
+                        continue
+                    last_bucket[instrument] = bucket
+                    res = await capture_once(db, instrument, now=now)
                 except Exception as exc:  # belt and braces: never kill the loop
                     res = {"ok": False, "instrument": instrument,
                            "reason": "unexpected", "error": str(exc)}
@@ -256,4 +285,4 @@ async def chain_recorder_loop() -> None:
         except Exception:
             log.exception("Chain recorder iteration failed; continuing")
 
-        await asyncio.sleep(CAPTURE_INTERVAL_SEC)
+        await asyncio.sleep(next_capture_delay(started.timestamp(), datetime.now(IST).timestamp()))

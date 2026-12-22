@@ -1,26 +1,27 @@
 """Chart-only research orchestration and immutable forward predictions.
 
-No execution, deployment or broker imports. The only writes are prediction logs.
+No execution, deployment or broker imports. Predictions and strategy research are journaled separately.
 The model is an experimental conditional empirical distribution, not calibrated AI.
 """
 import asyncio
 import copy
 import hashlib
 import json
+import logging
 import math
 import time
 from collections import OrderedDict
 from datetime import datetime
-from functools import lru_cache
 
 import numpy as np
 
-from app.chart_data import IST, TIMEFRAME_SECONDS, get_chart_data_service
-from app.session_spec import session_spec
+from app.chart_data import IST, TIMEFRAME_SECONDS, chart_session, get_chart_data_service
 
 MODEL = 'candle-analogues-v1'
 INTRADAY = {'1m', '3m', '5m', '15m', '30m', '1h'}
-_cached_spec = lru_cache(maxsize=2048)(session_spec)
+REPLAY_PAGE = 600
+REPLAY_WARMUP = 400
+BAR_REPLAY_WINDOW = 1200
 
 
 def number(value):
@@ -35,8 +36,7 @@ def number(value):
 
 def _session_bounds(stamp, instrument=None, continuous=False):
     day = datetime.fromtimestamp(stamp, IST)
-    segment = 'options' if (instrument or {}).get('kind') in ('option', 'future') else 'spot'
-    spec = _cached_spec(day.date().isoformat(), segment)
+    spec = chart_session(day.date().isoformat(), instrument or {})
     midnight = day.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
     close_min = spec.cas_start_min if continuous and spec.has_cas else spec.close_min
     return midnight + spec.open_min * 60, midnight + close_min * 60, spec.expected_candles > 0
@@ -52,7 +52,7 @@ def candle_end(stamp, timeframe, instrument=None):
     return min(int(stamp + TIMEFRAME_SECONDS[timeframe]), int(close))
 
 
-def closed_bars(history, timeframe, now):
+def closed_bars(history, timeframe, now, *, limit=600):
     """Accept authoritative history only; discard unfinished/future bars before use."""
     if timeframe not in TIMEFRAME_SECONDS:
         raise ValueError('Unsupported analysis timeframe')
@@ -60,8 +60,9 @@ def closed_bars(history, timeframe, now):
     if requested_at is None or requested_at <= 0 or requested_at > now * 1000 + 5000:
         raise ValueError('History request timestamp unavailable for closed-candle research')
     eligible_at = min(now, requested_at / 1000)
+    incomplete_buckets = set(history.get('incomplete_buckets', ()))
     result = []
-    for raw in history.get('bars', [])[-600:]:
+    for raw in history.get('bars', [])[-limit:]:
         stamp = number(raw.get('time')) if isinstance(raw, dict) else None
         if stamp is None or stamp <= 0 or not stamp.is_integer():
             raise ValueError('Invalid analysis candle time')
@@ -75,6 +76,8 @@ def closed_bars(history, timeframe, now):
             continue
         if end <= stamp:
             continue  # unusable out-of-session artifact, never a completed candle
+        if stamp in incomplete_buckets:
+            continue  # A closed 5m bucket can still be missing one of its warehouse minutes.
         values = {key: number(raw.get(key)) for key in ('open', 'high', 'low', 'close')}
         if (any(v is None or v <= 0 for v in values.values()) or
                 values['low'] > min(values['open'], values['close']) or
@@ -222,14 +225,24 @@ class PredictionJournal:
         }, {'$set': {'next_score_check': now + 300}}, sort=[('target_end', 1)])
 
 
+async def _load_option_flow(symbol, bars):
+    from app.db import get_db
+    from app.warehouse import load_option_flow_frame
+    return await load_option_flow_frame(get_db(), symbol, [bar['time'] * 1000 for bar in bars])
+
+
 class ChartResearchService:
-    def __init__(self, *, history=None, journal=None, clock=time.time, analyzer=None):
+    def __init__(self, *, history=None, journal=None, clock=time.time, analyzer=None,
+                 option_flow_loader=None, ledger=None):
         self.history = history or get_chart_data_service()
         self.journal = journal
+        self.ledger = ledger
         self.clock = clock
         self.analyzer = analyzer
+        self.option_flow_loader = option_flow_loader or _load_option_flow
         self.cache = OrderedDict()
         self.lock = asyncio.Lock()
+        self.flow_lock = asyncio.Lock()
 
     async def catalog(self, key, timeframe):
         from app.chart_analysis import analysis_catalog
@@ -237,6 +250,51 @@ class ChartResearchService:
             raise ValueError('Unsupported analysis timeframe')
         instrument = await self.history.resolve(key)
         return {'instrument': instrument, 'timeframe': timeframe, **analysis_catalog(instrument, timeframe)}
+
+    async def replay(self, key, timeframe, cursor, end, ids, forecast):
+        """Evaluate a bounded chart prefix at its simulated close, without journaling."""
+        from app.chart_analysis import analyze_closed_bars
+        from app.chart_replay_options import replay_option_signals
+
+        now = self.clock()
+        if timeframe not in ('1m', '5m'):
+            raise ValueError('Bar replay supports the 1m and 5m timeframes.')
+        if not 0 < cursor <= end <= now:
+            raise ValueError('Select a historical candle in the replay window.')
+        instrument = await self.history.resolve(key)
+        cutoff = candle_end(cursor, timeframe, instrument)
+        if cutoff > now:
+            raise ValueError('This candle is still forming. Pick an earlier candle.')
+        window = await self.history.history(key, timeframe, before=candle_end(end, timeframe, instrument),
+                                            limit=BAR_REPLAY_WINDOW)
+        if subject_key(window['instrument'], timeframe) != subject_key(instrument, timeframe):
+            raise ValueError('Replay history belongs to a different instrument.')
+        timeline = [bar for bar in closed_bars(window, timeframe, self.clock(), limit=BAR_REPLAY_WINDOW)
+                    if bar['time'] <= end]
+        times = [bar['time'] for bar in timeline]
+        if cursor not in times:
+            raise ValueError('This candle is missing or incomplete. Pick a different candle.')
+        count = times.index(cursor) + 1
+        bars = timeline[max(0, count - REPLAY_PAGE):count]
+        analysis = await asyncio.to_thread(self.analyzer or analyze_closed_bars, bars, instrument, timeframe)
+        prediction = forecast_candidate(bars, timeframe, cutoff, instrument) if forecast else None
+        if prediction and prediction['status'] == 'candidate':
+            prediction.update(status='replay', timeframe=timeframe)
+        strategies, ledger = [], None
+        plans = []
+        if self.ledger is not None:
+            if ids:
+                strategies, ledger = await self.ledger.replay(instrument, timeframe, ids, cutoff, self.history)
+            opened, _, _ = _session_bounds(cursor, instrument, continuous=True)
+            try:
+                plans = await replay_option_signals(self.ledger.db, instrument, int(max(bars[0]['time'], opened)), cutoff)
+            except Exception:
+                logging.getLogger(__name__).exception('Replay paper option receipts could not be read for %s', key)
+                plans = None
+        analysis.update(closed_through=cursor, strategies=strategies, prediction=prediction)
+        return {'instrument': instrument, 'timeframe': timeframe, 'cursor': cursor, 'clock_ms': cutoff * 1000,
+                'timeline': times, 'bars': bars, 'volume_available': bool(window.get('volume_available')),
+                'analysis': analysis, 'ledger': ledger, 'option_signals': plans}
 
     async def settle_due(self, limit=2):
         """Score logged predictions even after a tab closes or the server restarts."""
@@ -253,22 +311,77 @@ class ChartResearchService:
             except (ValueError, RuntimeError):
                 continue  # stale/absent data stays pending; no fabricated outcome
 
-    async def observe(self, key, timeframe, strategy_id=None, forecast=False):
-        from app.chart_analysis import analyze_closed_bars
-        history = await self.history.history(key, timeframe, limit=600)
+    async def observe(self, key, timeframe, strategy_id=None, forecast=False, *, before=None, strategy_ids=None):
+        from app.chart_analysis import REPLAY_IDS, analyze_closed_bars
+        # The old singleton request remains usable, including historical paging.
+        if self.ledger is not None and (strategy_ids is not None or strategy_id):
+            if strategy_id and strategy_ids is not None:
+                raise ValueError('Use strategy_ids or strategy_id once per request.')
+            ids = list(dict.fromkeys(strategy_ids if strategy_ids is not None else [strategy_id]))
+            if before is not None and (forecast or not ids):
+                raise ValueError('Historical pages support strategy marker research only')
+            # Higher-timeframe overlays and forecasts retain their selected timeframe.
+            if before is None:
+                response = await self.observe(key, timeframe, forecast=forecast)
+            else:
+                history = await self.history.history(key, timeframe, limit=REPLAY_PAGE, before=before)
+                now = self.clock()
+                bars = closed_bars(history, timeframe, now)
+                response = {'instrument': history['instrument'], 'timeframe': timeframe,
+                            'closed_through': bars[-1]['time'] if bars else None, 'as_of_ms': int(now * 1000),
+                            'overlays': {}, 'warnings': history.get('warnings', []), 'prediction': None, 'scores': None}
+            strategies = await self.ledger.preview(response['instrument']['instrument_key'], timeframe, ids, before)
+            response['strategies'] = strategies
+            if len(strategies) == 1:
+                response['strategy'] = strategies[0]
+                if timeframe == '1m' and strategies[0]['closed_through'] is not None:
+                    response['closed_through'] = strategies[0]['closed_through']
+            response.setdefault('strategy', {'id': None, 'status': 'not_selected', 'signals': [], 'reason': None})
+            response['as_of_ms'] = int(self.clock() * 1000)
+            return response
+        replay = strategy_id in REPLAY_IDS and timeframe == '1m'
+        if before is not None and (not replay or forecast):
+            raise ValueError('Historical pages support strategy marker research only')
+        limit = REPLAY_PAGE + REPLAY_WARMUP if replay else REPLAY_PAGE
+        history = await self.history.history(key, timeframe, limit=limit, before=before)
         instrument = history['instrument']
         now = self.clock()
-        bars = closed_bars(history, timeframe, now)
+        bars = closed_bars(history, timeframe, now, limit=limit)
+        visible = bars[-REPLAY_PAGE:]
+        flow_symbol = {'NSE_INDEX|Nifty 50': 'NIFTY', 'BSE_INDEX|SENSEX': 'SENSEX'}.get(
+            instrument.get('instrument_key'))
+        needs_flow = (strategy_id == 'atm_premium_flow_scalp' and replay and
+                      instrument.get('kind') == 'index' and flow_symbol is not None and bool(bars))
         # Includes candle values so a REST revision does not masquerade as new analysis.
         fingerprint = hashlib.sha256(json.dumps([instrument, timeframe, bars, strategy_id], sort_keys=True).encode()).hexdigest()
-        async with self.lock:
-            result = self.cache.get(fingerprint)
-            if result is None:
-                result = await asyncio.to_thread(self.analyzer or analyze_closed_bars, bars, instrument, timeframe, strategy_id)
-                self.cache[fingerprint] = result
+        # Coalesce expensive warehouse replays without delaying unrelated chart
+        # previews or a time-sensitive forecast on another pane.
+        async with (self.flow_lock if needs_flow else self.lock):
+            entry = self.cache.get(fingerprint)
+            if entry is None or self.clock() >= entry[0]:
+                kwargs = {}
+                if needs_flow:
+                    try:
+                        kwargs['option_flow'] = await self.option_flow_loader(flow_symbol, bars)
+                    except Exception:
+                        logging.getLogger(__name__).exception('Chart option-flow read failed for %s', flow_symbol)
+                        kwargs['option_flow'] = None
+                result = await asyncio.to_thread(self.analyzer or analyze_closed_bars, bars, instrument,
+                                                 timeframe, strategy_id, **kwargs)
+                if replay:
+                    first = visible[0]['time'] if visible else None
+                    strategy = result['strategy']
+                    strategy['replay_from'] = first
+                    strategy['signals'] = [s for s in strategy['signals'] if first is not None and s['time'] >= first]
+                # Option legs can arrive or be corrected while the spot bar remains identical.
+                # Bound re-reads per window while keeping absent inputs recoverable.
+                ttl = 300 if before is not None else 30
+                expires = self.clock() + ttl if needs_flow else math.inf
+                self.cache[fingerprint] = (expires, result)
                 while len(self.cache) > 48:
                     self.cache.popitem(last=False)
             else:
+                result = entry[1]
                 self.cache.move_to_end(fingerprint)
         response = {**copy.deepcopy(result), 'instrument': instrument, 'timeframe': timeframe,
                     'closed_through': bars[-1]['time'] if bars else None, 'as_of_ms': int(now * 1000),
@@ -280,8 +393,9 @@ class ChartResearchService:
             else:
                 subject = subject_key(instrument, timeframe)
                 try:
-                    await self.journal.score(subject, bars, timeframe, now)
-                    candidate = forecast_candidate(bars, timeframe, self.clock(), instrument)
+                    forecast_bars = closed_bars(history, timeframe, now) if replay else bars
+                    await self.journal.score(subject, forecast_bars, timeframe, now)
+                    candidate = forecast_candidate(forecast_bars, timeframe, self.clock(), instrument)
                     response['prediction'] = await self.journal.log(subject, candidate, instrument, timeframe) if candidate['status'] == 'candidate' else candidate
                     response['scores'] = await self.journal.summary(subject)
                 except Exception:
@@ -297,5 +411,6 @@ def get_chart_research_service():
     global _service
     if _service is None:
         from app.db import get_db
-        _service = ChartResearchService(journal=PredictionJournal(get_db().chart_predictions))
+        from app.chart_strategy_ledger import StrategyLedger
+        _service = ChartResearchService(journal=PredictionJournal(get_db().chart_predictions), ledger=StrategyLedger(get_db()))
     return _service

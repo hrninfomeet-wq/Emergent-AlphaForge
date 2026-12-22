@@ -19,6 +19,8 @@ from urllib.parse import quote
 
 import httpx
 
+from app.session_spec import OPTIONS, SPOT, session_spec
+
 IST = timezone(timedelta(hours=5, minutes=30))
 DAY = 86400
 TIMEFRAME_SECONDS = {"1m": 60, "3m": 180, "5m": 300, "15m": 900,
@@ -63,7 +65,7 @@ def chart_bucket_time(seconds: float, timeframe: str) -> int:
         return int((midnight - timedelta(days=dt.weekday())).timestamp())
     if timeframe == "1d":
         return int(midnight.timestamp())
-    anchor = int(midnight.timestamp()) + (9 * 60 + 15) * 60
+    anchor = int(midnight.timestamp()) + session_spec(dt.date().isoformat()).open_min * 60
     interval = TIMEFRAME_SECONDS[timeframe]
     return anchor + math.floor((float(seconds) - anchor) / interval) * interval
 
@@ -105,13 +107,17 @@ def _bar(stamp: int, values: list, volume_available: bool) -> dict | None:
     return {"time": stamp, "open": o, "high": h, "low": l, "close": c, "volume": volume}
 
 
-def _aggregate(rows: list[dict], timeframe: str) -> list[dict]:
+def _aggregate(rows: list[dict], timeframe: str, *, from_minutes: bool = False) -> list[dict]:
     """Deduplicate before aggregation so overlapping responses cannot double volume."""
     unique = {row["time"]: row for row in rows}
     buckets: dict[int, dict] = {}
+    count_minutes = from_minutes and timeframe == "5m"
+    minute_counts: dict[int, int] = {}
     for stamp in sorted(unique):
         row = unique[stamp]
         bucket = chart_bucket_time(stamp, timeframe)
+        if count_minutes:
+            minute_counts[bucket] = minute_counts.get(bucket, 0) + 1
         if bucket not in buckets:
             buckets[bucket] = {**row, "time": bucket}
             continue
@@ -121,6 +127,9 @@ def _aggregate(rows: list[dict], timeframe: str) -> list[dict]:
         out["close"] = row["close"]
         out["volume"] = (out["volume"] + row["volume"]
                          if out["volume"] is not None and row["volume"] is not None else None)
+    for bucket, count in minute_counts.items():
+        if count < 5:
+            buckets[bucket]["incomplete_minutes"] = True
     return list(buckets.values())
 
 
@@ -156,6 +165,8 @@ def _instrument(row: Any, today: str) -> dict | None:
     if underlying:
         result["underlying"] = underlying
     if kind in {"option", "future"}:
+        if row.get("underlying_type") == "INDEX":
+            result["underlying_type"] = "INDEX"
         underlying_key = row.get("underlying_key")
         if isinstance(underlying_key, str) and underlying_key.strip() == underlying_key and 0 < len(underlying_key) <= 200:
             result["underlying_key"] = underlying_key
@@ -333,6 +344,11 @@ class ChartDataService:
         def cached():
             entry = self._history_cache.get(cache_key)
             if entry and self._clock() - entry[0] < ttl:
+                # Closed-bar studies use request start as their watermark. A
+                # request spanning the minute boundary cannot prove that close.
+                if (timeframe == "1m" and before is None and
+                        entry[1].get("requested_at_ms", 0) // 60000 < int(self._clock() // 60)):
+                    return None
                 self._history_cache.move_to_end(cache_key)
                 return copy.deepcopy(entry[1])
             return None
@@ -349,6 +365,43 @@ class ChartDataService:
             while len(self._history_cache) > HISTORY_CACHE_SIZE:
                 self._history_cache.popitem(last=False)
             return result
+
+    async def history_around(self, key: str, timeframe: str, at: int) -> dict:
+        at = _bounded_int(at, "Calendar timestamp", 1, 253402300799)
+        now = self._clock()
+        if at > now:
+            raise ValueError("Choose a date and time that has already occurred in IST.")
+        target = chart_bucket_time(at, timeframe)
+        midnight = chart_bucket_time(at, "1d")
+        if timeframe != "1w":
+            instrument = await self.resolve(key)
+            if not in_chart_session(at, instrument, daily=timeframe == "1d"):
+                raise ValueError("The selected date or time is outside the instrument's trading session (IST).")
+
+        # Keep the target within the returned page and include later bars for replay.
+        before = target + 14 * DAY
+        if timeframe != "1w":
+            before = midnight + DAY
+            for days in range(1, 8):
+                next_day = midnight + days * DAY
+                if in_chart_session(next_day, instrument, daily=True):
+                    before = next_day + DAY
+                    break
+        history = await self.history(key, timeframe, limit=1200, before=before if before <= now else None)
+        if not any(bar["time"] == target for bar in history["bars"]):
+            raise ValueError("No chart candle is available for the selected date or time (IST).")
+
+        reason = None
+        if timeframe not in ("1m", "5m"):
+            reason = "Replay is available on 1m and 5m charts."
+        elif target in history["incomplete_buckets"]:
+            reason = "The selected candle is incomplete."
+        else:
+            from app.chart_research import candle_end
+            if candle_end(target, timeframe, history["instrument"]) > history["requested_at_ms"] / 1000:
+                reason = "The selected candle has not closed yet."
+        return {**history, "candle_time": target, "replay_available": reason is None,
+                **({"replay_reason": reason} if reason else {})}
 
     def peek_history(self, key: str, timeframe: str = "1m", limit: int = 600,
                      before: int | None = None, after_as_of_ms: float | None = None) -> dict | None:
@@ -390,11 +443,12 @@ class ChartDataService:
                     ceiling * 1000 - 1)
                 raw = frame.to_dict(orient="records") if hasattr(frame, "to_dict") else list(frame or [])
                 rows, invalid = _warehouse_bars(raw, ceiling)
-                saved = {b["time"]: b for b in _aggregate(rows, base_tf)}
+                accepted = [r for r in rows if in_chart_session(r["time"], instrument)]
+                saved = {b["time"]: b for b in _aggregate(accepted, base_tf, from_minutes=True)}
                 if invalid:
                     warnings.append("Invalid saved candles were omitted.")
-                if any(not _regular_time(r["time"]) for r in rows):
-                    warnings.append("Saved candles include times outside regular hours; these may be special sessions or feed artifacts.")
+                if len(rows) != len(accepted):
+                    warnings.append("Saved candles outside the dated trading session were omitted.")
                 if rows and max(r["time"] for r in rows) < read_floor:
                     warnings.append("The latest saved candles predate the recent request window.")
             except Exception:
@@ -407,7 +461,7 @@ class ChartDataService:
         if end_day >= today:
             try:
                 payload = await self._get(f"{base}/intraday/{encoded}/{unit}/{interval}")
-                rows, invalid = _broker_bars(payload, base_tf, instrument["volume_available"], ceiling)
+                rows, invalid = _broker_bars(payload, base_tf, instrument["volume_available"], ceiling, instrument)
                 # An intraday response must not replace an older session.
                 rows = [r for r in rows if datetime.fromtimestamp(r["time"], IST).date() == today]
                 remote.update((r["time"], r) for r in rows)
@@ -430,7 +484,7 @@ class ChartDataService:
             read_floor = int(datetime.combine(window_start, datetime.min.time(), IST).timestamp())
             try:
                 payload = await self._get(f"{base}/{encoded}/{unit}/{interval}/{cursor.isoformat()}/{window_start.isoformat()}")
-                rows, invalid = _broker_bars(payload, base_tf, instrument["volume_available"], ceiling)
+                rows, invalid = _broker_bars(payload, base_tf, instrument["volume_available"], ceiling, instrument)
                 rows = [r for r in rows if window_start <= datetime.fromtimestamp(r["time"], IST).date() <= cursor]
                 # Current-day data already in remote has no historical overlap.
                 remote.update((r["time"], r) for r in rows)
@@ -449,6 +503,7 @@ class ChartDataService:
         combined = [b for b in combined if b["time"] < ceiling]
         has_extra = len(combined) > limit
         bars = combined[-limit:]
+        incomplete_buckets = [b["time"] for b in bars if b.pop("incomplete_minutes", False)]
         # The extra bar proves more history. Otherwise an earlier bounded window
         # may still contain data; advertise it honestly, without fabricating bars.
         floor_seconds = int(datetime.combine(floor_day, datetime.min.time(), IST).timestamp())
@@ -466,7 +521,14 @@ class ChartDataService:
         # A strictly increasing completion watermark distinguishes two refreshes
         # that finish in the same millisecond for the shared stream accumulator.
         self._last_history_asof_ms = max(int(self._clock() * 1000), self._last_history_asof_ms + 1)
+        session_hours = None
+        if bars and timeframe not in ("1d", "1w"):
+            day = datetime.fromtimestamp(bars[-1]["time"], IST).date().isoformat()
+            spec = chart_session(day, instrument)
+            session_hours = {"date": day, "open": f"{spec.open_min // 60:02d}:{spec.open_min % 60:02d}",
+                             "close": f"{spec.close_min // 60:02d}:{spec.close_min % 60:02d}"}
         return {"instrument": instrument, "timeframe": timeframe, "bars": bars, "source": source,
+                "session_hours": session_hours, "incomplete_buckets": incomplete_buckets,
                 "requested_at_ms": int(now * 1000),
                 "warnings": list(dict.fromkeys(warnings)), "next_before": bars[0]["time"] if bars and has_more else None,
                 "has_more": has_more, "as_of_ms": self._last_history_asof_ms,
@@ -508,9 +570,18 @@ def _merge_sources(saved: dict, remote: dict, timeframe: str, now: float) -> lis
     return list(combined.values())
 
 
-def _regular_time(stamp: int) -> bool:
+def chart_session(day: str, instrument: dict):
+    derivative = instrument.get("kind") in ("option", "future")
+    index_contract = (instrument.get("underlying_type") == "INDEX"
+                      or "_INDEX|" in str(instrument.get("underlying_key", "")))
+    expiry = instrument.get("expiry") if derivative and index_contract else None
+    return session_spec(day, OPTIONS if derivative else SPOT, index_expiry=expiry)
+
+
+def in_chart_session(stamp: int, instrument: dict, *, daily: bool = False) -> bool:
     local = datetime.fromtimestamp(stamp, IST)
-    return 9 * 60 + 15 <= local.hour * 60 + local.minute < 15 * 60 + 30
+    spec = chart_session(local.date().isoformat(), instrument)
+    return bool(spec.expected_candles and (daily or spec.contains(local.hour * 60 + local.minute)))
 
 
 def _warehouse_bars(rows: list, ceiling: int) -> tuple[list[dict], bool]:
@@ -530,7 +601,7 @@ def _warehouse_bars(rows: list, ceiling: int) -> tuple[list[dict], bool]:
     return list(out.values()), invalid
 
 
-def _broker_bars(payload: dict, timeframe: str, volume_available: bool, ceiling: int) -> tuple[list[dict], bool]:
+def _broker_bars(payload: dict, timeframe: str, volume_available: bool, ceiling: int, instrument: dict | None = None) -> tuple[list[dict], bool]:
     if not isinstance(payload, dict) or payload.get("status", "success") != "success":
         raise ValueError("Invalid candle response")
     data = payload.get("data")
@@ -545,7 +616,7 @@ def _broker_bars(payload: dict, timeframe: str, volume_available: bool, ceiling:
             if not isinstance(row, (tuple, list)) or len(row) < 5:
                 raise ValueError("Invalid candle")
             stamp = _timestamp(row[0])
-            if stamp >= ceiling:
+            if stamp >= ceiling or not in_chart_session(stamp, instrument or {}, daily=timeframe == "1d"):
                 continue
             bucket = chart_bucket_time(stamp, timeframe)
             if timeframe != "1d" and stamp != bucket:

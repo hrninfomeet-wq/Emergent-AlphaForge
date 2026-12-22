@@ -100,3 +100,37 @@ def sessions_matching_dte(
         if compute_dte(d, expiry_dates_sorted) in target:
             out.append(d)
     return out
+
+
+def validate_dte_selection(value):
+    """Validate new research requests before Pydantic coerces booleans to ints.
+
+    Preserve the permissive parser for legacy data. An invalid new request
+    must not silently expand to all days or drop a requested subset.
+    """
+    if value is None or isinstance(value, str) and value.strip().lower() in ("", "all"):
+        return value
+    for token in value if isinstance(value, (list, tuple)) else [value]:
+        if type(token) not in (int, str) or _normalize_single_dte(token) is None:
+            raise ValueError("Select non-negative trading days to expiry, or all.")
+    return value
+
+
+def premium_sessions(spot, contracts, selection):
+    """Select whole sessions before strike lock. Keep every listed expiry.
+
+    The native simulator has no spot trades to filter or remap. Preflight,
+    trial scoring, ranking and out-of-sample folds use this same policy.
+    """
+    target = normalize_dte_filter(validate_dte_selection(selection))
+    if target is None:
+        return spot, None
+    dates = spot["session_date"].astype(str)
+    sessions = dates.unique()
+    expiries = sorted({str(c["expiry_date"]) for c in contracts if c.get("expiry_date")})
+    distance = {day: compute_dte(day, expiries) for day in sessions}
+    keep = [day for day, dte in distance.items() if dte in target]
+    stats = {"filter": sorted(target), "input_sessions": len(sessions),
+             "matched_sessions": len(keep),
+             "unknown_sessions": sum(d is None for d in distance.values())}
+    return spot.loc[dates.isin(keep)].reset_index(drop=True), stats

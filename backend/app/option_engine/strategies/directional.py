@@ -265,7 +265,7 @@ def _reclaim(cut, key, days, tick):
         if day == cut.s.day:
             session_bars = cut.series(key)
         else:
-            spec = session_spec(day, OPTIONS)
+            spec = session_spec(day, OPTIONS, index_expiry=cut.expiry)
             rows = cut.frame["cycle"]["history"][day].get(key)
             require(rows and spec.open_min == OPEN and spec.expected_candles == spec.close_min - OPEN
                     and spec.expected_candles % 5 == 0, "ANCHOR_INCOMPLETE")

@@ -97,12 +97,9 @@ def test_drops_weekend_and_holiday_rows_entirely():
 
 # --- the exemption that prevents destroying a session -----------------------
 
-def test_short_sessions_keep_every_bar_whatever_the_clock():
-    """Muhurat bounds are not modeled — the exchange has scheduled it in the
-    afternoon and in the evening in different years. Filtering it on an assumed
-    window would silently delete a whole session."""
+def test_muhurat_filters_to_real_afternoon_candles():
     f = _frame((MUHURAT, "13:45"), (MUHURAT, "14:44"), (MUHURAT, "18:30"), (MUHURAT, "19:15"))
-    assert len(_kept(f)) == 4
+    assert _kept(f) == {f"{MUHURAT} 13:45", f"{MUHURAT} 14:44"}
 
 
 # --- shape / robustness -----------------------------------------------------

@@ -30,7 +30,7 @@ class FakeStream:
     def __init__(self):
         self._queues: List[asyncio.Queue] = []
 
-    def subscribe(self, *, max_queue: int = 256) -> asyncio.Queue:
+    def subscribe(self, *, max_queue: int = 256, instrument_keys=None) -> asyncio.Queue:
         q: asyncio.Queue = asyncio.Queue(maxsize=max_queue)
         self._queues.append(q)
         return q
@@ -89,6 +89,83 @@ def test_minute_floor_ms_aligns_to_minute_boundary():
     assert ts - floor < 60_000
 
 
+@pytest.mark.asyncio
+async def test_event_order_and_late_frame_never_reopen_a_closed_minute():
+    saved = FakePersister()
+    roller = LiveCandleRoller(stream_manager=FakeStream(), db_factory=fake_db, persister=saved)
+    start = ist_ts("2026-05-27", 10, 0)
+    key = "NSE_INDEX|Nifty 50"
+    for second, price in [(2, 105), (0, 99), (9, 111), (6, 95),
+                          (20, 110), (33, 106), (47, 107), (57, 103), (60, 120)]:
+        await roller._handle_tick(tick(key, price, start + second * 1000))
+    final = saved.calls[0]["row"]
+    assert final["bar_status"] == "final"
+    assert [final[k] for k in ("open", "high", "low", "close")] == [99, 111, 95, 103]
+    for price in (80, 81):
+        await roller._handle_tick(tick(key, price, start + 55_000))
+    assert len(saved.calls) == 2
+    assert saved.calls[-1]["row"]["bar_reason"] == "late_tick"
+    assert saved.calls[-1]["row"]["bar_status"] == "partial"
+    assert roller.forming_bar("NIFTY")["close"] == 120
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["midminute_start", "reconnect", "queue_drop", "gap", "snapshot", "shutdown"])
+async def test_discontinuous_observations_are_never_published_as_final(failure):
+    saved = FakePersister()
+    roller = LiveCandleRoller(stream_manager=FakeStream(), db_factory=fake_db, persister=saved)
+    start = ist_ts("2026-05-27", 10, 0)
+    roller._started_ms = start + 1_000 if failure == "midminute_start" else start - 1
+    roller._queue = asyncio.Queue()
+    key = "BSE_INDEX|SENSEX"
+    for second in range(0, 61, 5):
+        frame = tick(key, 82_000 + second, start + second * 1000)
+        frame["stream_connection"] = "a" if failure != "reconnect" or second < 30 else "b"
+        if failure == "gap" and 15 <= second <= 35:
+            continue
+        if failure == "snapshot" and second == 0:
+            frame["initial_snapshot"] = True
+            await roller._handle_tick(frame)
+            assert roller.forming_bar("SENSEX") is None
+            continue
+        if failure == "snapshot" and second <= 15:
+            continue
+        if failure == "queue_drop" and second == 30:
+            roller._queue.dropped_count = 1
+        if failure == "shutdown" and second == 30:
+            await roller.stop()
+            break
+        await roller._handle_tick(frame)
+    assert len(saved.calls) == 1
+    assert saved.calls[0]["row"]["bar_status"] == "partial"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("late", [False, True])
+async def test_failed_write_survives_rollover_until_retry(late):
+    saved = FakePersister()
+    failure = True
+
+    async def write(inst, df, db):
+        nonlocal failure
+        if failure:
+            failure = False
+            raise RuntimeError("disconnected")
+        return await saved(inst, df, db)
+
+    roller = LiveCandleRoller(stream_manager=FakeStream(), db_factory=fake_db, persister=write)
+    start = ist_ts("2026-05-27", 10, 0)
+    for second in range(0, 61, 10):
+        await roller._handle_tick(tick("NSE_INDEX|Nifty 50", 110, start + second * 1000))
+    assert roller.status()["pending_writes"] == 1
+    assert roller.forming_bar("NIFTY")["ts"] == start + 60_000
+    if late:
+        await roller._handle_tick(tick("NSE_INDEX|Nifty 50", 105, start + 59_000))
+    await roller._retry_pending(force=True)
+    assert roller.status()["pending_writes"] == 0
+    assert all(call["row"]["bar_status"] == ("partial" if late else "final") for call in saved.calls)
+
+
 # ---- bucket aggregation ----------------------------------------------------
 
 
@@ -101,7 +178,10 @@ async def test_first_tick_seeds_bucket_with_open_high_low_close_equal_to_price()
     try:
         await asyncio.sleep(0.05)  # let the loop subscribe before we push
         await stream.push(tick("NSE_INDEX|Nifty 50", 23900.5, 1779875985000))
-        await asyncio.sleep(0.2)  # let the loop process
+        await asyncio.wait_for(roller.forming_event.wait(), timeout=1)
+        preview = roller.forming_bar("NIFTY")
+        preview["close"] = 1
+        assert roller.forming_bar("NIFTY")["close"] == 23900.5
         s = roller.status()
         assert s["ticks_used"] == 1
         bucket = next(b for b in s["current_buckets"] if b["instrument"] == "NIFTY")

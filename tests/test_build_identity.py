@@ -86,7 +86,15 @@ def test_baked_manifest_round_trip_and_sanitization(tmp_path):
 
 def test_both_docker_builds_share_allowlisted_source_capture():
     compose = (ROOT / "docker-compose.yml").read_text()
-    assert compose.count("context: .\n") == 2
+    # The existing watchdog and book observer reuse the same backend recipe.
+    builds = {"backend": "backend", "conditional-watchdog": "backend",
+              "book-paper": "backend", "frontend": "frontend"}
+    for service, component in builds.items():
+        assert (f"  {service}:\n" in compose)
+        body = compose.split(f"\n  {service}:\n", 1)[1].split("\n\n", 1)[0]
+        assert f"build:\n      context: .\n      dockerfile: {component}/Dockerfile" in body
+        if service == "book-paper":
+            assert all(key not in body for key in ("env_file:", "volumes:", "ports:", "FLATTRADE"))
     for component in ["backend", "frontend"]:
         recipe = (ROOT / component / "Dockerfile").read_text()
         assert "COPY backend/ /source/backend/" in recipe

@@ -54,6 +54,7 @@ from app.indicators import (
     _reset_on_gap,
 )
 from app.regime import classify_regime_series
+from app.session_spec import session_spec
 
 
 class IndicatorGroup:
@@ -222,22 +223,32 @@ def _compute_orb_width(df: pd.DataFrame, p: dict) -> Dict[str, pd.Series]:
     orb_width_pct_partial: current session's 09:15..(09:15+or_minutes) high-low /cpr_p,
       NaN until or_minutes bars have elapsed (no look-ahead).
     orb_width_pct_prior: the PRIOR completed session's value (shift across sessions),
-      always available at session start.
+      available only if that session's full opening window was observed.
     Reuses session_date + cpr_p (already computed by the time/cpr groups)."""
     or_minutes = int(p.get("or_minutes", 30))
     partial = pd.Series(np.nan, index=df.index, dtype="float64")
     per_session = {}
     for sdate, g in df.groupby("session_date", sort=False):
-        start = g["dt"].iloc[0]
+        spec = session_spec(str(sdate))
+        if or_minutes < 1 or spec.expected_candles < or_minutes or len(g) < or_minutes:
+            continue
+        start = pd.Timestamp(sdate, tz=g["dt"].dt.tz) + pd.Timedelta(minutes=spec.open_min)
         cutoff = start + pd.Timedelta(minutes=or_minutes)
         win = g[g["dt"] < cutoff]
-        if len(win):
-            hi, lo = float(win["high"].max()), float(win["low"].min())
-            piv = float(g["cpr_p"].iloc[0]) if "cpr_p" in g and len(g) else 0.0
-            w = 100.0 * (hi - lo) / piv if piv else np.nan
-            per_session[sdate] = w
-            # partial known only from the cutoff bar onward (causal)
-            partial.loc[g.index[g["dt"] >= cutoff]] = w
+        # A late first bar can turn a wide opening into a narrow one and
+        # reverse the option side. Never slide or interpolate the window.
+        expected = pd.date_range(start, periods=or_minutes, freq="min")
+        if len(win) != or_minutes or not (win["dt"].array == expected).all():
+            continue
+        high, low = (win[k].to_numpy(dtype=float, na_value=np.nan) for k in ("high", "low"))
+        piv = float(g["cpr_p"].iloc[0]) if "cpr_p" in g else np.nan
+        if not (np.isfinite(piv) and piv > 0 and np.isfinite(high).all()
+                and np.isfinite(low).all() and (low > 0).all() and (high >= low).all()):
+            continue
+        w = 100.0 * (high.max() - low.min()) / piv
+        per_session[sdate] = w
+        # partial known only from the cutoff bar onward (causal)
+        partial.loc[g.index[g["dt"] >= cutoff]] = w
     order = list(dict.fromkeys(df["session_date"].tolist()))
     prior_map = {order[i]: (per_session.get(order[i-1], np.nan) if i > 0 else np.nan)
                  for i in range(len(order))}

@@ -17,11 +17,37 @@ def test_backend_server_is_syntax_valid():
         py_compile.compile(str(f), doraise=True)
 
 
-def test_backend_server_imports_pandas_for_upstox_ingest():
-    server = backend_api_text()
+@pytest.mark.asyncio
+async def test_upstox_ingest_preserves_ist_minutes_and_request_time(monkeypatch):
+    """Follow the real parser and router up to the revision-aware write boundary."""
+    from datetime import datetime, timezone
+    from unittest.mock import AsyncMock
+    from app import candle_versions, upstox_client, warehouse
+    from app.routers import warehouse as routes
+    from app.schemas import UpstoxIngestReq
 
-    assert "import pandas as pd" in server
-    assert 'pd.to_datetime(df["ts"]' in server
+    rows = [["2026-12-22T09:19:00+05:30", 10, 12, 9, 11, 30, 0],
+            ["2026-12-22T09:18:00+05:30", 10, 11, 9, 10, 20, 0]]
+    fetch = AsyncMock(return_value={"data": {"candles": rows}})
+    persist = AsyncMock(return_value={"upserted": 2, "modified": 0})
+    db = AsyncMock()
+    monkeypatch.setattr(upstox_client, "_authenticated_get", fetch)
+    monkeypatch.setattr(routes, "get_db", lambda: db)
+    monkeypatch.setattr(warehouse, "get_db", lambda: db)
+    monkeypatch.setattr(candle_versions, "persist_minutes", persist)
+    before = int(datetime.now(timezone.utc).timestamp() * 1000)
+    result = await routes.upstox_warehouse_ingest(UpstoxIngestReq(
+        instrument="NIFTY", from_date="2026-12-22", to_date="2026-12-22"))
+    after = int(datetime.now(timezone.utc).timestamp() * 1000)
+    assert result["candles_added"] == 2
+    fetch.assert_awaited_once()
+    persist.assert_awaited_once()
+    database, symbol, bars = persist.await_args.args
+    assert database is db and symbol == "NIFTY"
+    assert persist.await_args.kwargs == {"source": "upstox_historical"}
+    minute = int(datetime(2026, 12, 22, 3, 48, tzinfo=timezone.utc).timestamp() * 1000)
+    assert bars["ts"].tolist() == [minute, minute + 60000]
+    assert bars["provider_requested_ms"].between(before, after).all()
 
 
 def test_local_setup_contract_files_exist():

@@ -11,7 +11,6 @@ from app.option_engine.config import MINUTE, OPEN, Session
 from app.option_engine.expiry_greeks import RATE, YEAR_SECONDS, solve
 from app.option_engine.strategies.expiry import FILTER, START, evaluate
 from app.option_engine.terms import MissingEvidence
-from app.session_spec import OPTIONS, session_spec
 
 NIFTY = Session("NIFTY", "2026-12-22")
 SENSEX = Session("SENSEX", "2026-12-24")
@@ -46,7 +45,7 @@ def expiry_frames(session, name="S3", side="CE", variant="close"):
                        vix_bps=1500, vix_ms=s.at(FILTER))
         frames[minute] = frame = dict(
             symbol=s.symbol, session=s.day, expiry=s.day, end_ms=t, received_ms=cut, variant=variant,
-            expiry_ms=s.at(session_spec(s.day, OPTIONS).close_min), opening=morning,
+            expiry_ms=s.at(15 * 60 + 30), opening=morning,
             spot_paise=atm * 100, spot_ms=cut - 100, vix_bps=1500, vix_ms=cut - 200,
             terms=deepcopy(terms), universe_complete=True, master_ms=s.at(OPEN),
             books={}, bars={}, tape={})
@@ -298,6 +297,16 @@ def test_climax_has_to_precede_ema_reversal():
     assert evaluate("S3", s, 862, s.day, after, state)["exit_reason"] == "CLIMAX_REVERSAL"
     after["position"]["filled_ms"] = s.at(861)
     assert "exit_reason" not in evaluate("S3", s, 862, s.day, after, state)
+
+
+@pytest.mark.parametrize("session", [NIFTY, SENSEX])
+def test_s4_uses_the_dated_index_close_not_the_longer_segment_session(session):
+    frames = expiry_frames(session, "S4")
+    assert _run(session, "S4", frames)["candidate"]["side"] == "CE"
+    frames[max(frames)]["expiry_ms"] = session.at(15 * 60 + 45)
+    rejected = _run(session, "S4", frames)
+    assert rejected["reason"] == "EXPIRY_CLOCK_MISMATCH"
+    assert "candidate" not in rejected
 
 
 def test_s4_earlier_high_can_trigger_without_surge_volume():

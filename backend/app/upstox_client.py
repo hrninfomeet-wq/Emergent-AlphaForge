@@ -434,6 +434,7 @@ async def fetch_historical_1m(
     encoded = quote(instrument_key, safe="")
     url = f"{_base_url()}/v3/historical-candle/{encoded}/minutes/1/{to_date}/{from_date}"
     log.info(f"Upstox fetch 1m {instrument} {from_date}→{to_date}")
+    requested_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     data = await _authenticated_get(url, user_id)
     candles = (data.get("data") or {}).get("candles") or []
     if not candles:
@@ -460,6 +461,7 @@ async def fetch_historical_1m(
     if not rows:
         return pd.DataFrame()
     df = pd.DataFrame(rows).drop_duplicates(subset=["instrument", "ts"]).sort_values("ts").reset_index(drop=True)
+    df.attrs["requested_ms"] = requested_ms
     log.info(f"  fetched {len(df)} candles")
     return df
 
@@ -487,6 +489,7 @@ async def fetch_intraday_1m(
     encoded = quote(instrument_key, safe="")
     url = f"{_base_url()}/v3/historical-candle/intraday/{encoded}/minutes/1"
     log.info(f"Upstox fetch intraday 1m {instrument}")
+    requested_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     data = await _authenticated_get(url, user_id)
     candles = (data.get("data") or {}).get("candles") or []
     if not candles:
@@ -511,6 +514,7 @@ async def fetch_intraday_1m(
     if not rows:
         return pd.DataFrame()
     df = pd.DataFrame(rows).drop_duplicates(subset=["instrument", "ts"]).sort_values("ts").reset_index(drop=True)
+    df.attrs["requested_ms"] = requested_ms
     log.info(f"  fetched {len(df)} intraday candles for {instrument}")
     return df
 
@@ -533,9 +537,10 @@ async def fetch_historical_1m_chunked(
     while cur <= end:
         chunk_end = min(cur + timedelta(days=max_days_per_call), end)
         try:
+            requested_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
             df = await fetch_historical_1m(instrument, cur.isoformat(), chunk_end.isoformat(), user_id)
             if not df.empty:
-                frames.append(df)
+                frames.append(df.assign(provider_requested_ms=df.attrs.get("requested_ms", requested_ms)))
         except Exception as e:
             log.warning(f"chunk {cur}→{chunk_end} failed: {e}")
         # rate limit cushion (50 req/sec is the Upstox limit; we're well under)
@@ -543,7 +548,8 @@ async def fetch_historical_1m_chunked(
         cur = chunk_end + timedelta(days=1)
     if not frames:
         return pd.DataFrame()
-    return pd.concat(frames, ignore_index=True).drop_duplicates(subset=["instrument", "ts"]).sort_values("ts").reset_index(drop=True)
+    merged = pd.concat(frames, ignore_index=True).drop_duplicates(subset=["instrument", "ts"]).sort_values("ts").reset_index(drop=True)
+    return merged
 
 
 async def fetch_historical_1m_for_key(

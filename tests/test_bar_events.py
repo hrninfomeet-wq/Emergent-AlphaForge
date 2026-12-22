@@ -87,3 +87,17 @@ def test_signalling_never_raises_even_with_no_loop():
     """The roller's flush path must never fail because of this."""
     _fresh()
     bar_events.signal_bar_flushed()   # no running loop — must be a no-op, not a crash
+
+
+def test_each_subscriber_receives_the_close_even_if_another_has_consumed_it():
+    _fresh()
+    async def run():
+        with bar_events.subscribe_bar_closes() as first, bar_events.subscribe_bar_closes() as second:
+            bar_events.signal_bar_flushed()
+            assert await bar_events.wait_for_bar(timeout=0.05)
+            first.clear()
+            assert second.is_set()
+        second.clear()
+        bar_events.signal_bar_flushed()
+        assert not second.is_set()
+    asyncio.run(run())

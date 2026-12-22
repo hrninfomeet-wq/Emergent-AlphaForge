@@ -112,11 +112,16 @@ REGULAR_SESSION_CANDLES = 375
 # Muhurat (Diwali) trading is a special ~1-hour evening session. These dates ARE
 # trading days but have a reduced expected candle count, so a complete short
 # session is not flagged red by the coverage audit/heatmap.
-MUHURAT_SESSIONS: dict = {
-    "2025-10-21": 60,   # Diwali Muhurat 2025: ~1h evening session, ~60 candles observed
+# Open, last exclusive index minute, derivatives close (IST minutes).
+# NSE/FAOP/64630, /70320 and /76940. Spot bounds reflect the index minute feed.
+SPECIAL_SESSION_HOURS = {
+    "2024-11-01": (18 * 60, 19 * 60, 19 * 60),
+    "2025-10-21": (13 * 60 + 45, 14 * 60 + 45, 14 * 60 + 45),
+    "2026-11-08": (14 * 60 + 20, 15 * 60 + 30, 15 * 60 + 40),
 }
+MUHURAT_SESSIONS = {day: end - start for day, (start, end, _) in SPECIAL_SESSION_HOURS.items()}
 
-ALL_HOLIDAYS: Set[str] = _HOLIDAYS_2024 | _HOLIDAYS_2025 | _HOLIDAYS_2026
+ALL_HOLIDAYS: Set[str] = (_HOLIDAYS_2024 | _HOLIDAYS_2025 | _HOLIDAYS_2026) - MUHURAT_SESSIONS.keys()
 
 # Human-readable labels for each holiday, keyed by ISO date. Used by the UI
 # holiday-calendar modal. Kept alongside the holiday sets so they stay in sync.
@@ -199,11 +204,11 @@ def calendar_for_year(year: int) -> dict:
             "weekday": d.strftime("%A"),
         })
     sessions = []
-    for iso in sorted(s for s in SPECIAL_SATURDAY_SESSIONS if s.startswith(prefix)):
+    for iso in sorted(s for s in SPECIAL_SATURDAY_SESSIONS.union(MUHURAT_SESSIONS) if s.startswith(prefix)):
         d = date.fromisoformat(iso)
         sessions.append({
             "date": iso,
-            "label": SPECIAL_SATURDAY_LABELS.get(iso, "Special trading session"),
+            "label": SPECIAL_SATURDAY_LABELS.get(iso, "Diwali Muhurat trading session"),
             "weekday": d.strftime("%A"),
         })
     return {
@@ -235,7 +240,7 @@ def is_trading_day(iso_date: str) -> bool:
         d = date.fromisoformat(iso_date)
     except (TypeError, ValueError):
         return False
-    if iso_date in SPECIAL_SATURDAY_SESSIONS:
+    if iso_date in SPECIAL_SATURDAY_SESSIONS or iso_date in MUHURAT_SESSIONS:
         return True
     if is_weekend(d):
         return False
@@ -270,9 +275,7 @@ def market_status(now_ist) -> dict:
     tradeable. Before 2026-08-03 neither phase can occur and the output is
     unchanged.
 
-    Muhurat evening sessions are intentionally not modeled (rare; is_trading_day
-    still True, so a Muhurat-only day reads as 'closed' during regular hours —
-    acceptable).
+    Muhurat uses the published special-session open and close.
     """
     from app.session_spec import OPTIONS, SPOT, session_spec  # deferred: session_spec imports this module
 
@@ -326,17 +329,7 @@ def expected_trading_days(start_iso: str, end_iso: str) -> int:
     """Count trading days inclusive of both endpoints. Skips weekends + holidays;
     includes the gazetted Saturday Budget sessions.
     """
-    cur = date.fromisoformat(start_iso)
-    end = date.fromisoformat(end_iso)
-    n = 0
-    while cur <= end:
-        iso = cur.isoformat()
-        if iso in SPECIAL_SATURDAY_SESSIONS:
-            n += 1
-        elif not is_weekend(cur) and iso not in ALL_HOLIDAYS:
-            n += 1
-        cur += timedelta(days=1)
-    return n
+    return len(trading_days_in_range(start_iso, end_iso))
 
 
 def trading_days_in_range(start_iso: str, end_iso: str) -> List[str]:
@@ -346,9 +339,7 @@ def trading_days_in_range(start_iso: str, end_iso: str) -> List[str]:
     out: List[str] = []
     while cur <= end:
         iso = cur.isoformat()
-        if iso in SPECIAL_SATURDAY_SESSIONS:
-            out.append(iso)
-        elif not is_weekend(cur) and iso not in ALL_HOLIDAYS:
+        if is_trading_day(iso):
             out.append(iso)
         cur += timedelta(days=1)
     return out

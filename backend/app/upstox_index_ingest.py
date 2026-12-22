@@ -6,79 +6,16 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 import pandas as pd
-from pymongo import UpdateOne
 
 from app import upstox_client
 from app.db import get_db
-from app.warehouse import _hash_day, _ist_day_bounds_ms
+from app.candle_versions import persist_minutes
 
 
 async def persist_index_candles_bulk(instrument: str, df: pd.DataFrame, db: Optional[Any] = None) -> Dict[str, Any]:
-    """Persist index candles with one Mongo bulk write per broker chunk."""
-    if df.empty:
-        return {"upserted": 0, "modified": 0, "matched": 0, "dates": []}
-
-    instrument = instrument.upper()
+    """Share the revision-aware bulk_write path with historical import and recovery."""
     db = db if db is not None else get_db()
-    coll = db.candles_1m
-    normalized = (
-        df.copy()
-        .drop_duplicates(subset=["instrument", "ts"])
-        .sort_values("ts")
-        .reset_index(drop=True)
-    )
-    normalized["instrument"] = instrument
-
-    ops = []
-    for row in normalized.to_dict(orient="records"):
-        ops.append(
-            UpdateOne(
-                {"instrument": instrument, "ts": int(row["ts"])},
-                {"$set": {
-                    "instrument": instrument,
-                    "ts": int(row["ts"]),
-                    "datetime": str(row.get("datetime", "")),
-                    "open": float(row["open"]),
-                    "high": float(row["high"]),
-                    "low": float(row["low"]),
-                    "close": float(row["close"]),
-                    "volume": float(row.get("volume", 0) or 0),
-                }},
-                upsert=True,
-            )
-        )
-
-    result = await coll.bulk_write(ops, ordered=False) if ops else None
-    normalized["date_str"] = pd.to_datetime(
-        normalized["ts"], unit="ms", utc=True
-    ).dt.tz_convert("Asia/Kolkata").dt.strftime("%Y-%m-%d")
-    dates = sorted(str(item) for item in normalized["date_str"].unique())
-
-    for date_str in dates:
-        start_ms, end_ms = _ist_day_bounds_ms(date_str)
-        rows = await coll.find(
-            {"instrument": instrument, "ts": {"$gte": start_ms, "$lte": end_ms}},
-            {"_id": 0},
-        ).sort("ts", 1).to_list(length=2000)
-        day_df = pd.DataFrame(rows)
-        await db.integrity_hashes.update_one(
-            {"instrument": instrument, "date": date_str},
-            {"$set": {
-                "instrument": instrument,
-                "date": date_str,
-                "hash": _hash_day(day_df),
-                "candle_count": int(len(day_df)),
-                "computed_at": datetime.now(timezone.utc).isoformat(),
-            }},
-            upsert=True,
-        )
-
-    return {
-        "upserted": int(result.upserted_count if result else 0),
-        "modified": int(result.modified_count if result else 0),
-        "matched": int(result.matched_count if result else 0),
-        "dates": dates,
-    }
+    return await persist_minutes(db, instrument, df, source=df.attrs.get("bar_source", "upstox_historical"))
 
 
 def _chunk_ranges(from_date: str, to_date: str, chunk_days: int) -> List[Dict[str, str]]:

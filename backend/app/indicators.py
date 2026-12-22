@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 from typing import Dict, Tuple
 from app.cpr import cpr_levels
-from app.session_spec import CAS_EFFECTIVE_ISO, CAS_END_MIN, CAS_START_MIN
+from app.session_spec import CAS_EFFECTIVE_ISO, CAS_END_MIN, CAS_START_MIN, CAS_REVISED_ISO
 from app.vol_seasonality import attach_tod_tradeable
 
 
@@ -39,7 +39,9 @@ def cas_window_mask(df: pd.DataFrame) -> pd.Series:
     minute = ist.dt.hour * 60 + ist.dt.minute
     effective = pd.Timestamp(CAS_EFFECTIVE_ISO, tz="Asia/Kolkata")
     on_or_after = ist.dt.normalize() >= effective
-    in_window = (minute >= CAS_START_MIN) & (minute < CAS_END_MIN)
+    revised = ist.dt.normalize() >= pd.Timestamp(CAS_REVISED_ISO, tz="Asia/Kolkata")
+    in_window = ((~revised & (minute >= CAS_START_MIN) & (minute < CAS_END_MIN))
+                 | (revised & (minute >= 15 * 60 + 30) & (minute < 15 * 60 + 45)))
     return (on_or_after & in_window).fillna(False).astype(bool)
 
 

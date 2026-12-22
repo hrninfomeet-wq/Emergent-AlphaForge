@@ -21,12 +21,25 @@ never signals (or is not running at all) behaves exactly as before.
 from __future__ import annotations
 
 import asyncio
+from contextlib import contextmanager
 import logging
 from typing import Optional
 
 log = logging.getLogger(__name__)
 
 _bar_flushed: Optional[asyncio.Event] = None
+_subscribers: set[asyncio.Event] = set()
+
+
+@contextmanager
+def subscribe_bar_closes():
+    """Subscribe with an independent coalescing wakeup. Re-read durable bars on wake."""
+    event = asyncio.Event()
+    _subscribers.add(event)
+    try:
+        yield event
+    finally:
+        _subscribers.discard(event)
 
 
 def _event() -> asyncio.Event:
@@ -43,10 +56,11 @@ def signal_bar_flushed() -> None:
     Called from the candle roller's flush path, which must never fail because a
     listener is missing or the loop is shutting down.
     """
-    try:
-        _event().set()
-    except Exception as exc:  # noqa: BLE001
-        log.debug("bar-flush signal dropped: %s", exc)
+    for event in (*_subscribers, _event()):
+        try:
+            event.set()
+        except Exception as exc:  # noqa: BLE001
+            log.debug("bar-flush signal dropped: %s", exc)
 
 
 async def wait_for_bar(timeout: float) -> bool:

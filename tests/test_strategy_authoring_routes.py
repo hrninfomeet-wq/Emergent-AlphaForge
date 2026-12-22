@@ -181,6 +181,26 @@ def test_compile_reports_errors():
 # 3. Install — writes file, reloads registry, stores provenance
 # ---------------------------------------------------------------------------
 
+def test_grouped_preview_matches_installed_source():
+    tc = _make_app()
+    spec = {**VALID_SPEC, "entry_ce": [
+        {"all_of": VALID_SPEC["entry_ce"]},
+        {"all_of": [{"left": "rsi", "op": ">", "right": 65}]},
+    ]}
+    try:
+        preview = tc.post("/strategies/author/compile", json={"spec": spec}).json()
+        assert preview["ok"], preview
+        reg = Mock()
+        reg.get.side_effect = [None, object()]
+        with patch.object(sa, "get_registry", return_value=reg), \
+             patch.object(sa, "_write_plugin_file") as write:
+            installed = tc.post("/strategies/author/install", json={"spec": spec})
+            assert installed.status_code == 200, installed.text
+            write.assert_called_once_with(spec["id"], preview["code"])
+    finally:
+        _stop(tc)
+
+
 def test_install_writes_reloads_and_records_provenance():
     db = FakeDB()
     tc = _make_app(db=db)

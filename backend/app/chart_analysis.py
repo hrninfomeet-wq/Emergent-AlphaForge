@@ -5,12 +5,18 @@ import math
 
 import pandas as pd
 
+from app import chart_atr_sigma, chart_sensex_fibonacci, chart_optimized
 from app.context_signals import recent_sr_levels, reversal_candle
 from app.features.registry import materialize_features
 from app.indicators import atr, detect_fvg, detect_swing_points, precompute_all_indicators, cas_window_mask
 from app.chart_data import TIMEFRAME_SECONDS
-from app.strategies.base import build_live_eval_ctx, validate_signal
+from app.chart_price_strategies import STRATEGIES as PRICE_STRATEGIES, evaluate_price_strategy
+from app.chart_structure import live_structure
+from app.session_spec import session_spec
+from app.strategies.base import build_eval_ctx, build_live_eval_ctx, validate_signal
+from app.strategies.plugins.atm_premium_flow_scalp import AtmPremiumFlowScalp
 from app.strategies.plugins.fibonacci_pullback import FibonacciPullback
+from app.strategies.plugins.sensex_vwap_mean_reversion import SensexVWAPMeanReversion
 from app.strategies.plugins.smc_liquidity_sweep_fvg import SMCLiquiditySweepFVG
 
 _OVERLAYS = {
@@ -20,13 +26,14 @@ _OVERLAYS = {
     'displacement': 'Displacement', 'patterns': 'Rejection candles',
     'premium_discount': 'Premium / discount', 'volume_imbalance': 'Volume imbalance',
 }
-# Explicitly reviewed implementations. These do not consume volume, external
-# data or session-precomputed ranges. Their inherited scope is checked below.
-_STRATEGIES = {s.id: s for s in (FibonacciPullback(), SMCLiquiditySweepFVG())}
+# Only these reviewed plugins run inside the read-only chart service.
+_OPTIMIZED = {p.id: p for p in (chart_atr_sigma.PRESET, chart_sensex_fibonacci.PRESET)}
+REPLAY_IDS = {AtmPremiumFlowScalp.id, SensexVWAPMeanReversion.id, *_OPTIMIZED}
+_STRATEGIES = {s.id: s for s in (
+    FibonacciPullback(), SMCLiquiditySweepFVG(), AtmPremiumFlowScalp(), SensexVWAPMeanReversion()
+)}
 _UNAVAILABLE = {
     'premium_momentum': ('Premium momentum', 'Requires the premium session engine and option data.'),
-    'atm_premium_flow_scalp': ('ATM premium flow scalp', 'Requires warehouse option-flow data.'),
-    'sensex_vwap_mean_reversion': ('SENSEX VWAP mean reversion', 'Requires warehouse option-flow data.'),
 }
 _KEYS = {'NSE_INDEX|Nifty 50': 'NIFTY', 'NSE_INDEX|Nifty Bank': 'BANKNIFTY', 'BSE_INDEX|SENSEX': 'SENSEX'}
 
@@ -37,7 +44,7 @@ def _scope(instrument, timeframe, strategy):
     if symbol is None or instrument.get('kind') != 'index':
         return 'Strategy supports only its declared index instruments.'
     if symbol not in strategy.supported_instruments:
-        return 'Instrument is not supported by this strategy.'
+        return 'Supported spot indices: ' + ', '.join(strategy.supported_instruments) + '.'
     if timeframe not in strategy.supported_timeframes or timeframe != '1m':
         return 'Preview currently supports reviewed 1-minute strategy inputs only.'
     return None
@@ -49,11 +56,28 @@ def analysis_catalog(instrument, timeframe):
                 for k, v in _OVERLAYS.items()]
     strategies = []
     for s in _STRATEGIES.values():
-        reason = _scope(instrument, timeframe, s)
+        # Both supported views share the same canonical one-minute decision.
+        reason = _scope(instrument, '1m' if timeframe == '5m' else timeframe, s)
         strategies.append(dict(id=s.id, name=s.name, available=reason is None, reason=reason))
+    for sid, (symbol, label) in PRICE_STRATEGIES.items():
+        reason = _price_scope(instrument, timeframe, symbol)
+        strategies.append(dict(id=sid, name=label, available=reason is None, reason=reason,
+                               research_note='One-lot option replay lost after costs, 1 Nov–2 Dec 2026.'))
+    for preset in _OPTIMIZED.values():
+        reason = _price_scope(instrument, timeframe, preset.symbol)
+        strategies.append(dict(id=preset.id, name=preset.name, available=reason is None,
+                               reason=reason, preset=dict(preset.profile), research_note=preset.note))
     strategies.extend(dict(id=k, name=name, available=False, reason=reason)
                       for k, (name, reason) in _UNAVAILABLE.items())
     return {'overlays': overlays, 'strategies': strategies}
+
+
+def _price_scope(instrument, timeframe, symbol):
+    if not isinstance(instrument, dict) or instrument.get('kind') != 'index' or _KEYS.get(instrument.get('instrument_key')) != symbol:
+        return f'Supported spot index: {symbol}.'
+    if timeframe not in ('1m', '5m'):
+        return 'Requires closed 1-minute spot inputs.'
+    return None
 
 
 def _frame(bars):
@@ -92,19 +116,130 @@ def _marker(kind, t, price, direction, text, reasons=None):
             'text': text, 'reasons': reasons or []}
 
 
-def analyze_closed_bars(bars, instrument, timeframe, strategy_id=None):
+def _strategy_marker(plugin, row, signal):
+    entry = float(row.close)
+    sign = 1 if signal.direction == 'CE' else -1
+    return {**_marker(plugin.id, int(row.ts // 1000), entry, signal.direction, plugin.name, signal.reasons),
+            'entry': entry, 'stop': entry - sign * signal.spot_stop_pts,
+            'target': entry + sign * signal.spot_target_pts, 'time_stop_minutes': signal.time_stop_minutes}
+
+
+def _attach_preview_flow(frame, flow, columns):
+    # Join exact decision timestamps; an earlier minute or the opposite option
+    # leg cannot stand in for a missing print. Ambiguous minutes are unknown.
+    if flow is None or 'ts' not in flow:
+        return frame.assign(**dict.fromkeys(columns, float('nan')))
+    unique = flow.drop_duplicates('ts', keep=False).set_index('ts')
+    aligned = unique.reindex(index=frame['ts'], columns=columns).apply(pd.to_numeric, errors='coerce')
+    return frame.assign(**{col: aligned[col].to_numpy(dtype=float, na_value=float('nan'))
+                           for col in columns})
+
+
+def _replay_strategy(frame, plugin, symbol, flow, from_time=0, evaluated=None):
+    params = plugin.default_params()
+    uses_flow = plugin.id == AtmPremiumFlowScalp.id
+    if uses_flow:
+        frame = _attach_preview_flow(frame, flow, plugin.required_data)
+    # Both reviewed session_precompute implementations are causal at each row:
+    # trailing ATR ranks for VWAP, and chronological admissions for ATM Flow.
+    # Reusing that work avoids rerunning the session budget for each prefix.
+    extras = plugin.session_precompute(frame, params)
+    signals = []
+    reason = None
+    status = 'ready'
+    session_strategy = plugin.id in REPLAY_IDS
+    # Same rolling warm-up/gap contract used by the legacy Fibonacci/SMC preview.
+    warm = frame.gap_before.rolling(60, min_periods=60).sum().eq(0) if not session_strategy else None
+    for day, group in frame.groupby('session_date', sort=False):
+        spec = session_spec(day, 'spot')
+        open_ts = int(group.iloc[0]['dt'].normalize().timestamp() * 1000) + spec.open_min * 60_000
+        continuous = True
+        for minute, (i, row) in enumerate(group.iterrows()):
+            reason = None
+            status = 'ready'
+            # VWAP and ATM admission budgets both require the session prefix.
+            continuous = continuous and row.ts == open_ts + minute * 60_000
+            if row.ts < from_time * 1000:
+                continue
+            if not spec.expected_candles or (session_strategy and not continuous):
+                status, reason = 'waiting', 'Waiting for complete 1-minute spot candles from the session open.'
+                continue
+            if row.in_cas_window:
+                status, reason = 'unavailable', 'Preview is unavailable during the closing auction.'
+                continue
+            if uses_flow and not all(math.isfinite(row[c]) for c in plugin.required_data):
+                status, reason = 'waiting', 'Waiting for ATM option data: both call and put candles and usable volume and open-interest baselines are required.'
+                continue
+            if not session_strategy and not warm.iloc[i]:
+                status, reason = 'waiting', 'Requires 60 closed candles without an intraday gap.'
+                continue
+            ready_inputs = ('adx', 'atr', 'vwap') if uses_flow else ('atr', 'rsi', 'vwap') if session_strategy else ()
+            if i == 0 or not all(math.isfinite(row[c]) for c in ready_inputs):
+                status, reason = 'waiting', 'Waiting for closed candles to warm up strategy indicators.'
+                continue
+            ctx = build_eval_ctx(history_df=frame.iloc[:i + 1], i=i, instrument=symbol,
+                                 session_date=day, session_extras=extras)
+            signal = validate_signal(plugin.evaluate(row, frame.iloc[i - 1], params, ctx))
+            if evaluated is not None:
+                evaluated.add(int(row.ts // 1000))
+            if signal.direction != 'NONE' and not signal.blockers:
+                signals.append(_strategy_marker(plugin, row, signal))
+    return {'status': status, 'reason': reason, 'signals': signals}
+
+
+def research_strategies(bars, instrument, ids, from_time, option_flow=None):
+    """Evaluate all selected plugins against one enriched minute series."""
+    valid = {s['id']: s for s in analysis_catalog(instrument, '1m')['strategies']}
+    frame = _frame(bars)
+    if not frame.empty:
+        frame = precompute_all_indicators(frame)
+    results = []
+    for sid in ids:
+        item = valid.get(sid)
+        result = {'id': sid, 'signal_mode': 'snapshot', 'signals': [], 'status': 'unavailable',
+                  'reason': (item or {}).get('reason') or 'Unsupported chart research strategy.'}
+        if item and item['available']:
+            if sid in _OPTIMIZED:
+                result.update(chart_optimized.evaluate(_OPTIMIZED[sid], frame, from_time))
+            elif sid in PRICE_STRATEGIES:
+                result.update(evaluate_price_strategy(_KEYS[instrument['instrument_key']], sid, bars, from_time))
+            elif frame.empty:
+                result.update(status='waiting', reason='Waiting for closed 1-minute candles.')
+            else:
+                evaluated = set()
+                result.update(_replay_strategy(frame, _STRATEGIES[sid], _KEYS[instrument['instrument_key']],
+                                               option_flow, from_time, evaluated))
+                result['_evaluated'] = evaluated
+        results.append(result)
+    return results
+
+
+def analyze_closed_bars(bars, instrument, timeframe, strategy_id=None, *, option_flow=None):
     frame = _frame(bars)
     overlays = {k: _empty() for k in _OVERLAYS}
     overlays['volume_imbalance']['warnings'].append('Unavailable: order-flow data is not supplied by chart candles.')
     strategy = {'id': strategy_id, 'status': 'not_selected', 'reason': None, 'signals': []}
+    if strategy_id in REPLAY_IDS or strategy_id in PRICE_STRATEGIES:
+        strategy['signal_mode'] = 'snapshot'
     warnings = []
     if strategy_id:
-        strategy.update(status='unavailable', reason='Strategy is not in the reviewed candle-only preview allowlist.')
+        strategy.update(status='unavailable', reason='Strategy is not in the reviewed chart preview allowlist.')
         if strategy_id in _UNAVAILABLE: strategy['reason'] = _UNAVAILABLE[strategy_id][1]
+        elif strategy_id in _OPTIMIZED:
+            strategy['reason'] = _price_scope(instrument, timeframe, _OPTIMIZED[strategy_id].symbol)
+            if strategy['reason'] is None and timeframe != '1m':
+                strategy['reason'] = 'Requires closed 1-minute spot inputs.'
         elif strategy_id in _STRATEGIES: strategy['reason'] = _scope(instrument, timeframe, _STRATEGIES[strategy_id])
+        elif strategy_id in PRICE_STRATEGIES:
+            strategy['reason'] = _price_scope(instrument, timeframe, PRICE_STRATEGIES[strategy_id][0])
+            if strategy['reason'] is None and timeframe != '1m':
+                strategy['reason'] = 'Requires closed 1-minute spot inputs.'
     if frame.empty:
         warnings.append('No closed candles available.')
-        if strategy_id and strategy['reason'] is None: strategy['reason'] = 'Insufficient closed candles.'
+        if strategy_id and strategy['reason'] is None:
+            strategy['reason'] = 'Insufficient closed candles.'
+            if strategy_id in REPLAY_IDS or strategy_id in PRICE_STRATEGIES:
+                strategy['status'] = 'waiting'
         return {'overlays': overlays, 'strategy': strategy, 'warnings': warnings}
     segment = 'options' if instrument.get('kind') in ('option', 'future') else 'spot'
     if timeframe == '1m':
@@ -183,7 +318,18 @@ def analyze_closed_bars(bars, instrument, timeframe, strategy_id=None):
         overlays['premium_discount']['warnings'].append(f"Current swing range: {last['range_state']} ({last['premium_discount_pct']:.1f}).")
     else:
         overlays['premium_discount']['warnings'].append('Swing range unavailable.')
-    if strategy_id in _STRATEGIES and strategy['reason'] is None:
+    if strategy_id in _OPTIMIZED and strategy['reason'] is None:
+        result = chart_optimized.evaluate(_OPTIMIZED[strategy_id], enriched)
+        result.pop('_evaluated')
+        strategy.update(result)
+    elif strategy_id in PRICE_STRATEGIES and strategy['reason'] is None:
+        result = evaluate_price_strategy(_KEYS[instrument['instrument_key']], strategy_id, bars)
+        result.pop('_evaluated')
+        strategy.update(result)
+    elif strategy_id in REPLAY_IDS and strategy['reason'] is None:
+        strategy.update(_replay_strategy(enriched, _STRATEGIES[strategy_id],
+                                         _KEYS[instrument['instrument_key']], option_flow))
+    elif strategy_id in _STRATEGIES and strategy['reason'] is None:
         # Reject recent intra-session holes and auction bars instead of claiming
         # preview parity with a partial or frozen price series.
         tail = enriched.tail(60)
@@ -197,8 +343,8 @@ def analyze_closed_bars(bars, instrument, timeframe, strategy_id=None):
             signal = validate_signal(s.evaluate(last, enriched.iloc[i-1], params, ctx))
             strategy.update(status='ready', reason=None)
             if signal.direction != 'NONE' and not signal.blockers:
-                strategy['signals'].append(_marker(strategy_id, int(last.ts / 1000), last.close, signal.direction,
-                    s.name, signal.reasons))
+                strategy['signals'].append(_strategy_marker(s, last, signal))
             elif signal.blockers:
                 strategy['reason'] = '; '.join(signal.blockers)
-    return {'overlays': overlays, 'strategy': strategy, 'warnings': warnings}
+    return {'overlays': overlays, 'strategy': strategy, 'warnings': warnings,
+            'live_structure': live_structure(bars, instrument, timeframe)}

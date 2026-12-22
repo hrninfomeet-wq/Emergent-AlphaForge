@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional, Union
 from pydantic import BaseModel, Field, field_validator
 
 from app.entry_window import DEFAULT_ENTRY_END, DEFAULT_ENTRY_START
+from app.dte import validate_dte_selection
 from app.option_data_planner import DEFAULT_LEGS
 from app.upstox_stream import DEFAULT_STREAM_MODE
 from app.data_hygiene import DEFAULT_SAMPLE_INTERVAL_MIN as HYGIENE_DEFAULT_SAMPLE
@@ -68,6 +69,7 @@ class OptionBacktestReq(BaseModel):
     # days before the nearest expiry. Lets the user test a strategy on, e.g.,
     # expiry-day only (0) or the 0-2 DTE buying window ([0, 1, 2]).
     dte_filter: Optional[Union[str, int, List[Union[str, int]]]] = None
+    _validate_dte = field_validator("dte_filter", mode="before")(validate_dte_selection)
     # Rupee cost model (brokerage + STT + charges + % bid-ask spread). Opt-in;
     # when omitted/disabled the backtest reports gross premium P&L as before.
     cost_config: Optional[Dict[str, Any]] = None
@@ -178,6 +180,12 @@ class SurvivalConfigReq(BaseModel):
     min_oos_folds: str = "all"         # "all" | "majority"
 
 
+def _validate_option_days(config):
+    if config is not None:
+        validate_dte_selection(config.get("dte_filter"))
+    return config
+
+
 class OptimizerStartReq(BaseModel):
     instrument: str = "NIFTY"
     mode: str = "SCALP"
@@ -230,6 +238,7 @@ class OptimizerStartReq(BaseModel):
     # also defaults for requests that omit the block entirely, so it would switch
     # on option pairing for every spot-only backtest.)
     option_config: Optional[Dict[str, Any]] = None
+    _validate_days = field_validator("option_config")(_validate_option_days)
     survival_config: Optional[SurvivalConfigReq] = None
     # Opt-in multi-core: parallel TPE trial workers. 1 = sequential (default, byte-identical).
     # Bayesian-only; clamped to cpu-1 and the AF_OPT_WORKERS env cap. Experimental /
@@ -294,6 +303,7 @@ class WfoStartReq(BaseModel):
     # optimizer re-rank's option_config shape.
     option_aware: bool = False
     option_config: Optional[Dict[str, Any]] = None
+    _validate_days = field_validator("option_config")(_validate_option_days)
     # Entry-time window (IST HH:MM); live-effective 09:25–14:50 by default (O6),
     # threaded into every per-window run_backtest so OOS folds exclude un-takeable
     # 14:50–15:00 entries too.

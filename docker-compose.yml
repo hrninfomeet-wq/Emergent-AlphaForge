@@ -71,6 +71,30 @@ services:
     healthcheck:
       disable: true
 
+  book-paper:
+    # A single sampled-quote observer, outside the broker process. Only Mongo
+    # market data and the comparison journals. No OAuth, mounts or host port.
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args:
+        ALPHAFORGE_BUILD_REVISION: "${ALPHAFORGE_BUILD_REVISION:-}"
+        ALPHAFORGE_BUILD_DIRTY: "${ALPHAFORGE_BUILD_DIRTY:-}"
+    container_name: alphaforge_book_paper
+    restart: unless-stopped
+    command: ["uvicorn", "app.book_paper:api", "--host", "0.0.0.0", "--port", "8010", "--no-access-log"]
+    environment:
+      MONGO_URL: mongodb://mongo:27017
+      DB_NAME: alphaforge
+    depends_on:
+      mongo:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8010/api/charts/orderflow-forward"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
   frontend:
     build:
       context: .

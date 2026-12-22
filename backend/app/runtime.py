@@ -25,7 +25,7 @@ from app.regime import classify_regime_series
 from app.strategies.base import get_registry
 from app.backtest import run_backtest
 from app.option_backtest import simulate_paired_option_trades, preflight_trade_pairs
-from app.dte import compute_dte, normalize_dte_filter
+from app.dte import compute_dte, normalize_dte_filter, premium_sessions
 from app.vix import VIX_INSTRUMENT, vix_instrument_key, annotate_trades_with_vix
 from app.option_data_planner import build_option_warehouse_plan
 from app.option_warehouse_jobs import run_option_warehouse_fetch_job
@@ -1184,10 +1184,9 @@ async def _deployment_evaluator_loop() -> None:
                 await _auto_follow_option_stream(min_radius=OPTION_CHAIN_BASELINE_RADIUS)
 
             # Keep the baseline ATM-band option universe subscribed so the option
-            # chain + paper marks always have fresh premiums. Idempotent: restarts
-            # only when the band drifts. Runs once per fresh bar (~once/min).
+            # chain + paper marks have fresh premiums as the band moves.
             stream_follow = await _auto_follow_option_stream(min_radius=OPTION_CHAIN_BASELINE_RADIUS)
-            if stream_follow.get("restarted"):
+            if stream_follow.get("updated"):
                 log.info("option stream auto-follow (market-hours baseline): %s", stream_follow)
         except asyncio.CancelledError:
             log.info("Deployment evaluator loop cancelled")
@@ -1828,6 +1827,7 @@ async def _run_paired_option_backtest(
         if loaded is None:
             return None
         spot_df, option_candles, contracts = loaded
+        spot_df, session_filter = premium_sessions(spot_df, contracts, config.dte_filter)
         # Starting capital comes from the option form's sizing block. Omitting it
         # left dispatch_full_backtest on its 200_000 default, so the Account
         # (rupee) card, Return %, Max DD % and the Highest/Lowest Acct Value KPIs
@@ -1889,7 +1889,7 @@ async def _run_paired_option_backtest(
                 # so a truncated premium load looked identical to a complete one.
                 "candles_capped": bool(
                     getattr(option_candles, "attrs", {}).get("candles_capped", False)),
-                "source": "premium_trigger_dispatch", "auto_fetch": False, "dte_filter": None,
+                "source": "premium_trigger_dispatch", "auto_fetch": False, "dte_filter": session_filter,
             }
             return pm_result
         # cfg didn't validate (e.g. no momentum trigger set) -> fall through to the
@@ -2184,6 +2184,7 @@ async def _option_preflight_report(req: BacktestReq) -> Dict[str, Any]:
         if loaded is None:
             raise HTTPException(400, f"Insufficient spot candles for {req.instrument.upper()} in the window.")
         spot_df, option_candles, contracts = loaded
+        spot_df, session_filter = premium_sessions(spot_df, contracts, config.dte_filter)
         pm = await asyncio.to_thread(
             run_premium_momentum_backtest,
             spot_df=spot_df, option_candles=option_candles, contracts=contracts,
@@ -2198,6 +2199,7 @@ async def _option_preflight_report(req: BacktestReq) -> Dict[str, Any]:
             "enabled": True,
             "dispatch": "premium_trigger_config",
             "instrument": req.instrument.upper(),
+            "dte_filter": session_filter,
             # Panel-compatible fields — for a premium-native run these are
             # SESSIONS, not per-signal pairings (one lock decision per session).
             "total_spot_trades": total,
@@ -2624,16 +2626,9 @@ async def _auto_follow_option_stream(min_radius: int = 0) -> Dict[str, Any]:
     with no deployments (so the option-chain snapshot and paper marks always have
     fresh premiums during market hours).
 
-    Derives the needed strike radius from the deployments' moneyness policies
-    (`radius_for_deployments`), floored at `min_radius`, and restarts the
-    read-only stream with the refreshed universe. Upstox captures subscriptions
-    at connect time, so a restart is the only way to widen coverage.
-
-    Idempotent: when the live subscription already covers every desired option
-    key, it does NOT restart (a restart briefly drops the WS). Best-effort by
-    design: only acts when Upstox is connected and the stream is already running;
-    any failure is reported, never raised — a deployment must never fail to
-    create because the stream couldn't restart.
+    Derives the strike radius from deployment policies and updates subscriptions
+    on the existing connection. Failures are reported and retried on the next
+    pass so market-data updates cannot block deployment creation.
     """
     try:
         status = await upstox_client.get_connection_status()
@@ -2682,24 +2677,10 @@ async def _auto_follow_option_stream(min_radius: int = 0) -> Dict[str, Any]:
         ]))
         if not option_keys:
             return {"restarted": False, "reason": "no_option_keys", "radius": radius}
-        # Idempotent: skip the (disruptive) restart when every desired option key
-        # is already subscribed. As the ATM band drifts intraday, missing keys
-        # trigger a re-center restart automatically.
-        stream_status = upstox_stream_manager.status()
-        # A temporary chart lease cannot satisfy a deployment's subscription
-        # ownership: closing that chart must not remove its execution feed.
-        current_keys = set(stream_status.get("execution_instrument_keys",
-                                             stream_status.get("instrument_keys")) or [])
-        if set(option_keys).issubset(current_keys):
-            return {"restarted": False, "reason": "already_covered", "radius": radius, "option_keys": len(option_keys)}
         stream_keys = list(dict.fromkeys([*_default_stream_instrument_keys(), *option_keys]))
-        await upstox_stream_manager.stop()
-        await upstox_stream_manager.start(
-            instrument_keys=stream_keys, mode=DEFAULT_STREAM_MODE, persist=True,
-        )
-        log.info("option stream auto-follow: restarted with %d keys (radius=%d, %d live-position)",
-                 len(stream_keys), radius, len(live_keys))
-        return {"restarted": True, "radius": radius, "option_keys": len(option_keys),
+        updated = await upstox_stream_manager.update_baseline(stream_keys)
+        return {"restarted": False, "updated": updated, "reason": "updated" if updated else "already_covered",
+                "radius": radius, "option_keys": len(option_keys),
                 "live_position_keys": len(live_keys)}
     except Exception as exc:  # never block deployment lifecycle on stream issues
         log.exception("option stream auto-follow failed")
@@ -2774,7 +2755,8 @@ _OAUTH_STATES: Dict[str, float] = {}
 
 
 def _default_stream_instrument_keys() -> List[str]:
-    keys: List[str] = []
+    from app.instruments import AUX_INSTRUMENT_KEYS
+    keys: List[str] = [AUX_INSTRUMENT_KEYS["INDIAVIX"]]
     for item in DEFAULT_ITEMS:
         if item.get("source") == "upstox" and item.get("instrument_key"):
             keys.append(str(item["instrument_key"]))
@@ -3123,7 +3105,7 @@ async def _run_catch_up_chain(
     # compatibility but the band needs neither.)
     try:
         window_start = default_scope_start()
-        plan = await build_band_fetch_plan(db, instrument, window_start, to_date, legs=legs)
+        plan = await build_band_fetch_plan(db, instrument, window_start, to_date, legs=legs, resolve_contracts=True)
         chunk_days = 5
         await db.warehouse_runs.update_one(
             {"id": options_run_id},
@@ -3366,7 +3348,7 @@ async def _run_historical_range_chain(
     # chain uses the rolling window here; a historical ingest targets exactly
     # what the user asked for).
     try:
-        plan = await build_band_fetch_plan(db, instrument, from_date, to_date, legs=legs)
+        plan = await build_band_fetch_plan(db, instrument, from_date, to_date, legs=legs, resolve_contracts=True)
         chunk_days = 5
         await db.warehouse_runs.update_one(
             {"id": options_run_id},
@@ -3507,6 +3489,7 @@ async def _hygiene_submit_option_candles(action: Dict[str, Any]) -> str:
         action["from_date"],
         action["to_date"],
         legs=list(action.get("legs") or HYGIENE_DEFAULT_LEGS),
+        resolve_contracts=True,
     )
     return await submit_band_fetch_run(inst, plan)
 

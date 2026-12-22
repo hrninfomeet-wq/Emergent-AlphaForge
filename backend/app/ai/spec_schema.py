@@ -23,6 +23,16 @@ class Condition(BaseModel):
     label: Optional[str] = None     # human-readable reason text (optional)
 
 
+class EntryGroup(BaseModel, extra="forbid"):
+    """One complete setup. A side can match any of its setups."""
+    all_of: List[Condition] = Field(min_length=1)
+
+
+# Keep the flat AND representation for existing clients. Separate list types
+# reject a mixture of grouped and ungrouped conditions on the same side.
+EntryRules = Union[List[Condition], List[EntryGroup]]
+
+
 class ParamSpec(BaseModel):
     name: str
     type: Literal["int", "float", "bool"]
@@ -48,8 +58,8 @@ class StrategySpec(BaseModel):
     supported_modes: List[str] = Field(default_factory=lambda: ["SCALP", "INTRADAY"])
     supported_timeframes: List[str] = Field(default_factory=lambda: ["1m", "3m", "5m"])
     params: List[ParamSpec] = Field(default_factory=list)
-    entry_ce: List[Condition] = Field(default_factory=list)   # ALL must hold to fire CE
-    entry_pe: List[Condition] = Field(default_factory=list)   # ALL must hold to fire PE
+    entry_ce: EntryRules = Field(default_factory=list)
+    entry_pe: EntryRules = Field(default_factory=list)
     gate_skip_regimes: List[str] = Field(default_factory=list)  # e.g. ["CHOP","VOLATILE_CHOP"]
     cooldown_bars: int = 0
     exits: ExitSpec = Field(default_factory=ExitSpec)

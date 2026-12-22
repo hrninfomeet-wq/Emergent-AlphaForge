@@ -57,7 +57,8 @@ def option_fetch_tasks_from_plan(plan: Dict[str, Any], fetch_missing_only: bool 
 
 
 async def persist_option_candles_bulk(
-    db: Any, df: pd.DataFrame, *, retrieval_run_id: str | None = None
+    db: Any, df: pd.DataFrame, *, retrieval_run_id: str | None = None,
+    verify_identity: bool = False,
 ) -> Dict[str, int]:
     """Bulk upsert candles by immutable contract identity and timestamp."""
     from pymongo import UpdateOne
@@ -94,10 +95,15 @@ async def persist_option_candles_bulk(
             "last_retrieved_at": refreshed_at,
             "retrieval_run_id": retrieval_run_id or row.get("retrieval_run_id"),
         }
+        match = {k: doc[k] for k in ("instrument_key", "expiry_date", "ts")}
+        if verify_identity:
+            match.update({k: doc[k] for k in ("underlying", "strike", "side")})
+            # Legacy rows can lack the dated key; the rest of their identity
+            # must agree before an intraday refresh can update them.
+            match["contract_key"] = {"$in": [None, doc["contract_key"]]}
         ops.append(
             UpdateOne(
-                {"instrument_key": doc["instrument_key"],
-                 "expiry_date": doc["expiry_date"], "ts": doc["ts"]},
+                match,
                 {"$set": doc, "$setOnInsert": {"first_ingested_at": refreshed_at}},
                 upsert=True,
             )
@@ -197,9 +203,10 @@ async def run_option_warehouse_fetch_job(
         )
         await asyncio.sleep(0.15)
 
-    if failed and totals["total_fetched"] > 0:
+    unresolved = plan.get("unresolved_contracts") or []
+    if (failed or unresolved) and totals["total_fetched"] > 0:
         status = "partial"
-    elif failed:
+    elif failed or unresolved:
         status = "failed"
     elif not tasks or totals["total_fetched"] <= 0:
         status = "empty"
@@ -211,6 +218,10 @@ async def run_option_warehouse_fetch_job(
         {"$set": {
             **totals,
             "status": status,
+            **({"unresolved_contract_count": len(unresolved),
+                "contract_lookup_errors": plan.get("contract_lookup_errors") or {},
+                "error": f"Could not resolve {len(unresolved)} required contract(s) from the dated option master."}
+               if unresolved else {}),
             "progress_pct": 100,
             "failed": failed[:200],
             "fetched": fetched[-200:],

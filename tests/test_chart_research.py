@@ -162,6 +162,39 @@ def test_expiry_separates_journals_and_daily_close_is_session_end():
     assert candle_end(BASE, '1d') == int(datetime(2026, 11, 5, 15, 30, tzinfo=IST).timestamp())
 
 
+@pytest.mark.asyncio
+async def test_atm_replay_refreshes_late_option_data_even_with_unchanged_spot():
+    now = [BASE + 3610]
+    reads = []
+    class History:
+        async def history(self, key, tf, *, before, limit):
+            assert limit == 1000
+            return {'instrument': INSTRUMENT, 'bars': bars(61), 'requested_at_ms': (BASE + 3610) * 1000}
+
+    async def load_flow(symbol, closed):
+        assert symbol == 'NIFTY' and len(closed) == 60
+        reads.append(symbol)
+        return len(reads)
+
+    def analyze(closed, instrument, timeframe, strategy, *, option_flow):
+        sigs = [{'time': closed[-1]['time']}] if option_flow == 2 else []
+        return {'overlays': {}, 'strategy': {'signals': sigs}, 'warnings': []}
+
+    service = ChartResearchService(history=History(), clock=lambda: now[0], analyzer=analyze,
+                                   option_flow_loader=load_flow)
+    args = ('NSE_INDEX|Nifty 50', '1m', 'atm_premium_flow_scalp')
+    first = await service.observe(*args)
+    assert first['strategy']['signals'] == []
+    assert first['strategy']['replay_from'] == BASE
+    await service.observe(*args)
+    assert len(reads) == 1
+    now[0] += 31
+    updated = await service.observe(*args)
+    assert updated['strategy']['signals'] == [{'time': first['closed_through']}]
+    with pytest.raises(ValueError, match='Historical pages'):
+        await service.observe(*args, before=BASE, forecast=True)
+
+
 def test_cached_forming_bar_cannot_mature_by_wall_clock_or_fetch_completion():
     history = {'bars': bars(61), 'requested_at_ms': (BASE + 3598) * 1000,
                'as_of_ms': (BASE + 3602) * 1000}

@@ -231,6 +231,9 @@ def test_cross_above_renders_and_fires():
     # no cross when prev is missing -> treat as no-cross
     sig2 = inst.evaluate(_row(close=101.0, ema9=99.0), pd.Series({}), params, {})
     assert sig2.direction == "NONE"
+    # Removing the final OR alternative makes a group a flat entry again.
+    # A missing previous right-hand indicator should still mean no cross.
+    assert inst.evaluate(_row(), {"close": 98}, params, {}).direction == "NONE"
 
 
 def test_only_set_exits_emitted():
@@ -239,6 +242,69 @@ def test_only_set_exits_emitted():
     assert "target_pct=0.5" in code
     assert "time_stop_minutes=20" in code
     assert "spot_target_pts" not in code.split("def evaluate")[1]
+
+
+def _alternatives():
+    return [
+        {"all_of": [
+            {"left": "close", "op": ">", "right": "ema9", "label": "trend"},
+            {"left": "rsi", "op": ">", "right": "param:rsi_thr", "label": "strength"},
+        ]},
+        {"all_of": [{"left": "close", "op": "cross_above", "right": "open", "label": "cross"}]},
+    ]
+
+
+@pytest.mark.parametrize("side", ["CE", "PE"])
+def test_grouped_entry_evaluates_alternatives_and_only_matched_labels(side):
+    entries = {"entry_ce": [], "entry_pe": []}
+    entries["entry_" + side.lower()] = _alternatives()
+    plugin = _compiled_class(_ema_rsi_spec(**entries))()
+    def evaluate(rsi, prev):
+        return plugin.evaluate(_row(open=99, rsi=rsi), pd.Series(prev), plugin.default_params(), {})
+    crossing = {"close": 98, "open": 99}
+    assert evaluate(40, {}).direction == "NONE"
+    assert evaluate(40, {"close": 98}).direction == "NONE"
+    assert evaluate(40, crossing).direction == side
+    assert evaluate(40, crossing).reasons == ["cross"]
+    assert evaluate(60, {}).reasons == ["trend", "strength"]
+    assert evaluate(60, crossing).reasons == ["trend", "strength", "cross"]
+
+
+def test_alternative_preserves_conflict_gate_exits_and_warmup():
+    plugin = _compiled_class(_ema_rsi_spec(entry_ce=_alternatives()))()
+    prev = pd.Series({"close": 98, "open": 99})
+    def evaluate(**values):
+        return plugin.evaluate(_row(**values), prev, plugin.default_params(), {})
+    assert evaluate(open=97, close=98, rsi=45).direction == "NONE"
+    assert evaluate(open=99, regime="CHOP").blockers == ["regime CHOP"]
+    assert evaluate(open=99).spot_target_pts == 30
+    assert evaluate(open=99, rsi=float("nan")).blockers == ["indicators warming up"]
+
+
+def test_grouped_plugin_in_backtest_uses_second_setup_only():
+    from app.backtest import run_backtest
+
+    plugin = _compiled_class(_ema_rsi_spec(entry_ce=_alternatives(), entry_pe=[]))()
+    times = pd.date_range("2026-12-21 10:00", periods=60, freq="min", tz="Asia/Kolkata")
+    bars = pd.DataFrame({
+        "ts": [int(t.timestamp()) for t in times], "ist_time": times.strftime("%H:%M"),
+        "open": 100, "close": 100, "high": 102, "low": 99, "ema9": 99, "rsi": 40,
+    })
+    bars.loc[10, "close"] = 101
+    result = run_backtest(bars, plugin, plugin.default_params())
+    assert result["signal_funnel"]["signals_fired"] == 1
+    assert result["trades"][0]["entry_ts"] == bars.loc[10, "ts"]
+    assert result["trades"][0]["reasons"] == ["cross"]
+
+
+def test_validate_later_group_and_refuse_empty_or_mixed_groups():
+    groups = _alternatives()
+    groups[1]["all_of"][0]["left"] = "bad_column"
+    with pytest.raises(ValueError, match=r"entry_ce\[1\].all_of\[0\].*bad_column"):
+        compile_spec(_ema_rsi_spec(entry_ce=groups))
+    for malformed in [[{"all_of": []}], [groups[0], groups[0]["all_of"][0]]]:
+        with pytest.raises(ValueError):
+            _ema_rsi_spec(entry_ce=malformed)
 
 
 def test_no_regime_block_when_empty():

@@ -557,3 +557,59 @@ def test_fetch_items_from_missing_pairs_empty():
     out = fetch_items_from_missing_pairs([], {}, underlying="NIFTY")
     assert out["items"] == []
     assert out["unresolved_contracts"] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(not os.getenv("AF_DISPOSABLE_MONGO_URL"), reason="needs disposable Mongo")
+async def test_partial_contract_chains_recover_and_preserve_reused_tokens(monkeypatch):
+    import uuid
+    from motor.motor_asyncio import AsyncIOMotorClient
+    from app import data_hygiene as hygiene, upstox_client
+    from app.option_contract_store import upsert_option_contracts
+
+    client = AsyncIOMotorClient(os.environ["AF_DISPOSABLE_MONGO_URL"])
+    db = client["test_band_repair_" + uuid.uuid4().hex]
+    archived, current = "2026-11-17", "2026-12-01"
+    def contract(expiry, strike, side, token):
+        return {"underlying": "NIFTY", "expiry_date": expiry, "strike": strike,
+                "side": side, "instrument_key": token, "source": "current_option_contract"}
+    old_token = "NSE_FO|100"
+    old = contract("2026-07-07", 24500, "PE", old_token)
+    first_seen = datetime(2026, 7, 1, tzinfo=timezone.utc)
+    try:
+        await db.option_contracts.create_index("instrument_key", unique=True)
+        await upsert_option_contracts(db, [old], fetched_at=first_seen)
+        # Each expiry already exists in the master but is missing its requested ATM leg.
+        await upsert_option_contracts(db, [contract(archived, 25100, "CE", "NSE_FO|1"),
+                                           contract(current, 25100, "CE", "NSE_FO|2")])
+        missing = [("2026-11-11", archived, "CE", 25000), ("2026-11-25", current, "PE", 25000)]
+        monkeypatch.setattr(hygiene, "missing_band_pairs", lambda *a, **k: missing)
+        monkeypatch.setattr(hygiene, "_today_ist_iso", lambda: "2026-11-25")
+        expired = AsyncMock(return_value=[contract(archived, 25000, "CE", "NSE_FO|90|17-11-2026")])
+        active = AsyncMock(side_effect=RuntimeError("provider unavailable"))
+        monkeypatch.setattr(upstox_client, "fetch_expired_option_contracts", expired)
+        monkeypatch.setattr(upstox_client, "fetch_option_contracts", active)
+
+        async def plan(repair=False):
+            return await hygiene.build_band_fetch_plan(db, "NIFTY", "2026-11-01", "2026-11-25", resolve_contracts=repair)
+        assert len((await plan())["unresolved_contracts"]) == 2
+        active.assert_not_called()
+        partial = await plan(True)
+        assert len(partial["items"]) == 1 and partial["contract_lookup_errors"] == {current: "provider unavailable"}
+        active.side_effect = None
+        active.return_value = [contract(current, 25000, "PE", old_token),
+                               {**contract(current, 25000, "PE", "BSE_FO|3"), "underlying": "SENSEX"}]
+        complete = await plan(True)
+        assert complete["unresolved_contracts"] == []
+        assert {(r["instrument_key"], tuple(r["fetch_dates"])) for r in complete["items"]} == {
+            ("NSE_FO|90|17-11-2026", ("2026-11-11",)), (old_token, ("2026-11-25",))}
+        repeat = await plan(True)
+        assert repeat["items"] == complete["items"]
+        assert expired.await_count == 1 and active.await_count == 2
+        previous = await db.option_contracts.find_one({"instrument_key": old_token + "|07-07-2026"})
+        assert previous["strike"] == 24500 and previous["first_seen_at"].date() == first_seen.date()
+        assert (await db.option_contracts.find_one({"instrument_key": old_token}))["first_seen_at"] > previous["first_seen_at"]
+        assert await db.option_contracts.count_documents({"underlying": "SENSEX"}) == 0
+    finally:
+        await client.drop_database(db.name)
+        client.close()

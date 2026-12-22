@@ -6,7 +6,8 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import pandas as pd
 
-from app.session_spec import LEGACY_SESSION_CANDLES, OPTIONS, expected_candle_count
+from app.nse_calendar import is_trading_day
+from app.session_spec import CAS_REVISED_ISO, LEGACY_SESSION_CANDLES, OPTIONS, expected_candle_count, session_spec
 
 # Pre-2026-08-03 value. Prefer `expected_candle_count(date, OPTIONS)` — the
 # derivatives session runs to 15:40 from that date, so a complete contract-day is
@@ -33,7 +34,7 @@ def _weekday_counts(start_date: str, end_date: str, expected_per_day: Optional[i
     counts: Dict[str, int] = {}
     cur = start
     while cur <= end:
-        if cur.weekday() < 5:
+        if cur.weekday() < 5 or is_trading_day(cur.isoformat()):
             iso = cur.isoformat()
             counts[iso] = (
                 expected_per_day if expected_per_day is not None
@@ -61,13 +62,16 @@ def summarize_option_audit(
             continue
         expiry_date = str(contract.get("expiry_date") or "")
         usable_dates = [date_str for date_str in expected_dates if not expiry_date or date_str <= expiry_date]
-        expected_total = sum(int(expected_date_counts.get(date_str, 0) or 0) for date_str in usable_dates)
+        expected_total = 0
 
         days: List[Dict[str, Any]] = []
         complete_days = missing_days = incomplete_days = 0
         stored_total = 0
         for date_str in usable_dates:
             expected = int(expected_date_counts.get(date_str, 0) or 0)
+            if date_str == expiry_date and date_str >= CAS_REVISED_ISO:
+                expected = min(expected, session_spec(date_str, OPTIONS, index_expiry=expiry_date).expected_candles)
+            expected_total += expected
             stored = int(option_counts.get((instrument_key, date_str), 0) or 0)
             stored_total += stored
             if stored <= 0:
@@ -157,18 +161,6 @@ def summarize_option_audit(
     return {"summary": summary, "items": items}
 
 
-async def _index_expected_date_counts(db: Any, underlying: str, start_ts: int, end_ts: int) -> Dict[str, int]:
-    rows = await db.candles_1m.find(
-        {"instrument": underlying.upper(), "ts": {"$gte": int(start_ts), "$lte": int(end_ts)}},
-        {"_id": 0, "ts": 1},
-    ).sort("ts", 1).to_list(length=1000000)
-    counts: Dict[str, int] = {}
-    for row in rows:
-        date_str = _ts_to_ist_date(int(row["ts"]))
-        counts[date_str] = counts.get(date_str, 0) + 1
-    return counts
-
-
 async def _option_counts(db: Any, instrument_keys: List[str], start_ts: int, end_ts: int) -> Dict[Tuple[str, str], int]:
     if not instrument_keys:
         return {}
@@ -222,9 +214,7 @@ async def audit_option_data(
 
     start_date = _ts_to_ist_date(start_ts)
     end_date = _ts_to_ist_date(end_ts)
-    expected_counts = await _index_expected_date_counts(db, underlying, start_ts, end_ts)
-    if not expected_counts:
-        expected_counts = _weekday_counts(start_date, end_date)
+    expected_counts = _weekday_counts(start_date, end_date)
 
     instrument_keys = [str(contract.get("instrument_key")) for contract in contracts if contract.get("instrument_key")]
     counts = await _option_counts(db, instrument_keys, start_ts, end_ts)

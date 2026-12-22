@@ -36,7 +36,7 @@ def test_upsert_option_contracts_uses_instrument_key_and_stamps_sync_time():
     assert result == {"upserted": 1, "skipped": 1}
     assert db.option_contracts.calls == [
         {
-            "query": {"instrument_key": "NSE_FO|1"},
+            "query": {"instrument_key": "NSE_FO|1", "expiry_date": "2026-05-26"},
             "update": {
                 "$set": {
                     "instrument_key": "NSE_FO|1",

@@ -9,7 +9,9 @@ from app.chart_positions import build_chart_positions
 from app.chart_stream import ChartCandleAccumulator, chart_event_stream, stream_state
 from app.upstox_stream import UpstoxMarketStreamManager
 
-NOW = 1_800_000_030_000
+from datetime import datetime
+
+NOW = int(datetime.fromisoformat("2026-11-02T11:15:30+05:30").timestamp() * 1000)
 INSTRUMENT = {"instrument_key": "NSE_FO|123", "symbol": "NIFTY NOV CONTRACT", "kind": "option",
               "segment": "NSE_FO", "exchange_token": "123", "expiry": "2026-11-03"}
 
@@ -221,13 +223,18 @@ def test_chart_routes_only_write_preferences_or_research_and_validate_timeframe(
     from app.routers import charts
     app = FastAPI()
     app.include_router(charts.api)
-    writes = [(route.path, route.methods) for route in charts.api.routes if route.methods != {"GET"}]
-    assert writes == [("/charts/watchlist", {"PUT"}), ("/charts/analysis/observe", {"POST"})]
+    # Replay accepts a structured POST body but never journals the reconstruction.
+    non_reads = [(route.path, route.methods) for route in charts.api.routes if route.methods != {"GET"}]
+    assert non_reads == [("/charts/watchlist", {"PUT"}), ("/charts/analysis/observe", {"POST"}),
+                         ("/charts/analysis/replay", {"POST"})]
     async def run():
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://chart.test") as client:
             result = await client.get("/charts/history", params={"instrument_key": INSTRUMENT["instrument_key"], "timeframe": "0m"})
             assert result.status_code == 422
             assert (await client.post("/charts/positions")).status_code == 405
+            assert (await client.post("/charts/premium-signals")).status_code == 405
+            assert (await client.get("/charts/premium-signals", params={
+                "instrument_key": "NSE_FO|42", "timeframe": "1m"})).status_code == 422
             rejected = await client.post('/charts/analysis/observe', json={'instrument_key': 'NIFTY', 'timeframe': '1m', 'place_order': True})
             assert rejected.status_code == 422
     asyncio.run(run())

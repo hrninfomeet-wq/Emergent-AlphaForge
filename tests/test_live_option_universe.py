@@ -191,6 +191,6 @@ def test_market_hours_loop_wires_baseline_option_stream_follow():
     assert "OPTION_CHAIN_BASELINE_RADIUS = 3" in server
     # The market-hours loop calls auto-follow with that baseline floor.
     assert "_auto_follow_option_stream(min_radius=OPTION_CHAIN_BASELINE_RADIUS)" in server
-    # Auto-follow takes a min_radius floor and is idempotent (skips redundant restarts).
+    # Auto-follow takes a min_radius floor and adjusts subscriptions in place.
     assert "async def _auto_follow_option_stream(min_radius: int = 0)" in server
-    assert "already_covered" in server
+    assert "await upstox_stream_manager.update_baseline(stream_keys)" in server

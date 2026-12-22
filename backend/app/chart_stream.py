@@ -138,10 +138,11 @@ def tick_age_ms(tick, now_ms):
 
 
 class ChartCandleAccumulator:
-    def __init__(self, instrument_key, timeframe, bars=(), *, bucket=None, as_of_ms=0):
+    def __init__(self, instrument_key, timeframe, bars=(), *, bucket=None, as_of_ms=0, instrument=None):
         if bucket is None:
             from app.chart_data import chart_bucket_time
             bucket = chart_bucket_time
+        self.instrument = instrument
         self.key = instrument_key
         self.timeframe = timeframe
         self.bucket = bucket
@@ -158,7 +159,12 @@ class ChartCandleAccumulator:
             return None
         if stamp <= self.history_as_of_ms or stamp < self.last_trade_ms:
             return None  # A delayed trade cannot move the current close backwards.
-        at = self.bucket(int(stamp // 1000), self.timeframe)
+        seconds = int(stamp // 1000)
+        if self.instrument is not None:
+            from app.chart_data import in_chart_session
+            if not in_chart_session(seconds, self.instrument):
+                return None
+        at = self.bucket(seconds, self.timeframe)
         if self.bars and at < max(self.bars):
             return None
         self.last_trade_ms = stamp
@@ -195,7 +201,7 @@ async def chart_event_stream(*, manager, instrument, timeframe, history_loader,
     try:
         lease = await manager.acquire_chart_instrument(key)
         history = await history_loader(key, timeframe=timeframe, limit=600)
-        candle = ChartCandleAccumulator(key, timeframe, history.get("bars") or [], as_of_ms=history.get("as_of_ms"))
+        candle = ChartCandleAccumulator(key, timeframe, history.get("bars") or [], as_of_ms=history.get("as_of_ms"), instrument=instrument)
         initial = stream_state(manager, key, timeframe, now_ms())
         initial["warnings"] += history.get("warnings") or []
         initial["history_as_of_ms"] = candle.history_as_of_ms
@@ -227,14 +233,14 @@ async def chart_event_stream(*, manager, instrument, timeframe, history_loader,
                 # Re-seed server extrema too: browser-only reconciliation could
                 # otherwise be overwritten by an incomplete server candle.
                 history = await history_loader(key, timeframe=timeframe, limit=600)
-                candle = ChartCandleAccumulator(key, timeframe, history.get("bars") or [], as_of_ms=history.get("as_of_ms"))
+                candle = ChartCandleAccumulator(key, timeframe, history.get("bars") or [], as_of_ms=history.get("as_of_ms"), instrument=instrument)
             # The browser periodically refreshes the same shared history cache.
             # Adopt that authoritative correction before publishing more ticks;
             # otherwise a partial server candle could erase corrected extrema.
             cached = history_peek(key, timeframe=timeframe, limit=600,
                                   after_as_of_ms=candle.history_as_of_ms) if history_peek else None
             if cached and (finite(cached.get("as_of_ms")) or 0) > candle.history_as_of_ms:
-                candle = ChartCandleAccumulator(key, timeframe, cached.get("bars") or [], as_of_ms=cached.get("as_of_ms"))
+                candle = ChartCandleAccumulator(key, timeframe, cached.get("bars") or [], as_of_ms=cached.get("as_of_ms"), instrument=instrument)
             changed = {}
             for tick in batch:
                 bar = candle.update(tick, now_ms())

@@ -201,17 +201,13 @@ def _atm_series_by_session(
     # Within-session OI deltas. A cross-session delta would straddle an expiry
     # roll and an ATM strike change, so the first bar of every session is NaN —
     # unknown, which is a different fact from "no change".
-    for session, per_ts in by_session.items():
-        for side in SIDES:
-            prefix = side.lower()
-            prev: Optional[float] = None
-            for ts in sorted(per_ts):
-                cur = per_ts[ts].get(f"{prefix}_oi", NAN)
-                if prev is None or prev != prev or cur != cur:
-                    per_ts[ts][f"{prefix}_oi_delta"] = NAN
-                else:
-                    per_ts[ts][f"{prefix}_oi_delta"] = cur - prev
-                prev = cur if cur == cur else prev
+    for per_ts in by_session.values():
+        for ts, slot in per_ts.items():
+            # A multi-minute move across a missing leg is not a one-minute flow.
+            previous = per_ts.get(ts - 60_000, {})
+            for side in SIDES:
+                prefix = side.lower()
+                slot[f"{prefix}_oi_delta"] = slot.get(f"{prefix}_oi", NAN) - previous.get(f"{prefix}_oi", NAN)
     return by_session, dict(diag)
 
 

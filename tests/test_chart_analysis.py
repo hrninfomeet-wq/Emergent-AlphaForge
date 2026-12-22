@@ -1,5 +1,6 @@
 import copy
 from datetime import datetime, timezone
+import pandas as pd
 import pytest
 from app.chart_analysis import analyze_closed_bars, analysis_catalog
 
@@ -29,12 +30,95 @@ def test_deterministic_signal_closed_prefix_and_no_future_leak():
     assert all(m['time'] <= bars[-1]['time'] for o in result['overlays'].values() for m in o['markers'])
 
 def test_support_warmup_and_unsupported():
-    for sid in ('premium_momentum', 'atm_premium_flow_scalp', 'arbitrary_plugin'):
+    for sid in ('premium_momentum', 'arbitrary_plugin'):
         result = analyze_closed_bars(candles(), INST, '1m', sid)['strategy']
         assert result['status'] == 'unavailable' and result['reason'] and not result['signals']
     assert analyze_closed_bars(candles(10), INST, '1m', 'fibonacci_pullback')['strategy']['status'] == 'unavailable'
     assert analyze_closed_bars(candles(), {'instrument_key':'BSE_FO|1','kind':'option'}, '1m', 'fibonacci_pullback')['strategy']['status'] == 'unavailable'
     assert analyze_closed_bars(candles(), INST, '5m', 'fibonacci_pullback')['strategy']['status'] == 'unavailable'
+
+
+SENSEX = {'instrument_key': 'BSE_INDEX|SENSEX', 'kind': 'index'}
+ATM_FLOW = 'atm_premium_flow_scalp'
+SENSEX_VWAP = 'sensex_vwap_mean_reversion'
+
+
+@pytest.mark.parametrize(('instrument', 'tf', 'allowed'), [
+    (INST, '1m', {ATM_FLOW}),
+    (SENSEX, '1m', {ATM_FLOW, SENSEX_VWAP}),
+    ({'instrument_key': 'NSE_INDEX|Nifty Bank', 'kind': 'index'}, '1m', set()),
+    ({'instrument_key': 'BSE_FO|1', 'kind': 'option'}, '1m', set()),
+    (SENSEX, '5m', {ATM_FLOW, SENSEX_VWAP}),
+])
+def test_replay_scope_agrees_with_catalog(instrument, tf, allowed):
+    items = analysis_catalog(instrument, tf)['strategies']
+    assert {s['id'] for s in items if s['available']} & {ATM_FLOW, SENSEX_VWAP} == allowed
+    for sid in [ATM_FLOW, SENSEX_VWAP]:
+        # The 5m view requests the same server-side 1m signals.
+        result = analyze_closed_bars([], instrument, '1m' if tf == '5m' else tf, sid)['strategy']
+        assert result['signal_mode'] == 'snapshot'
+        assert result['status'] == ('waiting' if sid in allowed else 'unavailable')
+
+
+def rising_candles(n=110):
+    bars = candles(n)
+    for i, row in enumerate(bars):
+        p = 1000 + i * .7 - (1.8 if i % 7 == 0 else 0)
+        row.update(open=p - .1, high=p + .4, low=p - .7, close=p)
+    return bars
+
+
+def test_atm_flow_replays_exact_minutes_and_withdraws_corrected_signals():
+    bars = rising_candles()
+    flow = pd.DataFrame([{
+        'ts': b['time'] * 1000, 'ce_volume_z': 4 if i in (45, 95) else 0,
+        'pe_volume_z': 0, 'ce_oi_delta_z': 0, 'pe_oi_delta_z': 0,
+        'ce_volume': 110, 'pe_volume': 100, 'atm_volume_median_20d': 200,
+    } for i, b in enumerate(bars)])
+    def replay(data, window=bars):
+        return analyze_closed_bars(window, INST, '1m', ATM_FLOW, option_flow=data)['strategy']
+    full = replay(flow.iloc[::-1])
+    assert full['status'] == 'ready'
+    assert [(s['time'], s['direction'], s['price']) for s in full['signals']] == [
+        (bars[i]['time'], 'CE', bars[i]['close']) for i in (45, 95)]
+    assert replay(flow, bars[:46])['signals'] == full['signals'][:1]
+    # Missing data for the last candle is distinct from a valid quiet minute.
+    # The previous qualifying minutes remain visible. A corrected earlier
+    # z-score removes its arrow from the next authoritative snapshot.
+    waiting = replay(flow.iloc[:-1])
+    assert waiting['status'] == 'waiting' and 'ATM option data' in waiting['reason']
+    assert waiting['signals'] == full['signals']
+    flow.loc[45, 'ce_volume_z'] = 0
+    assert replay(flow)['signals'] == full['signals'][1:]
+    assert replay(None)['status'] == 'waiting'
+
+
+def test_sensex_vwap_uses_default_plugin_without_option_flow_and_respects_session_gaps():
+    from app.chart_analysis import _frame
+    from app.indicators import precompute_all_indicators
+    from app.strategies.base import build_live_eval_ctx
+    from app.strategies.plugins.sensex_vwap_mean_reversion import SensexVWAPMeanReversion
+
+    bars = rising_candles()
+    def replay(window):
+        return analyze_closed_bars(window, SENSEX, '1m', SENSEX_VWAP)['strategy']
+    full = replay(bars)
+    assert full['status'] == 'ready' and full['signals']
+    marker = full['signals'][len(full['signals']) // 2]
+    cutoff = next(i for i, b in enumerate(bars) if b['time'] == marker['time'])
+    prefix = bars[:cutoff + 1]
+    # Re-evaluate the same closed prefix directly through the plugin and its
+    # canonical single-bar context, independently of the chart replay loop.
+    plugin = SensexVWAPMeanReversion()
+    params = plugin.default_params()
+    frame = precompute_all_indicators(_frame(prefix), params)
+    ctx = build_live_eval_ctx(plugin, frame, cutoff, 'SENSEX', params)
+    signal = plugin.evaluate(frame.iloc[-1], frame.iloc[-2], params, ctx)
+    assert marker['direction'] == signal.direction and marker['reasons'] == signal.reasons
+    assert replay(prefix)['signals'] == [s for s in full['signals'] if s['time'] <= marker['time']]
+    assert replay(bars[1:])['status'] == 'waiting' and not replay(bars[1:])['signals']
+    gap = replay(prefix + bars[cutoff + 2:])
+    assert gap['status'] == 'waiting' and gap['signals'] == replay(prefix)['signals']
 
 def test_invalid_inputs_rejected_and_gap_prevents_signal():
     bars = candles(); bars[20]['time'] = bars[19]['time']

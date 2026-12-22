@@ -1,5 +1,6 @@
 """Data Warehouse v2 — cache-first MongoDB candles with integrity hashes, coverage map, dedup, sync state."""
 from __future__ import annotations
+import asyncio
 import hashlib
 import logging
 import uuid
@@ -9,8 +10,8 @@ import pandas as pd
 
 from app.db import get_db
 from app.yfinance_source import fetch_1m
-from app.nse_calendar import trading_days_in_range, expected_candle_count, is_trading_day
-from app.session_spec import SPOT, expected_candle_count as expected_candles_for, session_rows_mask
+from app.nse_calendar import MUHURAT_SESSIONS, trading_days_in_range, expected_candle_count, is_trading_day
+from app.session_spec import SPOT, SESSION_OPEN_MIN, expected_candle_count as expected_candles_for, session_rows_mask
 
 log = logging.getLogger(__name__)
 
@@ -157,58 +158,11 @@ def summarize_audit_days(
 
 
 async def persist_candles_df(instrument: str, df: pd.DataFrame) -> Dict[str, int]:
-    if df.empty:
-        return {"candles_added": 0, "candles_updated": 0, "total_fetched": 0}
+    from app.candle_versions import persist_minutes
 
-    instrument = instrument.upper()
-    db = get_db()
-    coll = db.candles_1m
-    inserted = 0
-    updated = 0
-    normalized = df.copy()
-    normalized["instrument"] = instrument
-
-    for d in normalized.to_dict(orient="records"):
-        result = await coll.update_one(
-            {"instrument": instrument, "ts": int(d["ts"])},
-            {"$set": {
-                "instrument": instrument,
-                "ts": int(d["ts"]),
-                "datetime": str(d.get("datetime", "")),
-                "open": float(d["open"]),
-                "high": float(d["high"]),
-                "low": float(d["low"]),
-                "close": float(d["close"]),
-                "volume": float(d.get("volume", 0) or 0),
-            }},
-            upsert=True,
-        )
-        if result.upserted_id is not None:
-            inserted += 1
-        elif result.modified_count > 0:
-            updated += 1
-
-    normalized["date_str"] = pd.to_datetime(normalized["ts"], unit="ms", utc=True).dt.tz_convert("Asia/Kolkata").dt.strftime("%Y-%m-%d")
-    for date_str in sorted(normalized["date_str"].unique()):
-        start_ms, end_ms = _ist_day_bounds_ms(str(date_str))
-        day_rows = await coll.find(
-            {"instrument": instrument, "ts": {"$gte": start_ms, "$lte": end_ms}},
-            {"_id": 0},
-        ).sort("ts", 1).to_list(length=2000)
-        day_df = pd.DataFrame(day_rows)
-        await db.integrity_hashes.update_one(
-            {"instrument": instrument, "date": date_str},
-            {"$set": {
-                "instrument": instrument,
-                "date": date_str,
-                "hash": _hash_day(day_df),
-                "candle_count": int(len(day_df)),
-                "computed_at": datetime.now(timezone.utc).isoformat(),
-            }},
-            upsert=True,
-        )
-
-    return {"candles_added": inserted, "candles_updated": updated, "total_fetched": int(len(normalized))}
+    saved = await persist_minutes(get_db(), instrument, df, source=df.attrs.get("bar_source", "upstox_historical"))
+    return {"candles_added": saved["upserted"], "candles_updated": saved["modified"],
+            "total_fetched": len(df)}
 
 
 async def ingest_yfinance(instrument: str, days: int = 7) -> Dict[str, Any]:
@@ -236,6 +190,7 @@ async def ingest_yfinance(instrument: str, days: int = 7) -> Dict[str, Any]:
         )
         return {"run_id": run_id, "status": "empty", "candles_added": 0}
 
+    df.attrs["bar_source"] = "yfinance"
     saved = await persist_candles_df(instrument.upper(), df)
 
     finished_at = datetime.now(timezone.utc).isoformat()
@@ -314,9 +269,11 @@ async def audit_integrity(
             rng["$lte"] = int(end_ts)
         q["ts"] = rng
 
-    rows = await db.candles_1m.find(q, {"_id": 0}).sort("ts", 1).to_list(length=1000000)
+    audit_fields = {k: 1 for k in ("ts", "open", "high", "low", "close", "volume", "hash_pending")}
+    rows = await db.candles_1m.find(q, audit_fields).sort("ts", 1).to_list(length=1000000)
     stored_counts: Dict[str, int] = {}
     computed_hashes: Dict[str, str] = {}
+    pending_days: set[str] = set()
     observed_dates: set[str] = set()
     if rows:
         df = pd.DataFrame(rows).sort_values("ts").reset_index(drop=True)
@@ -324,6 +281,8 @@ async def audit_integrity(
         stored_counts = {str(k): int(v) for k, v in df.groupby("date_str").size().to_dict().items()}
         computed_hashes = {str(date_str): _hash_day(grp) for date_str, grp in df.groupby("date_str")}
         observed_dates.update(stored_counts.keys())
+        if "hash_pending" in df:
+            pending_days = set(df.loc[df["hash_pending"].eq(True), "date_str"])
 
     hash_query: Dict[str, Any] = {"instrument": instrument}
     start_date = _ms_to_ist_date(start_ts).isoformat() if start_ts is not None else None
@@ -337,7 +296,7 @@ async def audit_integrity(
         hash_query["date"] = date_rng
 
     hash_docs = await db.integrity_hashes.find(hash_query, {"_id": 0}).sort("date", 1).to_list(length=5000)
-    stored_hashes = {str(d["date"]): d.get("hash") for d in hash_docs}
+    stored_hashes = {str(d["date"]): d.get("hash") for d in hash_docs if d["date"] not in pending_days}
     observed_dates.update(stored_hashes.keys())
 
     if start_date and end_date:
@@ -403,7 +362,9 @@ async def load_candles_df(instrument: str, start_ts: Optional[int] = None, end_t
         if end_ts is not None:
             rng["$lte"] = int(end_ts)
         q["ts"] = rng
-    cursor = db.candles_1m.find(q, {"_id": 0}).sort("ts", 1)
+    # Keep revision history and worker metadata out of legacy price frames.
+    projection = {k: 1 for k in ("instrument", "ts", "datetime", "open", "high", "low", "close", "volume")}
+    cursor = db.candles_1m.find({**q, "repair_pending_ms": None}, {"_id": 0, **projection}).sort("ts", 1)
     rows = await cursor.to_list(length=200000)
     if not rows:
         return pd.DataFrame()
@@ -455,10 +416,21 @@ async def _fetch_option_flow_sources(
     frame_start_session = session_date_of(lo)
     span_start = lo - OPTION_FLOW_CALENDAR_SLACK_DAYS * 86_400_000
 
-    # 1. Spot bars over the EXTENDED window. These give both the trading
-    #    calendar and each session's ATM anchor.
+    # Index point lookups for the actual opening candle prevent a pre-open
+    # artifact or a late first observation from selecting a different strike.
+    # Short special sessions retain their first observed bar (variable hours).
+    first_day = datetime.fromtimestamp(span_start / 1000, IST_TZ).date()
+    last_day = datetime.fromtimestamp(hi / 1000, IST_TZ).date()
+    opens, special = [], []
+    for offset in range((last_day - first_day).days + 1):
+        day = first_day + timedelta(days=offset)
+        midnight = int(datetime.combine(day, datetime.min.time(), IST_TZ).timestamp() * 1000)
+        if day.isoformat() in MUHURAT_SESSIONS:
+            special.append({'ts': {'$gte': midnight, '$lt': min(midnight + 86_400_000, hi + 1)}})
+        elif span_start <= midnight + SESSION_OPEN_MIN * 60_000 <= hi:
+            opens.append(midnight + SESSION_OPEN_MIN * 60_000)
     spot_rows = await db.candles_1m.find(
-        {"instrument": inst, "ts": {"$gte": span_start}},
+        {"instrument": inst, "$or": [{"ts": {"$in": opens}}, *special]},
         {"_id": 0, "ts": 1, "close": 1},
     ).sort("ts", 1).to_list(length=2_000_000)
     spot_rows = [r for r in spot_rows if int(r.get("ts") or 0) <= hi]
@@ -517,7 +489,7 @@ async def _fetch_option_flow_sources(
         option_rows.extend(rows)
 
     frame_ts = [int(t) for t in pd.to_numeric(df["ts"], errors="coerce").dropna()]
-    rows, diag = build_option_flow_rows(
+    rows, diag = await asyncio.to_thread(build_option_flow_rows,
         spot_rows=spot_rows, option_rows=option_rows, expiries=expiries,
         strike_step=step, frame_ts=frame_ts,
     )
@@ -547,6 +519,15 @@ async def _fetch_option_flow_sources(
     diag["baseline_shortfall"] = len(baseline) < BASELINE_SESSIONS
     diag["baseline_below_minimum"] = len(baseline) < MIN_BASELINE_SESSIONS
     return rows, diag
+
+
+async def load_option_flow_frame(db, instrument: str, timestamps: list[int]) -> pd.DataFrame:
+    """Exact spot timestamps, with the same ATM identities and baselines as a backtest."""
+    frame = pd.DataFrame({'ts': timestamps})
+    if frame.empty:
+        return frame
+    rows, _ = await _fetch_option_flow_sources(db, frame, instrument, lo=min(timestamps), hi=max(timestamps))
+    return pd.DataFrame(rows)
 
 
 async def attach_required_data(df: pd.DataFrame, required: Any,

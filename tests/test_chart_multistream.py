@@ -3,6 +3,7 @@ import asyncio
 import json
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -135,7 +136,10 @@ def test_all_metadata_is_checked_before_opening_and_invalid_instrument_is_channe
     asyncio.run(run())
 
 
-def test_tick_overflow_behind_slow_shared_transport_resyncs_before_more_candles():
+def test_tick_overflow_behind_slow_shared_transport_resyncs_before_more_candles(monkeypatch):
+    # Stream corrections run only during this instrument\'s dated session.
+    stamp = datetime.fromisoformat("2026-11-27T11:00:00+05:30").timestamp()
+    monkeypatch.setattr(time, "time", lambda: stamp)
     async def run():
         from app.chart_data import chart_bucket_time
         manager = UpstoxMarketStreamManager()
@@ -175,6 +179,9 @@ def test_tick_overflow_behind_slow_shared_transport_resyncs_before_more_candles(
 
 @pytest.mark.parametrize("cancel", [False, True])
 def test_failed_channel_recovers_without_restarting_healthy_sibling(monkeypatch, cancel):
+    # Stream corrections run only during this instrument\'s dated session.
+    stamp = datetime.fromisoformat("2026-11-27T11:00:00+05:30").timestamp()
+    monkeypatch.setattr(time, "time", lambda: stamp)
     monkeypatch.setattr(chart_stream, "_CHANNEL_RETRY_INITIAL_S", .01, raising=False)
     monkeypatch.setattr(chart_stream, "_CHANNEL_RETRY_MAX_S", .02, raising=False)
 

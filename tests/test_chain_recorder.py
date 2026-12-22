@@ -31,10 +31,25 @@ from app.chain_recorder import (  # noqa: E402
     RECORDED_INSTRUMENTS,
     bucket_ts_ms,
     capture_once,
+    next_capture_delay,
     should_capture,
 )
 
 IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def test_chain_cadence_does_not_drift_and_skips_overruns():
+    # Three sequential network reads consume one second per loop.
+    at = 45.
+    for _ in range(120):
+        at += 1 + next_capture_delay(at, at+1)
+    assert at == 120*60+45
+    for phase in (0, 8, 32, 45, 50, 58):
+        wake = phase + .5 + next_capture_delay(phase, phase+.5)
+        assert 50 <= wake-phase <= 70 and 60 <= wake < 120
+    assert 61 + next_capture_delay(45, 61) == 105
+    assert 185 + next_capture_delay(45, 185) == 225
+    assert next_capture_delay(45, 40) == 60
 
 
 class FakeCollection:

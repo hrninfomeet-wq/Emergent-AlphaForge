@@ -24,7 +24,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Set
 
-from app.ai.spec_schema import CMP_OPS, Condition, StrategySpec
+from app.ai.spec_schema import CMP_OPS, Condition, EntryGroup, EntryRules, StrategySpec
 
 # Raw OHLCV columns that are always present alongside the computed indicators.
 _RAW_OHLCV = {"open", "high", "low", "close", "volume"}
@@ -68,6 +68,15 @@ def allowed_columns(required_features: "list | tuple" = (),
 
 def _param_names(spec: StrategySpec) -> Set[str]:
     return {p.name for p in spec.params}
+
+
+def _entry_groups(rules: EntryRules):
+    """Yield a validation path suffix and the conditions for each setup."""
+    if rules and isinstance(rules[0], EntryGroup):
+        for index, group in enumerate(rules):
+            yield f"[{index}].all_of", group.all_of
+    elif rules:
+        yield "", rules
 
 
 def validate_spec(spec: StrategySpec) -> List[str]:
@@ -163,9 +172,10 @@ def validate_spec(spec: StrategySpec) -> List[str]:
         errors.append("at least one of entry_ce / entry_pe must be non-empty")
 
     # validate every condition in both entry lists
-    for side, conds in (("entry_ce", spec.entry_ce), ("entry_pe", spec.entry_pe)):
-        for i, c in enumerate(conds):
-            errors.extend(_validate_condition(side, i, c, cols, pnames))
+    for side, rules in (("entry_ce", spec.entry_ce), ("entry_pe", spec.entry_pe)):
+        for suffix, conds in _entry_groups(rules):
+            for i, c in enumerate(conds):
+                errors.extend(_validate_condition(side + suffix, i, c, cols, pnames))
 
     # exits: at least one field set for SCALP/INTRADAY
     has_exit = any(
@@ -258,28 +268,18 @@ def _render_condition(c: Condition) -> str:
     if c.op in (">", ">=", "<", "<=", "==", "!="):
         return f"({left} {c.op} {right})"
 
-    if c.op == "cross_above":
-        prev_left = f'prev.get({c.left!r})'
-        prev_right = _render_operand(c.right, prev=True) if _is_column(c.right) else _render_operand(c.right)
+    if c.op in ("cross_above", "cross_below"):
+        current_op, previous_op = (">", "<=") if c.op == "cross_above" else ("<", ">=")
+        # A partial previous bar cannot establish a cross. Other setups can
+        # still match even when one of this comparison's inputs is missing.
+        ready = " and ".join(f"pd.notna(prev.get({col!r}))" for col in _operand_columns(c))
         return (
-            f"({prev_left} is not None and {left} > {right} "
-            f"and float({prev_left}) <= {prev_right})"
-        )
-
-    if c.op == "cross_below":
-        prev_left = f'prev.get({c.left!r})'
-        prev_right = _render_operand(c.right, prev=True) if _is_column(c.right) else _render_operand(c.right)
-        return (
-            f"({prev_left} is not None and {left} < {right} "
-            f"and float({prev_left}) >= {prev_right})"
+            f"({ready} and {left} {current_op} {right} "
+            f"and float(prev.get({c.left!r})) {previous_op} {_render_operand(c.right, prev=True)})"
         )
 
     # Unreachable: validate_spec rejects unknown ops before codegen.
     raise ValueError(f"unhandled op {c.op!r}")
-
-
-def _is_column(value) -> bool:
-    return isinstance(value, str) and not value.startswith(_PARAM_PREFIX)
 
 
 def _render_and(conds: List[Condition]) -> str:
@@ -290,8 +290,10 @@ def _render_and(conds: List[Condition]) -> str:
 
 def _required_columns(spec: StrategySpec) -> List[str]:
     cols: Set[str] = set()
-    for c in list(spec.entry_ce) + list(spec.entry_pe):
-        cols.update(_operand_columns(c))
+    for rules in (spec.entry_ce, spec.entry_pe):
+        for _, conds in _entry_groups(rules):
+            for c in conds:
+                cols.update(_operand_columns(c))
     return sorted(cols)
 
 
@@ -325,6 +327,20 @@ def _exit_kwargs(spec: StrategySpec) -> List[str]:
 def _reasons_literal(conds: List[Condition]) -> str:
     labels = [c.label for c in conds if c.label]
     return repr(labels)
+
+
+def _emit_entry(lines: List[str], side: str, rules: EntryRules) -> str:
+    """Evaluate each setup once. Only report labels for completed setups."""
+    if not rules or isinstance(rules[0], Condition):
+        lines.append(f"        {side} = {_render_and(rules)}")
+        return _reasons_literal(rules)
+    lines.append(f"        {side} = False")
+    lines.append(f"        {side}_reasons = []")
+    for _, conds in _entry_groups(rules):
+        lines.append(f"        if {_render_and(conds)}:")
+        lines.append(f"            {side} = True")
+        lines.append(f"            {side}_reasons.extend({_reasons_literal(conds)})")
+    return f"{side}_reasons"
 
 
 def _schema_type_for(value) -> str:
@@ -421,10 +437,6 @@ def compile_spec(spec: StrategySpec) -> str:
 
     class_name = _pascal_case(spec.id)
     required = _required_columns(spec)
-    ce_expr = _render_and(spec.entry_ce)
-    pe_expr = _render_and(spec.entry_pe)
-    ce_reasons = _reasons_literal(spec.entry_ce)
-    pe_reasons = _reasons_literal(spec.entry_pe)
     exit_kwargs = _exit_kwargs(spec)
 
     lines: List[str] = []
@@ -521,8 +533,8 @@ def compile_spec(spec: StrategySpec) -> str:
     lines.append("        if any(pd.isna(row.get(k)) for k in required):")
     lines.append('            return Signal(direction="NONE", blockers=["indicators warming up"])')
     lines.append("")
-    lines.append(f"        ce = {ce_expr}")
-    lines.append(f"        pe = {pe_expr}")
+    ce_reasons = _emit_entry(lines, "ce", spec.entry_ce)
+    pe_reasons = _emit_entry(lines, "pe", spec.entry_pe)
     lines.append("")
     lines.append('        direction = "NONE"')
     lines.append("        reasons = []")

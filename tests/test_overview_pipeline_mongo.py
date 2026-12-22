@@ -2,8 +2,7 @@
 
 No other test runs this pipeline — the rest pin it by AST — and an aggregation's
 meaning lives in the server that evaluates it. Runs against a THROWAWAY database
-on 127.0.0.1:27017 when one is reachable (the dev box always has it), and skips
-cleanly otherwise. It never touches the `alphaforge` database.
+only when AF_DISPOSABLE_MONGO_URL is set. Do not probe the application database.
 
 Pins two truths the command-centre cards used to get wrong:
   * a LIVE open row with a missing or stale guard mark (> MARK_STALE_AFTER_SECONDS)
@@ -15,26 +14,13 @@ from __future__ import annotations
 
 import asyncio
 import os
-import socket
+from uuid import uuid4
 import sys
 from datetime import datetime, timedelta, timezone
 
-import pytest
+from tests import disposable_mongo_url
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
-
-
-def _mongo_up() -> bool:
-    try:
-        with socket.create_connection(("127.0.0.1", 27017), timeout=0.5):
-            return True
-    except OSError:
-        return False
-
-
-pytestmark = pytest.mark.skipif(not _mongo_up(), reason="no local Mongo on 127.0.0.1:27017")
-
-SCRATCH = "alphaforge_scratch_overview_test"
 
 
 def test_the_overview_counts_only_verified_live_mtm(monkeypatch):
@@ -43,11 +29,11 @@ def test_the_overview_counts_only_verified_live_mtm(monkeypatch):
     import app.routers.deployments as dep
 
     async def run():
-        client = AsyncIOMotorClient("mongodb://127.0.0.1:27017",
+        client = AsyncIOMotorClient(disposable_mongo_url(),
                                     serverSelectionTimeoutMS=2000)
-        db = client[SCRATCH]
+        scratch = "alphaforge_scratch_overview_" + uuid4().hex
+        db = client[scratch]
         assert db.name != "alphaforge"
-        await client.drop_database(SCRATCH)
         try:
             now = datetime.now(timezone.utc)
             fresh = (now - timedelta(seconds=10)).isoformat()
@@ -75,7 +61,8 @@ def test_the_overview_counts_only_verified_live_mtm(monkeypatch):
             monkeypatch.setattr(dep, "get_db", lambda: db)
             return await dep.deployments_overview()
         finally:
-            await client.drop_database(SCRATCH)
+            await client.drop_database(scratch)
+            client.close()
 
     out = asyncio.run(run())
     by_id = {i["deployment"]["id"]: i["today"] for i in out["items"]}

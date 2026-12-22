@@ -63,6 +63,21 @@ log = logging.getLogger("alphaforge")
 app = FastAPI(title="AlphaForge Trading Lab API")
 api = APIRouter(prefix="/api")
 
+async def _capture_intraday_options():
+    """Refresh completed opening-ATM option candles independently of chart clients."""
+    from app.intraday_option_capture import IntradayOptionCapture
+    from app.warehouse_autoupdate import STATE
+    capture = IntradayOptionCapture()
+    while True:
+        try:
+            if STATE.enabled:
+                await capture.refresh()
+        except Exception:
+            log.exception("Intraday ATM candle capture failed")
+        # A short poll lets the capture worker decide which minute is due after
+        # slow responses or a delayed spot opening candle.
+        await asyncio.sleep(15)
+
 
 @app.on_event("startup")
 async def startup() -> None:
@@ -266,6 +281,8 @@ async def startup() -> None:
     # option chain has no historical endpoint behind it, so a session not
     # recorded is a session that can never be studied.
     asyncio.create_task(chain_recorder_loop(), name="chain-recorder")
+    from app.premium_forward import run as run_premium_forward
+    app.state.premium_forward_task = asyncio.create_task(run_premium_forward(), name="premium-forward")
 
     # Capture-only research; no network or storage work unless explicitly enabled.
     if os.getenv("ALPHAFORGE_S5_CAPTURE"):
@@ -306,6 +323,12 @@ async def startup() -> None:
     if observe_s5():
         from app.option_engine.coordinator import run as run_current_observer
         app.state.current_observer = asyncio.create_task(run_current_observer(db), name="s5-current-observer")
+    app.state.intraday_option_task = asyncio.create_task(
+        _capture_intraday_options(), name="warehouse-intraday-atm")
+    from app.routers.chart_option_signals import service as chart_signal_service
+    app.state.chart_signal_task = asyncio.create_task(chart_signal_service().run(), name="chart-option-journal")
+    from app.candle_versions import run_integrity_worker
+    app.state.candle_integrity_task = asyncio.create_task(run_integrity_worker(db), name="candle-integrity")
     asyncio.create_task(
         daily_autoupdate_loop(
             connection_status_fn=_autoupdate_connection_status,
@@ -336,6 +359,18 @@ async def shutdown() -> None:
     if observer:
         observer.cancel()
         await asyncio.gather(observer, return_exceptions=True)
+    forward = getattr(app.state, "premium_forward_task", None)
+    if forward:
+        forward.cancel()
+        await asyncio.gather(forward, return_exceptions=True)
+    journal_task = getattr(app.state, "chart_signal_task", None)
+    if journal_task:
+        journal_task.cancel()
+        await asyncio.gather(journal_task, return_exceptions=True)
+    capture_task = getattr(app.state, "intraday_option_task", None)
+    if capture_task:
+        capture_task.cancel()
+        await asyncio.gather(capture_task, return_exceptions=True)
     try:
         from app.conditional.service import stop as stop_conditional
         await stop_conditional()
@@ -345,6 +380,10 @@ async def shutdown() -> None:
         await live_candle_roller.stop()
     except Exception as exc:
         log.warning("live_candle_roller.stop() failed: %s", exc)
+    integrity = getattr(app.state, "candle_integrity_task", None)
+    if integrity:
+        integrity.cancel()
+        await asyncio.gather(integrity, return_exceptions=True)
     try:
         await live_exit_monitor.stop()
     except Exception as exc:
