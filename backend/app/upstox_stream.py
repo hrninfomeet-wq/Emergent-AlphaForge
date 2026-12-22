@@ -500,6 +500,10 @@ def _market_surface_from_feed(feed: Dict[str, Any]) -> Dict[str, Any]:
     }
     if clean_greeks:
         out["option_greeks"] = clean_greeks
+    # Optional explicit OI clock only. Never date OI from LTT or the feed clock.
+    oi_ms = market.get("oi_ms", first.get("oi_ms"))
+    if type(oi_ms) is int and 0 < oi_ms < 10**14 and ("oi" in market or "oi" in first):
+        out["oi_ms"] = oi_ms
     numeric_fields = {
         "average_trade_price": market.get("atp"),
         "volume_traded_today": market.get("vtt", first.get("vtt")),
@@ -524,7 +528,8 @@ def normalize_feed_response(decoded: Dict[str, Any]) -> List[Dict[str, Any]]:
         if not ltpc:
             continue
         ltp = _to_float(ltpc.get("ltp"))
-        ts = _to_int(ltpc.get("ltt")) or received_ts
+        traded_ts = _to_int(ltpc.get("ltt"))
+        ts = traded_ts or received_ts
         if ltp is None or ts is None:
             continue
         tick = {
@@ -537,6 +542,8 @@ def normalize_feed_response(decoded: Dict[str, Any]) -> List[Dict[str, Any]]:
             "source": "upstox_ws_v3",
             "mode": str((feed or {}).get("requestMode") or DEFAULT_STREAM_MODE),
         }
+        if not received_ts or not traded_ts:
+            tick["inferred_clock"] = True
         tick.update(_market_surface_from_feed(feed or {}))
         day_ohlc = _day_ohlc_from_feed(feed or {})
         if day_ohlc:
@@ -554,6 +561,8 @@ async def persist_ticks(db: Any, ticks: List[Dict[str, Any]], session_id: str) -
     if not ticks:
         return {"upserted": 0, "modified": 0, "matched": 0, "operations": []}
     operations = []
+    from app.option_engine.config import shared_enabled
+    track_provenance = shared_enabled()
     # BSON datetime supports the TTL index.  The durable evidence needed for a
     # promotion cohort is copied onto paper trades; the high-frequency raw tick
     # tape is operational audit data with bounded retention.
@@ -562,13 +571,25 @@ async def persist_ticks(db: Any, ticks: List[Dict[str, Any]], session_id: str) -
         doc = dict(tick)
         doc["session_id"] = session_id
         doc["stored_at"] = stored_at
+        update = {"$set": doc}
+        # Upserts can replace a tick with the same last-trade time. Do not
+        # let a fresh but depth-less frame redate a book, or let a new OI
+        # reading inherit an old update time.
+        if track_provenance and doc["instrument_key"].startswith(("NSE_FO|", "BSE_FO|")):
+            if not all(k in doc for k in ("best_bid_price", "best_ask_price",
+                                          "best_bid_quantity", "best_ask_quantity")):
+                doc["incomplete_depth"] = True
+            missing = {field: "" for field in ("oi_ms", "inferred_clock", "incomplete_depth")
+                       if field not in doc}
+            if missing:
+                update["$unset"] = missing
         operations.append(UpdateOne(
             {
                 "instrument_key": doc["instrument_key"],
                 "ts": int(doc["ts"]),
                 "session_id": session_id,
             },
-            {"$set": doc},
+            update,
             upsert=True,
         ))
     result = await db.ticks.bulk_write(operations, ordered=False)

@@ -69,6 +69,7 @@ def test_no_application_startup_or_execution_imports():
         (URL + "/sample", ("GET",)),
         (URL + "/replay", ("POST",)),
         (URL + "/coverage", ("GET",)),
+        (URL + "/observations", ("GET",)),
     }
     code = ast.parse(Path(lab.__file__).read_text(encoding="utf-8"))
     for node in ast.walk(code):
@@ -77,6 +78,8 @@ def test_no_application_startup_or_execution_imports():
                 "app.db",
                 "app.option_engine.config",
                 "app.option_engine.coverage",
+                "app.option_engine.observer",
+                "app.option_engine.observation_store",
                 "app.option_engine.sample",
                 "app.option_engine.lab",
                 "app.option_engine.terms",

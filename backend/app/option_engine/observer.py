@@ -1,0 +1,307 @@
+"""Independent minute clock. Decisions are research observations, never fills."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import datetime
+
+from . import directional_data, expiry_data
+from .config import (
+    COLLECTION,
+    END,
+    GRACE_MS,
+    IST,
+    MINUTE,
+    OPEN,
+    REFERENCE,
+    SHARED_JOURNAL,
+    STUDIES,
+    Session,
+    enabled,
+    shared_enabled,
+)
+from .coordinator import now_ms
+from .kernel import arbitrate
+from .market import MarketCut, session_book
+from .policy import ARMS, WINDOWS, blocked, settings
+from .replay import snapshot
+from .strategies import directional, expiry
+from .terms import MissingEvidence, require
+
+log = logging.getLogger(__name__)
+VERSION = "astra-shared-v1"
+STOP = max(end for _, end in WINDOWS.values())
+# S5 starts at +10s and the coordinator may spend eight seconds committing.
+# Its journal is no longer needed at 14:00. Keep the expiry clock independent.
+WAKE_MS = GRACE_MS + 10_000
+
+
+def _wake(minute):
+    return WAKE_MS if minute < END else GRACE_MS + 250
+
+
+OBSERVATION = settings({"enabled": list(ARMS)})
+
+
+def identity(s):
+    return f"{VERSION}:{s.symbol}:{s.day}"
+
+
+def due(s, now):
+    minute = (now - s.at(0)) // MINUTE
+    if s.regular and REFERENCE <= minute < STOP and now >= s.at(minute) + _wake(minute):
+        return minute
+
+
+async def _s5(db, s, minute, now):
+    """Consume the already committed receipt, preserving the chart ID and clock."""
+    if not enabled():
+        return "S5_OBSERVER_DISABLED"
+    if minute >= END:
+        return "OBSERVATION_WINDOW_CLOSED"
+    tail = await db[COLLECTION].find_one(
+        {"_id": s.key}, {"steps": {"$slice": -1}, "state.last": 1, "state.done": 1}
+    )
+    if not tail or not tail["steps"]:
+        return "AWAITING_S5"
+    step = tail["steps"][-1]
+    packet = step["packet"]
+    if packet["minute"] != minute or packet["decision_ms"] > now:
+        return "S5_COMPLETE" if tail["state"]["done"] and packet["minute"] < minute else "NO_S5_RECEIPT"
+    reason = step["events"][-1]["reason"] if step["events"] else "WATCHING"
+    result = dict(
+        reason=reason,
+        decision_ms=packet["decision_ms"],
+        signals=[],
+        expiry=packet.get("universe", {}).get("expiry"),
+    )
+    if any(e["kind"] == "signal" for e in step["events"]):
+        # Replay only on a signal (at most once per side) to validate its lineage.
+        doc = await db[COLLECTION].find_one({"_id": s.key})
+        view = await asyncio.to_thread(snapshot, s, doc, now, enabled=True, replay=True)
+        require(view["verified"] and view["through_ms"] == packet["decision_ms"], "S5_REPLAY_DIVERGED")
+        result["expiry"] = view["expiry"]
+        for e in view["events"]:
+            if e["kind"] == "signal" and e["decision_ms"] == view["through_ms"]:
+                result["signals"].append(
+                    dict(
+                        signal_id=e["id"],
+                        side=e["side"],
+                        reason=e["reason"],
+                        contract_key=e["evidence"]["contract_key"],
+                    )
+                )
+    return result
+
+
+async def _read(family, cut, states, names):
+    try:
+        return await asyncio.wait_for(family.frames(cut, states), 4)
+    except Exception as exc:
+        log.warning("ASTRA %s cut unavailable (%s)", names, type(exc).__name__)
+        return dict.fromkeys(names, "MARKET_READ_FAILED")
+
+
+async def collect(db, s, minute, previous, book, now):
+    """Keep the two data families and the independent S5 writer fault-isolated."""
+    try:
+        source = await asyncio.wait_for(_s5(db, s, minute, now), 2)
+    except Exception:
+        source = "S5_READ_UNAVAILABLE"
+    inputs = {"S5": source}
+    pinned = previous.get("expiry")
+    current = book and book["expiry"]
+    observed = source.get("expiry") if isinstance(source, dict) else None
+    conflict = len({value for value in (pinned, current, observed) if value}) > 1
+    if conflict:
+        return pinned, dict.fromkeys(ARMS, "CURRENT_EXPIRY_CONFLICT")
+    front = pinned or current or observed
+    active = []
+    for name in ARMS:
+        if name == "S5":
+            continue
+        start, stop = WINDOWS[name]
+        if not (start <= minute < stop or name == "S1" and minute == 570):
+            inputs[name] = "WINDOW_BLOCKED"
+        elif name in directional_data.NAMES and minute % 5:
+            inputs[name] = "AWAITING_5M"
+        elif not book:
+            inputs[name] = "CURRENT_MASTER_UNAVAILABLE"
+        elif name in expiry.STOP and front != s.day:
+            inputs[name] = "NOT_EXPIRY_DAY"
+        else:
+            active.append(name)
+    if not active:
+        return front, inputs
+    directions = [n for n in active if n in directional_data.NAMES]
+    expiries = [n for n in active if n in expiry.STOP]
+    context = None
+    if directions:
+        try:
+            context = await asyncio.wait_for(
+                db.astra_directional_manifest.find_one({"_id": f"{s.symbol}:{s.day}"}), 1
+            )
+        except Exception:
+            log.warning("ASTRA optional basket/cycle metadata unavailable for %s", s.key)
+    try:
+        cut = MarketCut(db, s, minute, book, context)
+    except (KeyError, ValueError, TypeError):
+        return front, {**inputs, **dict.fromkeys(active, "UNPROVEN_MASTER")}
+    states = previous.get("states", {})
+    families = [(directional_data, directions), (expiry_data, expiries)]
+    groups = await asyncio.gather(*(_read(module, cut, states, names) for module, names in families if names))
+    for group in groups:
+        inputs.update({name: frame for name, frame in group.items() if name in active})
+    return front, inputs
+
+
+def reduce(s, old, packet):
+    """Pure transition. An absent input can gate its own family only."""
+    minute, clock = packet["minute"], packet["decision_ms"]
+    require(due(s, clock) == minute and old.get("last", -1) < minute, "INVALID_OBSERVATION_CLOCK")
+    front = packet["expiry"]
+    require(not old.get("expiry") or old["expiry"] == front, "PINNED_EXPIRY_CHANGED")
+    states, statuses, signals = {}, {}, []
+    for name in ARMS:
+        frame = packet["inputs"][name]
+        prior = old.get("states", {}).get(name, {})
+        status = statuses[name] = dict(decision_ms=clock)
+        if isinstance(frame, str):
+            if frame == "AWAITING_5M" and old.get("last") == minute - 1 and name in old.get("statuses", {}):
+                statuses[name] = old["statuses"][name]
+                if prior:
+                    states[name] = prior
+            else:
+                status["reason"] = frame
+            continue
+        try:
+            if name == "S5":
+                when = frame["decision_ms"]
+                require(s.at(minute) + GRACE_MS <= when <= clock, "INVALID_S5_CLOCK")
+                status.update(reason=frame["reason"], decision_ms=when)
+                offers = frame["signals"]
+            else:
+                require(
+                    front and "position" not in frame and frame["received_ms"] <= s.at(minute) + GRACE_MS,
+                    "INVALID_FRAME_CUT",
+                )
+                if prior and old.get("last") != minute - 1:
+                    prior = {}
+                module = expiry if name in expiry.STOP else directional
+                state = module.evaluate(name, s, minute, front, frame, prior)
+                status["reason"] = state["reason"]
+                states[name] = state
+                if not state.get("candidate"):
+                    continue
+                if name in expiry.STOP:
+                    require(
+                        clock - frame["received_ms"] <= 3000
+                        and clock - frame["spot_ms"] <= 5000
+                        and clock - frame["vix_ms"] <= 5000,
+                        "STALE_EXPIRY_EVIDENCE",
+                    )
+                gate = blocked(name, minute, OBSERVATION, {})
+                if gate:
+                    status["reason"] = gate
+                    continue
+                candidate = state["candidate"]
+                offers = [
+                    dict(
+                        signal_id=f"{identity(s)}:{minute}:{name}:{candidate['side']}",
+                        reason=state["reason"],
+                        **candidate,
+                    )
+                ]
+            approved = []
+            for offer in offers:
+                side, key = offer["side"], offer["contract_key"]
+                require(
+                    front
+                    and side in ("CE", "PE")
+                    and key.endswith("|" + front)
+                    and key.startswith(s.study.segment + "|"),
+                    "WRONG_CANDIDATE_SCOPE",
+                )
+                if name == "S5":
+                    require(offer["signal_id"] == f"{s.key}:{minute}:{side}:signal", "WRONG_S5_ID")
+                else:
+                    require(
+                        any(t["contract_key"] == key and t["side"] == side for t in frame["terms"]),
+                        "WRONG_CANDIDATE_TERM",
+                    )
+                approved.append(dict(offer, strategy=name, decision_ms=status["decision_ms"]))
+            signals.extend(approved)
+            if len(approved) == 1:
+                status.update(approved[0])
+        except (ValueError, TypeError, KeyError, IndexError, ArithmeticError, AttributeError) as exc:
+            states.pop(name, None)
+            status["reason"] = str(exc) if isinstance(exc, MissingEvidence) else "INVALID_FRAME"
+    # Keep both sides of raw research observations even when consensus abstains.
+    decision = arbitrate(
+        [
+            dict(id=o["signal_id"], strategy=o["strategy"], side=o["side"], contract_key=o["contract_key"])
+            for o in signals
+        ]
+    )
+    receipt = dict(
+        minute=minute,
+        decision_ms=clock,
+        expiry=front,
+        strategies=statuses,
+        signals=signals,
+        arbitration=decision["reason"],
+        gap=bool(old and old["last"] != minute - 1),
+    )
+    return dict(last=minute, states=states, statuses=statuses, expiry=front), receipt
+
+
+async def observe_once(db, s, book, clock=now_ms):
+    from .observation_store import commit, digest
+
+    now = clock()
+    minute = due(s, now)
+    if minute is None or not shared_enabled():
+        return False
+    previous = await db[SHARED_JOURNAL].find_one({"_id": identity(s)}, {"state": 1, "checkpoint": 1})
+    state = previous["state"] if previous else {}
+    require(not previous or previous["checkpoint"] == digest(state), "CHECKPOINT_DIVERGED")
+    if state.get("last", -1) >= minute:
+        return False
+    front, inputs = await collect(db, s, minute, state, book, now)
+    when = clock()
+    if when < now or due(s, when) != minute or not shared_enabled():
+        return False
+    return await commit(db, s, state, dict(minute=minute, expiry=front, decision_ms=when, inputs=inputs))
+
+
+async def _watch(db, symbol):
+    book, retry = None, 0
+    while shared_enabled():
+        now = now_ms()
+        s = Session(symbol, datetime.fromtimestamp(now / 1000, IST).date().isoformat())
+        if book and book["session"] != s.day:
+            book, retry = None, 0
+        if s.regular and s.at(OPEN - 30) <= now < s.at(STOP) and not book and now >= retry:
+            retry = now + 5 * MINUTE
+            try:
+                book = await asyncio.wait_for(session_book(db, s, now_ms), 20)
+            except Exception as exc:
+                log.warning("ASTRA %s master unavailable (%s)", symbol, type(exc).__name__)
+        try:
+            await asyncio.wait_for(observe_once(db, s, book), 12)
+        except Exception as exc:
+            log.warning("ASTRA %s observation interrupted (%s)", symbol, type(exc).__name__)
+        now = now_ms()
+        minute = (now - s.at(0)) // MINUTE
+        if now >= s.at(minute) + _wake(minute):
+            minute += 1
+        if minute >= STOP:
+            book = None
+        await asyncio.sleep(max(0.05, (s.at(minute) + _wake(minute) - now) / 1000))
+
+
+async def run(db):
+    from .maintenance import maintain
+
+    await asyncio.gather(maintain(db), *(_watch(db, symbol) for symbol in STUDIES))

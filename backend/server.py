@@ -284,15 +284,6 @@ async def startup() -> None:
     from app.premium_forward import run as run_premium_forward
     app.state.premium_forward_task = asyncio.create_task(run_premium_forward(), name="premium-forward")
 
-    # Capture-only research; no network or storage work unless explicitly enabled.
-    if os.getenv("ALPHAFORGE_S5_CAPTURE"):
-        from app.s5_capture import Capture, enabled as s5_capture_enabled
-        if s5_capture_enabled():
-            app.state.s5_capture_task = asyncio.create_task(
-                Capture(db, upstox_stream_manager).run(), name="astra-s5-capture",
-            )
-            log.info("Astra S5 capture observer enabled (NIFTY; capture only)")
-
     # Scalper lab (docs/scalping/) — PAPER / REPLAY ONLY; app.scalping has no path to a broker.
     # Tape archive (default ON, SCALP_TAPE_ARCHIVE): copies full-depth index/option ticks out of the
     # 30-day-TTL `ticks` collection into `tick_archive` so recorded sessions stay replayable.
@@ -319,7 +310,10 @@ async def startup() -> None:
             log.warning(f"Startup warehouse auto-update skipped: {exc}")
 
     asyncio.create_task(_startup_autoupdate(), name="warehouse-autoupdate-startup")
-    from app.option_engine.config import enabled as observe_s5
+    from app.option_engine.config import enabled as observe_s5, shared_enabled
+    if shared_enabled():
+        from app.option_engine.observer import run as run_observations
+        app.state.astra_observer = asyncio.create_task(run_observations(db), name="astra-observations")
     if observe_s5():
         from app.option_engine.coordinator import run as run_current_observer
         app.state.current_observer = asyncio.create_task(run_current_observer(db), name="s5-current-observer")
@@ -351,10 +345,10 @@ async def startup() -> None:
 
 @app.on_event("shutdown")
 async def shutdown() -> None:
-    s5_capture = getattr(app.state, "s5_capture_task", None)
-    if s5_capture:
-        s5_capture.cancel()
-        await asyncio.gather(s5_capture, return_exceptions=True)
+    shared = getattr(app.state, "astra_observer", None)
+    if shared:
+        shared.cancel()
+        await asyncio.gather(shared, return_exceptions=True)
     observer = getattr(app.state, "current_observer", None)
     if observer:
         observer.cancel()

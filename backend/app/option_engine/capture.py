@@ -15,7 +15,8 @@ from app.chain_snapshot import CHAIN_SOURCE, normalize_chain_response
 from .budget import admission
 from .config import (CAPTURES, DISCOVERY, DISCOVERY_END, END, GRACE_MS, IST,
                      MAX_PER_SIDE, MINUTE, REFERENCE, SIDES, VERSION, Session, capture_index, capturing,
-                     opening_retry)
+                     opening_retry, pair_only)
+from .journal import checkpoint
 from .evidence import option_bar
 from .terms import MissingEvidence, freeze, front, paise, require, stamp
 
@@ -116,6 +117,8 @@ async def _prepare(db, s, reader, clock, sleep):
     require(all(token_counts[t["instrument_key"]] == 1 for t in universe["contracts"]),
             "AMBIGUOUS_ACTIVE_TOKEN")
     require(universe["received_ms"] <= clock() <= cutoff, "LATE_DISCOVERY")
+    if pair_only():
+        universe["post_open"] = "pinned"
     return {"universe": dict(universe, origin=origin, master_source="upstox_active_book",
                              batch_index=capture_index(), opening_retry=opening_retry())}
 
@@ -261,6 +264,23 @@ async def capture_once(db, s: Session, *, clock=now_ms, sleep=asyncio.sleep, rea
     else:
         return False
 
+    selected = None
+    if slot != PLAN and slot > REFERENCE:
+        try:
+            plan = (await receipt(db, s, PLAN))["universe"]
+        except MissingEvidence:
+            return False
+        if plan.get("post_open") == "pinned":
+            state = await checkpoint(db, s)
+            if not state or state.get("done") or not state.get("pins"):
+                return False
+            pins = [state["pins"][side] for side in SIDES]
+            identities = {t["contract_key"] for t in plan["contracts"]}
+            require(all(t["side"] == side and t["contract_key"] in identities and
+                        t["contract_key"] == t["instrument_key"]+"|"+plan["expiry"]
+                        for side, t in zip(SIDES, pins)), "PINNED_TERM_CHANGED")
+            selected = dict(plan, contracts=pins)
+
     collection = db[CAPTURES]
     key = f"{s.key}:{slot}"
     try:
@@ -273,8 +293,13 @@ async def capture_once(db, s: Session, *, clock=now_ms, sleep=asyncio.sleep, rea
         if slot == PLAN:
             result = await _prepare(db, s, reader, clock, sleep)
         else:
-            universe = (await receipt(db, s, PLAN))["universe"]
+            universe = (selected or plan) if minute > REFERENCE else (await receipt(db, s, PLAN))["universe"]
             result = await _batch(db, s, universe, minute, reader, clock, sleep)
+            if selected:
+                result["pinned_keys"] = [t["contract_key"] for t in selected["contracts"]]
+                if not result["coverage"]["failed"] and len(result["attempts"]) == 1:
+                    from .market import discard_after
+                    result["compact_after"] = discard_after(s, universe["expiry"])
     except MissingEvidence as exc:
         result = {"error": str(exc)}
     except Exception as exc:

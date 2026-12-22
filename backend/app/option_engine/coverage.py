@@ -2,12 +2,12 @@
 from collections import Counter
 
 from .capture import PLAN, checked_receipt
-from .config import CAPTURES, END, GRACE_MS, MINUTE, REFERENCE
+from .config import CAPTURES, COLLECTION, END, GRACE_MS, MINUTE, REFERENCE
 from .evidence import option_bar
 from .terms import MissingEvidence, require, stamp
 
 
-def summarize(s, cutoff, documents):
+def summarize(s, cutoff, documents, checkpoint=None):
     last = min(END - 1, (cutoff - GRACE_MS - s.at(0)) // MINUTE)
     out = dict(symbol=s.symbol, session=s.day, through_ms=cutoff, expiry=None, slots=0, complete=0,
                expected=0, valid=0, gaps=[], recovered=0, opening=[], issues={})
@@ -24,20 +24,39 @@ def summarize(s, cutoff, documents):
         return dict(out, status=str(exc))
     terms = {c["contract_key"]: c for c in plan["contracts"]}
     require(0 < len(terms) == len(plan["contracts"]) <= 20, "INVALID_FROZEN_LIST")
+    pair = plan.get("post_open") == "pinned"
+    if pair and checkpoint and checkpoint["done"] and checkpoint["through_ms"] <= cutoff:
+        last = min(last, checkpoint["last"])
     out.update(expiry=plan["expiry"], slots=last - REFERENCE + 1)
-    out["expected"] = len(terms) * out["slots"]
+    out["expected"] = len(terms) + (2 if pair else len(terms)) * (out["slots"]-1)
+    pinned = None
     issues = Counter()
     in_gap = False
     for minute in range(REFERENCE, last + 1):
         end = s.at(minute)
         rows, failed, attempts = {}, {}, []
+        following = pair and minute > REFERENCE
+        size = 2 if following else len(terms)
         try:
             doc = get(minute)
             require(doc["expiry"] == plan["expiry"] and doc["dte"] == plan["dte"], "WRONG_CAPTURE_SCOPE")
-            rows = {r["contract_key"]: r for r in doc["rows"]}
-            require(len(rows) == len(doc["rows"]) and rows.keys() <= terms.keys(), "AMBIGUOUS_OPTION_MINUTE")
-            attempts = doc["attempts"]
-            for key, term in terms.items():
+            active = terms
+            if following:
+                keys = doc.get("pinned_keys", [])
+                require(len(keys) == 2 and all(k in terms for k in keys)
+                        and [terms[k]["side"] for k in keys] == ["CE", "PE"]
+                        and (pinned is None or pinned == keys), "PINNED_TERM_CHANGED")
+                pinned = keys
+                active = {k: terms[k] for k in keys}
+            compact = following and doc.get("compact") == "journal-pair-v1"
+            if compact:
+                require(doc["coverage"] == dict(requested=2, received=2, failed=0, issues={}),
+                        "INVALID_CAPTURE_COUNTS")
+            else:
+                rows = {r["contract_key"]: r for r in doc["rows"]}
+                require(len(rows) == len(doc["rows"]) and rows.keys() <= active.keys(), "AMBIGUOUS_OPTION_MINUTE")
+                attempts = doc["attempts"]
+            for key, term in (() if compact else active.items()):
                 if key not in rows:
                     failed[key] = doc["coverage"]["issues"].get(key, "MISSING_TOKEN")
                     continue
@@ -50,7 +69,7 @@ def summarize(s, cutoff, documents):
                     failed[key] = str(exc)
         except MissingEvidence as exc:
             rows = {}
-            failed = dict.fromkeys(terms, str(exc))
+            failed = dict.fromkeys(list(terms)[:size], str(exc))
         if minute == REFERENCE:
             for key, term in terms.items():
                 history = [dict(requested_ms=a.get("requested_ms"), received_ms=a.get("received_ms"),
@@ -60,7 +79,7 @@ def summarize(s, cutoff, documents):
                 out["opening"].append(dict(contract_key=key, side=term["side"], strike=term["strike"],
                     bar_ms=end-MINUTE, deadline_ms=end+GRACE_MS, attempts=history,
                     received_ms=rows.get(key, {}).get("last_retrieved_at"), reason=failed.get(key, "VALID")))
-        out["valid"] += len(terms)-len(failed)
+        out["valid"] += size-len(failed)
         if failed:
             issues.update(failed.values())
             if not in_gap:
@@ -80,4 +99,8 @@ async def load_coverage(db, s, cutoff):
     slots = [PLAN, *range(REFERENCE, min(END, (cutoff-GRACE_MS-s.at(0)) // MINUTE + 1))]
     keys = [f"{s.key}:{slot}" for slot in slots]
     docs = await db[CAPTURES].find({"_id":{"$in": keys}}).to_list(length=len(keys))
-    return summarize(s, cutoff, docs)
+    checkpoint = None
+    if any(d.get("universe", {}).get("post_open") == "pinned" for d in docs):
+        stored = await db[COLLECTION].find_one({"_id": s.key}, {"state": 1})
+        checkpoint = stored and stored["state"]
+    return summarize(s, cutoff, docs, checkpoint)

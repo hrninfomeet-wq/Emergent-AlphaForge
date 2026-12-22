@@ -1,4 +1,4 @@
-"""User-initiated, stateless research. Only recorded coverage uses the database."""
+"""User-initiated research. Recorded observations and coverage are read-only."""
 
 import json
 from datetime import datetime
@@ -10,7 +10,7 @@ from pymongo.errors import PyMongoError
 from starlette.concurrency import run_in_threadpool
 
 from app.db import get_db
-from app.option_engine.config import IST, Session, readable
+from app.option_engine.config import IST, SHARED_JOURNAL, Session, readable, shared_enabled
 from app.option_engine.coverage import load_coverage
 from app.option_engine.lab import replay
 from app.option_engine.sample import sample
@@ -73,6 +73,31 @@ async def simulate(request: Request):
             raise HTTPException(413, "Replay request exceeds 2 MiB.")
         data.extend(chunk)
     return await run_in_threadpool(compute, data)
+
+
+@api.get("/observations")
+async def observations(
+    response: Response, symbol: Literal["NIFTY", "SENSEX"], session: str, as_of_ms: int | None = None
+):
+    from app.option_engine.observer import identity
+    from app.option_engine.observation_store import report
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        s = Session(symbol, session)
+        if as_of_ms is not None and not s.at(0) <= as_of_ms < s.at(1440):
+            raise ValueError()
+    except (ValueError, OverflowError, OSError) as exc:
+        raise HTTPException(422, "Invalid IST session or cursor.") from exc
+    if not shared_enabled():
+        return dict(status="DISABLED", symbol=s.symbol, session=s.day)
+    cutoff = min(as_of_ms or s.at(1440), int(datetime.now(IST).timestamp() * 1000))
+    try:
+        doc = await get_db()[SHARED_JOURNAL].find_one({"_id": identity(s)}, {"steps": 1, "version": 1})
+        return report(s, doc, cutoff)
+    except PyMongoError as exc:
+        raise HTTPException(503, "Observation store unavailable.") from exc
+    except (KeyError, ValueError, TypeError, AttributeError, OverflowError) as exc:
+        raise HTTPException(409, "Observation receipt check failed.") from exc
 
 
 @api.get("/coverage")

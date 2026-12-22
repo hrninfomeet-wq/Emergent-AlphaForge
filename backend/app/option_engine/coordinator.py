@@ -7,7 +7,8 @@ import time
 from datetime import datetime
 
 from . import evidence
-from .config import END, GRACE_MS, IST, MINUTE, REFERENCE, STUDIES, Session, audit_enabled, capturing, enabled
+from .config import (END, GRACE_MS, IST, MINUTE, REFERENCE, STUDIES, Session, audit_enabled,
+                     capturing, enabled, shared_enabled)
 from .kernel import AUDIT
 from .journal import append, checkpoint
 from .terms import MissingEvidence, require
@@ -87,9 +88,9 @@ async def observe_once(db, s: Session, clock=now_ms) -> bool:
         return False  # An after-hours restart has no observation to close.
     packet = {"minute": minute}
     # Pin the audit mode on first write. Restarts use the same reducer.
-    if ("kernel" in state if state else audit_enabled()):
+    if ("kernel" in state if state else audit_enabled() and not shared_enabled()):
         packet["kernel_version"] = AUDIT
-    if not state:
+    if not state and not shared_enabled():
         # Optional reconciliation metadata has no vote in the independent study.
         try:
             packet["manifest"] = await asyncio.wait_for(evidence.recorder_manifest(db, s, now), 1)

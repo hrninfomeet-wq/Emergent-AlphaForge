@@ -287,7 +287,8 @@ async def test_tick_archive_cannot_certify_a_complete_traded_minute():
             trade["ltt"] = t
         return normalize_feed_response({"currentTs":t,"feeds":{key:{"ltpc":trade}}})[0]
 
-    assert frame(60) == frame(60, False)
+    # Missing LTT is now detectable. Even real identical LTTs still collide.
+    assert dict(frame(60), inferred_clock=True) == frame(60, False)
     assert "contract_key" not in frame(60) and "trade_id" not in frame(60)
     db = SimpleNamespace(ticks=SimpleNamespace(bulk_write=AsyncMock(return_value=SimpleNamespace())))
     result = await persist_ticks(db,[frame(80),frame(60)],"sample")

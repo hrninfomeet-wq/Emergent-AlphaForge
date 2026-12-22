@@ -42,7 +42,8 @@ def test_default_off(monkeypatch):
     monkeypatch.delenv(s5.FLAG, raising=False)
     assert not s5.enabled()
     monkeypatch.setenv(s5.FLAG, "1")
-    assert s5.enabled()
+    assert not s5.enabled()
+    assert not hasattr(s5.Capture, "run")
 
 
 def test_expiry_is_listed_as_of_not_day_of_week():

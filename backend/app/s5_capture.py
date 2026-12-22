@@ -1,10 +1,9 @@
-"""Opt-in prospective NIFTY S5 inputs. No signals, orders, or shared journal writes."""
+"""Retired later-weekly experiment. Retain the historical schema and test fixtures."""
 from __future__ import annotations
 
 import asyncio
 import logging
 import math
-import os
 import time
 from datetime import date, datetime, time as wall_time, timedelta, timezone
 from urllib.parse import urlencode
@@ -35,7 +34,8 @@ REFERENCE_MID = 62.5
 
 
 def enabled() -> bool:
-    return os.environ.get(FLAG, "").strip() == "1"
+    # Even a stale deployment override cannot resurrect the old subscription.
+    return False
 
 
 def now_ms() -> int:
@@ -350,18 +350,4 @@ class Capture:
                 await self.insert_once(day, "end", outcome=outcome, sample_slots=slots_written,
                                        expected_slots=END_MINUTE - OPEN_MINUTE + 1,
                                        quote_release_error=release_error)
-
-    async def run(self):
-        last = None
-        while True:
-            try:
-                current = self.clock()
-                day = datetime.fromtimestamp(current / 1000, IST).date().isoformat()
-                if last != day and at(day, PREP_MINUTE) <= current < at(day, END_MINUTE):
-                    last = day
-                    await self.record_session(day)
-            except Exception as exc:
-                # Independent observer: a capture error must not stop AlphaForge.
-                log.warning("NIFTY S5 observer error: %s", type(exc).__name__)
-            await self.sleep(2 if 0 <= self.clock() - at(day, PREP_MINUTE) < 180_000 else 15)
 

@@ -106,6 +106,12 @@ def _leg(raw: Any) -> Optional[Dict[str, Any]]:
         leg[name] = pick(market, name)
     for name in GREEK_FIELDS:
         leg[name] = pick(greeks, name)
+    # Preserve explicit per-field clocks when supplied. Request and receipt
+    # timestamps are not evidence that OI or delta was recalculated.
+    for name, source in (("oi_updated_ms", market), ("delta_ms", greeks)):
+        clock = source.get(name, raw.get(name))
+        if type(clock) is int and 0 < clock < 10**14:
+            leg[name] = clock
     return leg
 
 

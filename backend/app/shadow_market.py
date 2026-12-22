@@ -151,12 +151,21 @@ def _intraday_bar(payload, expected):
     return matched if matched is not None and _traded_bar(matched) else None
 
 
-def _contracts(blob, symbol, day):
+def _contracts(blob, symbol, day, *, futures=None):
     """Use the broker's CSV schema, whose tick_size is in rupees (JSON uses paise)."""
     venue = VENUES[symbol] + "_FO"
     contracts = {}
     with gzip.open(io.BytesIO(blob), "rt", encoding="utf-8-sig", newline="") as file:
         for row in csv.DictReader(file):
+            if (futures is not None and row["exchange"] == venue and row["instrument_type"] == "FUTIDX"
+                    and row["name"] == symbol and row["expiry"] >= day):
+                key = row["instrument_key"]
+                expiry = date.fromisoformat(row["expiry"]).isoformat()
+                if not re.fullmatch(venue + r"\|[0-9]+", key) or key.split("|")[1] != row["exchange_token"]:
+                    raise ValueError("invalid index future identity")
+                futures.append(dict(instrument_key=key, symbol=symbol, expiry=expiry,
+                                    contract_key=f"{key}|{expiry}"))
+                continue
             if (row["exchange"] != venue or row["instrument_type"] != "OPTIDX"
                     or row["name"] != symbol or row["expiry"] < day):
                 continue

@@ -1,0 +1,320 @@
+"""Read-only S1/S2/S6 inputs from one sealed five-minute market boundary."""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+from decimal import Decimal
+
+from pymongo.errors import PyMongoError
+
+from app.candle_versions import asof_candle
+from app.chain_snapshot import CHAIN_SOURCE
+from app.nse_calendar import trading_days_in_range
+from app.session_spec import OPTIONS, session_spec
+
+from .config import GRACE_MS, MINUTE, OPEN, SIDES, Session
+from .evidence import opening_context, option_bar
+from .strategies.directional import SCHEMA
+from .terms import MissingEvidence, paise, require, stamp
+
+NAMES = ("S1", "S2", "S6")
+BAD_INPUT = (KeyError, TypeError, ValueError, ArithmeticError, AttributeError, IndexError)
+READ_ERROR = (PyMongoError, TimeoutError, OSError)
+
+
+def _integer(value):
+    """Warehouse volumes and whole strikes may arrive as floats."""
+    if isinstance(value, (float, int)) and not isinstance(value, bool) and 0 < value < 10**12:
+        return int(value) if int(value) == value else 0
+    return 0
+
+
+def _support(cut):
+    s, ctx = cut.s, cut.context
+    require(
+        isinstance(ctx, dict)
+        and (ctx.get("symbol"), ctx.get("session"), ctx.get("expiry")) == (s.symbol, s.day, cut.expiry)
+        and 0 < stamp(ctx.get("known_ms")) <= s.at(OPEN),
+        "MISSING_PREOPEN_CONTEXT",
+    )
+    future = ctx.get("future") or {}
+    token = future.get("instrument_key", "")
+    require(
+        future.get("symbol") == s.symbol
+        and future.get("front") is True
+        and token.startswith(s.study.segment + "|")
+        and token.isascii()
+        and token.split("|", 1)[1].isdigit()
+        and future.get("expiry", "") >= s.day
+        and future.get("contract_key") == token + "|" + future["expiry"],
+        "MISSING_FRONT_FUTURE",
+    )
+    basket = ctx.get("basket")
+    if isinstance(basket, dict):
+        keys = basket.get("keys")
+        if (
+            basket.get("symbol") == s.symbol
+            and basket.get("session") == s.day
+            and basket.get("adjusted") is True
+            and basket.get("version")
+            and 0 < stamp(basket.get("known_ms")) <= stamp(ctx["known_ms"])
+            and isinstance(keys, list)
+            and len(keys) == 5
+            and all(isinstance(k, str) and k.startswith(s.study.segment[:3] + "_EQ|") for k in keys)
+            and len(set(keys)) == 5
+        ):
+            return future, basket
+    return future, None
+
+
+def _minute(key, end, row, received):
+    return dict(
+        key=key,
+        end_ms=end,
+        received_ms=received,
+        final=True,
+        volume=_integer(row.get("volume")),
+        **{field: paise(row.get(field)) for field in ("open", "high", "low", "close")},
+    )
+
+
+async def _support_bars(cut, keys):
+    """One indexed read for the dated front future and optional cash constituents."""
+    start = cut.s.at(OPEN)
+    query = {"instrument": {"$in": keys}, "ts": {"$gte": start, "$lt": cut.end}}
+    limit = len(keys) * (cut.minute - OPEN)
+    docs = await cut.db.candles_1m.find(query).sort("ts", 1).to_list(length=limit + 1)
+    require(len(docs) <= limit, "AMBIGUOUS_SUPPORT_BARS")
+    bars = {k: [] for k in keys}
+    for doc in docs:
+        key = doc["instrument"]
+        end = start + (len(bars[key]) + 1) * MINUTE
+        deadline = min(end + GRACE_MS, cut.now)
+        bar = asof_candle(doc, deadline)
+        # A later revision's volume metadata cannot describe a prior version.
+        mode = cut.context.get("volume_mode")
+        if 0 < stamp(doc.get("available_ms")) <= deadline:
+            mode = doc.get("volume_mode", mode)
+        if (
+            not bar
+            or stamp(bar.get("ts")) != end - MINUTE
+            or stamp(bar.get("available_ms")) < end
+            or stamp(bar.get("bar_end_ms", end)) != end
+            or mode != "minute_delta"
+        ):
+            continue
+        bars[key].append(_minute(key, end, bar, stamp(bar["available_ms"])))
+    return {k: rows for k, rows in bars.items() if len(rows) == cut.minute - OPEN}
+
+
+def _dated_legs(cut, doc, end, terms):
+    """An HTTP request/receipt timestamp cannot date an OI or delta update."""
+    received = stamp(doc.get("received_at_ms"))
+    captured = stamp(doc.get("captured_at_ms"))
+    require(
+        doc.get("instrument") == cut.s.symbol
+        and doc.get("underlying_key") == cut.s.index_key
+        and doc.get("source") == CHAIN_SOURCE
+        and doc.get("session_date") == cut.s.day
+        and doc.get("expiry_date") == doc.get("requested_expiry_date") == cut.expiry
+        and end - 4 * MINUTE <= captured <= received <= min(end + GRACE_MS, cut.now)
+        and received - captured <= GRACE_MS
+        and 0 < doc.get("strike_count") == len(doc["strikes"]) <= len(terms),
+        "INVALID_DIRECTIONAL_CHAIN",
+    )
+    by_token = {t["instrument_key"]: t for t in terms}
+    seen, deltas, oi = set(), {}, {}
+    for pair in doc["strikes"]:
+        for side in SIDES:
+            leg = pair.get(side.lower())
+            if not leg:
+                continue
+            term = by_token.get(leg["instrument_key"])
+            require(
+                term
+                and term["strike"] == pair["strike"]
+                and term["side"] == side
+                and term["contract_key"] not in seen,
+                "CHAIN_IDENTITY_MISMATCH",
+            )
+            key = term["contract_key"]
+            seen.add(key)
+            updated = stamp(leg.get("oi_updated_ms"))
+            value = _integer(leg.get("oi"))
+            if value and end - 4 * MINUTE <= updated <= min(end, received):
+                oi[key] = dict(contract_key=key, updated_ms=updated, received_ms=received, value=value)
+            updated = stamp(leg.get("delta_ms"))
+            raw = leg.get("delta")
+            if (
+                isinstance(raw, (int, float))
+                and not isinstance(raw, bool)
+                and -1 <= raw <= 1
+                and end - MINUTE <= updated <= min(end, received)
+            ):
+                bps = Decimal(str(raw)) * 10_000
+                if bps == int(bps):
+                    deltas[key] = dict(delta_ms=updated, delta_received_ms=received, delta_bps=int(bps))
+    return deltas, oi
+
+
+async def _prior_oi(cut, terms):
+    end = cut.end - 15 * MINUTE
+    query = dict(
+        instrument=cut.s.symbol,
+        underlying_key=cut.s.index_key,
+        session_date=cut.s.day,
+        expiry_date=cut.expiry,
+        requested_expiry_date=cut.expiry,
+        source=CHAIN_SOURCE,
+        captured_at_ms={"$gte": end - 4 * MINUTE, "$lte": end + GRACE_MS},
+        received_at_ms={"$lte": end + GRACE_MS},
+    )
+    doc = await cut.db.chain_snapshots.find_one(query, sort=[("received_at_ms", -1), ("_id", -1)])
+    require(doc, "MISSING_PRIOR_OI")
+    prior = _dated_legs(cut, doc, end, terms)[1]
+    require(prior, "MISSING_TIMED_PRIOR_OI")
+    return prior
+
+
+async def _history(cut, terms):
+    """Keep a fixed, bounded history manifest even when intraday ATM moves."""
+    cycle = cut.context.get("cycle") or {}
+    require(
+        cycle.get("expiry") == cut.expiry
+        and 0 < stamp(cycle.get("known_ms")) <= stamp(cut.context["known_ms"]),
+        "ANCHOR_INCOMPLETE",
+    )
+    prior = date.fromisoformat(cycle["previous_expiry"])
+    require(0 < (date.fromisoformat(cut.s.day) - prior).days <= 14, "ANCHOR_INCOMPLETE")
+    days = trading_days_in_range((prior + timedelta(days=1)).isoformat(), cut.s.day)
+    require(
+        days and days[0] == cycle.get("anchor") and days[-1] == cut.s.day and len(days) <= 9,
+        "ANCHOR_INCOMPLETE",
+    )
+    history = {}
+    result = dict(
+        expiry=cut.expiry,
+        previous_expiry=prior.isoformat(),
+        known_ms=stamp(cycle["known_ms"]),
+        anchor=days[0],
+        history=history,
+    )
+    if len(days) == 1:
+        return result
+    keys = cycle.get("keys")
+    lookup = {t["contract_key"]: t for t in terms}
+    require(
+        isinstance(keys, list)
+        and 0 < len(keys) <= 10
+        and len(set(keys)) == len(keys)
+        and all(key in lookup for key in keys),
+        "MISSING_CYCLE_KEYS",
+    )
+    for day in days[:-1]:
+        s = Session(cut.s.symbol, day)
+        spec = session_spec(day, OPTIONS, index_expiry=cut.expiry)
+        require(
+            spec.open_min == OPEN
+            and spec.expected_candles == spec.close_min - OPEN
+            and spec.expected_candles % 5 == 0,
+            "ANCHOR_INCOMPLETE",
+        )
+        close = spec.close_min
+        query = {"contract_key": {"$in": keys}, "ts": {"$gte": s.at(OPEN), "$lt": s.at(close)}}
+        limit = len(keys) * (close - OPEN)
+        rows = await cut.db.options_1m.find(query).sort("ts", 1).to_list(length=limit + 1)
+        require(len(rows) == limit, "ANCHOR_INCOMPLETE")
+        history[day] = {key: [] for key in keys}
+        for row in rows:
+            key = row["contract_key"]
+            dst = history[day][key]
+            start = s.at(OPEN + len(dst))
+            receipt = option_bar(s, lookup[key], row, start, start + MINUTE + GRACE_MS)
+            dst.append(_minute(key, start + MINUTE, row, receipt["received_ms"]))
+    return result
+
+
+async def _frames(cut, states):
+    s = cut.s
+    require(0 < stamp(cut.master_ms) <= s.at(OPEN), "UNPROVEN_MASTER")
+    future, basket = _support(cut)
+    terms = [dict(t, strike=_integer(t["strike"])) for t in cut.terms]
+    require(terms and all(t["strike"] and _integer(t["tick_paise"]) for t in terms), "MISSING_DATED_TERMS")
+    strikes = sorted({t["strike"] for t in terms})
+    require(len(strikes) >= 3, "INCOMPLETE_LADDER")
+    step = strikes[1] - strikes[0]
+    # Match the evaluator's exact ladder contract before choosing a bounded group.
+    require(
+        len(terms) == 2 * len(strikes) and all(b - a == step for a, b in zip(strikes, strikes[1:])),
+        "INCOMPLETE_LADDER",
+    )
+    fid = future["contract_key"]
+    members = basket["keys"] if basket else []
+    support = await _support_bars(cut, [fid, *members])
+    require(fid in support, "MISSING_FUTURES_PREFIX")
+    spot = await cut.spot_bars()
+    atm = min(strikes, key=lambda k: (abs(100 * k - spot[-1]["close"]), k))
+    # S1 repins beyond two strike intervals. S6 can hold an earlier arm.
+    armed = ((states.get("S6") or {}).get("arm") or {}).get("strike")
+    needed = [t["contract_key"] for t in terms if abs(t["strike"] - atm) <= 2 * step or t["strike"] == armed]
+    bars = await cut.option_bars(needed)
+    common = dict(
+        schema=SCHEMA,
+        symbol=s.symbol,
+        session=s.day,
+        expiry=cut.expiry,
+        future=future,
+        end_ms=cut.end,
+        received_ms=cut.now,
+        master_ms=cut.master_ms,
+        chain_complete=True,
+        terms=terms,
+        strike_step=step,
+        volume_mode="minute_delta",
+        bars={**bars, s.index_key: spot, fid: support[fid]},
+    )
+    result = {"S6": "MISSING_DATED_BASKET"}
+    if basket:
+        result["S6"] = (
+            dict(common, basket=basket, bars={**common["bars"], **support})
+            if all(k in support for k in members)
+            else "MISSING_MEMBER_PREFIX"
+        )
+    try:
+        deltas, current = _dated_legs(cut, await cut.chain(), cut.end, terms)
+    except BAD_INPUT + READ_ERROR as exc:
+        reason = str(exc) if isinstance(exc, MissingEvidence) else "INVALID_DIRECTIONAL_CHAIN"
+        return dict(result, S1=reason, S2=reason)
+    result["S1"] = "MISSING_TIMED_DELTA"
+    if deltas:
+        try:
+            prior_close = paise((await opening_context(cut.db, s))["prior_close"])
+        except BAD_INPUT + READ_ERROR:
+            prior_close = None
+        enriched = [dict(t, **deltas.get(t["contract_key"], {})) for t in terms]
+        result["S1"] = (
+            dict(common, terms=enriched, prior_close=prior_close)
+            if prior_close or cut.minute >= 615
+            else "OPEN_OR_PRIOR_CLOSE_MISSING"
+        )
+    try:
+        require(current, "MISSING_TIMED_OI")
+        prior_oi = await _prior_oi(cut, terms)
+        result["S2"] = dict(
+            common, cycle=await _history(cut, terms), oi=dict(current=current, prior=prior_oi)
+        )
+    except BAD_INPUT + READ_ERROR as exc:
+        result["S2"] = str(exc) if isinstance(exc, MissingEvidence) else "INVALID_CYCLE_OR_OI"
+    return result
+
+
+async def frames(cut, states):
+    """Return strategy frames or explicit gates. Never subscribe, fetch from a broker, or fill a gap."""
+    try:
+        return await _frames(cut, states)
+    except MissingEvidence as exc:
+        return dict.fromkeys(NAMES, str(exc))
+    except READ_ERROR:
+        return dict.fromkeys(NAMES, "DIRECTIONAL_READ_UNAVAILABLE")
+    except BAD_INPUT:
+        return dict.fromkeys(NAMES, "INVALID_DIRECTIONAL_EVIDENCE")

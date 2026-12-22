@@ -39,13 +39,16 @@ def snapshot(s: Session, document, cutoff: int, *, enabled: bool, replay: bool):
         if packet.get("source") == "shortlist" and packet.get("universe"):
             result["capture_summary"] = dict(slots=0, complete=0, received=0, expected=0,
                                              size=len(packet["universe"]["contracts"]))
+            if packet["universe"].get("post_open") == "pinned":
+                result["capture_summary"]["post_open"] = "pinned"
         if "capture_summary" in result:
             summary = result["capture_summary"]
             summary["slots"] = min(packet["minute"], END-1) - REFERENCE + 1
-            summary["expected"] = summary["slots"] * summary["size"]
+            following = 2 if summary.get("post_open") == "pinned" else summary["size"]
+            summary["expected"] = summary["size"] + (summary["slots"] - 1) * following
             batch = packet.get("capture")
             if batch:
-                require(batch["requested"] == summary["size"]
+                require(batch["requested"] == (summary["size"] if packet["minute"] == REFERENCE else following)
                         and batch["failed"] == len(batch["issues"])
                         and batch["requested"] == batch["received"] + batch["failed"],
                         "INVALID_CAPTURE_COUNTS")

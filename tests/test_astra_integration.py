@@ -16,11 +16,11 @@ from app.routers import astra_lab, option_engine
 async def test_consolidated_chart_and_journal_routes_are_isolated(monkeypatch):
     monkeypatch.setattr(dotenv, "load_dotenv", lambda *args, **kwargs: False)
     for flag in (config.FLAG, config.CAPTURE_FLAG, config.READ_FLAG, config.AUDIT_FLAG,
-                 "ALPHAFORGE_S5_DTE0_READS", s5_capture.FLAG):
+                 "ALPHAFORGE_S5_DTE0_READS", config.SHARED_FLAG, s5_capture.FLAG):
         monkeypatch.delenv(flag, raising=False)
     assert not s5_capture.enabled()
     monkeypatch.setenv(s5_capture.FLAG, "1")
-    assert s5_capture.enabled()
+    assert not s5_capture.enabled() and not config.shared_enabled()
     assert not any(f() for f in (config.enabled, config.readable, config.capturing, config.audit_enabled))
 
     def unexpected_read():
@@ -33,7 +33,7 @@ async def test_consolidated_chart_and_journal_routes_are_isolated(monkeypatch):
                         for method in getattr(route, "methods", ()))
     for path in ("charts/history", "charts/opening-study", "charts/option-signals",
                  "option-engine/snapshot", "option-engine/replay", "option-engine/lab/sample",
-                 "option-engine/lab/coverage"):
+                 "option-engine/lab/coverage", "option-engine/lab/observations"):
         assert endpoints["GET", "/api/" + path] == 1
     assert [(method, path) for method, path in endpoints.elements()
             if path.startswith("/api/option-engine/") and method != "GET"] == [
@@ -46,6 +46,7 @@ async def test_consolidated_chart_and_journal_routes_are_isolated(monkeypatch):
         assert snapshot.status_code == 200 and snapshot.json()["enabled"] is False
         lab = "/api/option-engine/lab"
         assert (await client.get(lab + "/coverage", params=params)).json() == {"status": "DISABLED"}
+        assert (await client.get(lab + "/observations", params=params)).json()["status"] == "DISABLED"
         tape = (await client.get(lab + "/sample")).json()
         run = await client.post(lab + "/replay", json={"tape": tape})
         assert run.status_code == 200

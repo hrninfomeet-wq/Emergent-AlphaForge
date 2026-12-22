@@ -16,6 +16,8 @@ CAPTURE_FLAG = "ALPHAFORGE_S5_CURRENT_CAPTURE"
 AUDIT_FLAG = "ALPHAFORGE_ASTRA_AUDIT"
 INDEX_FLAG = "ALPHAFORGE_S5_CURRENT_INDEX"
 REPAIR_FLAG = "ALPHAFORGE_S5_OPEN_RETRY"
+SHARED_FLAG = "ALPHAFORGE_ASTRA_OBSERVER"
+SHARED_JOURNAL = "astra_strategy_observations"
 COLLECTION = "option_engine_observations"
 CAPTURES = "option_engine_current_inputs"
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -50,6 +52,15 @@ STUDIES = {
 
 def enabled() -> bool:
     return os.getenv(FLAG) == "1"
+
+
+def shared_enabled() -> bool:
+    return os.getenv(SHARED_FLAG) == "1"
+
+
+def pair_only() -> bool:
+    # Frozen once at discovery. Existing standalone research stays reproducible.
+    return shared_enabled() and os.getenv("ALPHAFORGE_S5_FULL_STRIP") != "1"
 
 
 def readable() -> bool:
