@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { CandlestickSeries, createChart, CrosshairMode, HistogramSeries, LineSeries, LineStyle } from "lightweight-charts";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { CandlestickSeries, createChart, createSeriesMarkers, CrosshairMode, HistogramSeries, LineSeries, LineStyle } from "lightweight-charts";
 import { DrawingManager } from "lightweight-charts-drawing";
 import { Crosshair, Minus, MoveVertical, ArrowUpRight, ArrowRight, ArrowUp, ArrowDown, Ruler, TrendingUp, Layers3, Trash2, Maximize, Minimize, ScanLine, Eye, EyeOff } from "lucide-react";
 import { computeIndicators } from "../../lib/chartIndicators";
@@ -50,9 +50,45 @@ export function crosshairTarget(bars, time, timeframe) {
   return candidate && time < candidate.time + duration ? candidate : null;
 }
 
+// S5 markers live on the candle series only. Their IDs are independent of
+// drawings, order lines and the existing option journal.
+function S5Markers({ chart, series, signals, theme, onSelect }) {
+  // Price ticks do not change a receipt. Keep its click handler and markers
+  // attached until the visible set or the selected series actually changes.
+  // Concurrent legs can share the same index point. The inspector retains both receipts.
+  const points = new Map();
+  for (const { event, time, price } of signals) {
+    const key = time + "/" + price;
+    if (!points.has(key)) points.set(key, { time, price, sides: [], ids: [] });
+    const point = points.get(key);
+    point.sides.push(event.side);
+    point.ids.push(event.id);
+  }
+  const payload = JSON.stringify(Array.from(points.values(), ({ ids, time, price, sides }) => ({
+    id: "s5:" + ids.join("|"), ids, time, price, position: "atPriceMiddle", shape: "circle",
+    color: chartInk("#c4a3ff", theme), text: `S5 ${sides.join(" + ")} · observed`,
+  })));
+  useLayoutEffect(() => {
+    const receipts = new Map();
+    const markers = JSON.parse(payload).map(({ ids, ...marker }) => {
+      receipts.set(marker.id, ids.length === 1 ? ids[0] : ids);
+      return marker;
+    });
+    const attached = createSeriesMarkers(series, markers, { autoScale: false });
+    const inspect = ({ hoveredObjectId }) => {
+      if (receipts.has(hoveredObjectId)) onSelect(receipts.get(hoveredObjectId));
+    };
+    chart.subscribeClick(inspect);
+    return () => { chart.unsubscribeClick(inspect); attached.detach(); };
+  }, [chart, series, payload, onSelect]);
+  return null;
+}
+
 /** Owns the imperative chart. A keyed page instance separates every contract
  * and timeframe; durable drawings are shared only by full contract identity. */
+
 export default function ChartCanvas({ instrument, timeframe, chartBackground = "default", bars, configs, volumeAvailable, positions,
+  s5Signals, onSelectS5,
   positionsAt, now, loading, loadingOlder, hasMore, loadOlder, error, tradingRows = [], onOrderChange, tradingDisabled = false, onRuntime, onCrosshair, showFullscreenControl = true, analysisData, analysisSettings, analysisSignals }) {
   const themeRef = useRef(chartBackground);
   themeRef.current = chartBackground;
@@ -313,6 +349,8 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
     </div>
     <div className="chart-canvas-wrap">
       <div ref={host} className="chart-canvas" data-testid="chart-canvas" />
+      {orderRuntime && !!s5Signals?.length && <S5Markers {...orderRuntime} theme={chartBackground}
+        signals={s5Signals} onSelect={onSelectS5} />}
       {orderRuntime && analysisData && <ChartAnalysisOverlays theme={chartBackground} {...orderRuntime} data={analysisData} settings={analysisSettings} signals={analysisSignals} bars={bars} />}
       {orderRuntime && onOrderChange && <ChartOrderLines {...orderRuntime} rows={tradingRows} tickSize={Number(instrument.tick_size) || .05} onRequestChange={onOrderChange} disabled={tradingDisabled} />}
       {!!positions.length && <div className="chart-position-overlay" aria-label="On-chart unrealized profit and loss">{positions.map((position) => {

@@ -11,6 +11,7 @@ import {
   ChevronLeft, BookOpen,
 } from "lucide-react";
 import JournalLiveLane from "@/components/journal/JournalLiveLane";
+import EngineLane from "@/components/journal/EngineLane";
 import { signalChipClass, signalDisplay } from "@/lib/signalDisplay";
 
 /**
@@ -64,9 +65,47 @@ const istDateStr = () => new Date(Date.now() + (5 * 60 + 30) * 60 * 1000).toISOS
 
 export default function SignalJournal() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const requested = searchParams.get("lane");
+  const lane = ["engine", "live"].includes(requested) ? requested : "paper";
+  const selectLane = (value) => {
+    if (value === lane) return;
+    const next = new URLSearchParams(searchParams);
+    if (lane === "engine") {
+      for (const key of ["symbol", "session", "event", "as_of_ms", "replay", "kind", "side", "receipt"]) next.delete(key);
+    }
+    if (value === "paper") next.delete("lane");
+    else next.set("lane", value);
+    setSearchParams(next);
+  };
 
-  // Lane: "paper" (signal⨝paper-trade ledger, default) | "live" (deployment live trades).
-  const [lane, setLane] = useState("paper");
+  // Keep all deployment effects (including retention) unmounted on Engine links.
+  return (
+    <div className="space-y-3" data-testid="signals-ledger-page">
+      <div className="flex items-center gap-1" data-testid="journal-lane-tabs">
+        {["paper", "live", "engine"].map((key) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={lane === key}
+            onClick={() => selectLane(key)}
+            className={`px-3 py-1 text-xs font-mono font-semibold rounded-md border transition-colors ${
+              lane === key
+                ? "border-info/50 bg-info/10 text-info"
+                : "border-line bg-bg-2 text-dimmer hover:bg-bg-3"
+            }`}
+            data-testid={`journal-lane-${key}`}
+          >
+            {key[0].toUpperCase() + key.slice(1)}
+          </button>
+        ))}
+      </div>
+      {lane === "engine" ? <EngineLane /> : <DeploymentJournal lane={lane} />}
+    </div>
+  );
+}
+
+function DeploymentJournal({ lane }) {
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [data, setData] = useState({ items: [], total: 0 });
   const [deployments, setDeployments] = useState([]);
@@ -230,26 +269,7 @@ export default function SignalJournal() {
   const pageEnd = Math.min(skip + data.items.length, total);
 
   return (
-    <div className="space-y-3" data-testid="signals-ledger-page">
-      {/* Lane tabs: Paper (signal ⨝ paper-trade ledger) | Live (deployment trades) */}
-      <div className="flex items-center gap-1" data-testid="journal-lane-tabs">
-        {[{ k: "paper", label: "Paper" }, { k: "live", label: "Live" }].map((t) => (
-          <button
-            key={t.k}
-            type="button"
-            onClick={() => setLane(t.k)}
-            className={`px-3 py-1 text-xs font-mono font-semibold rounded-md border transition-colors ${
-              lane === t.k
-                ? "border-info/50 bg-info/10 text-info"
-                : "border-line bg-bg-2 text-dimmer hover:bg-bg-3"
-            }`}
-            data-testid={`journal-lane-${t.k}`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-
+    <>
       {lane === "live" ? (
         <JournalLiveLane
           deployments={deployments}
@@ -502,6 +522,6 @@ export default function SignalJournal() {
       </div>
         </>
       )}
-    </div>
+    </>
   );
 }

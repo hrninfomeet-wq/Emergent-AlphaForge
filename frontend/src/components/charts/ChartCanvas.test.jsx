@@ -1,16 +1,19 @@
 import React, { act } from "react";
+import { createSeriesMarkers } from "lightweight-charts";
 import { createRoot } from "react-dom/client";
 import ChartCanvas, { crosshairTarget } from "./ChartCanvas";
 import { INDEX_SHORTCUTS, readDrawingEnvelope, saveDrawingEnvelope } from "./chartPresentation";
 
 const mockCharts = [], mockManagers = [];
 jest.mock("lightweight-charts", () => ({
+  createSeriesMarkers: jest.fn(),
   ColorType: { Solid: "solid" }, CrosshairMode: { Normal: 0 }, LineStyle: { Dashed: 2, Dotted: 1 },
   CandlestickSeries: "candle", HistogramSeries: "histogram", LineSeries: "line",
   createChart: () => {
     const pane = { setStretchFactor: jest.fn() };
     const scale = { subscribeVisibleLogicalRangeChange: jest.fn(), unsubscribeVisibleLogicalRangeChange: jest.fn(), setVisibleLogicalRange: jest.fn(), getVisibleRange: jest.fn(() => null), setVisibleRange: jest.fn(), fitContent: jest.fn() };
     const chart = { series: [], remove: jest.fn(), resize: jest.fn(), subscribeCrosshairMove: jest.fn(), unsubscribeCrosshairMove: jest.fn(), timeScale: () => scale, panes: () => [pane], removeSeries: jest.fn(),
+      subscribeClick: jest.fn(), unsubscribeClick: jest.fn(),
       addSeries: jest.fn((kind, options, index = 0) => {
         const series = { kind, options, index, attachPrimitive: jest.fn(), applyOptions: jest.fn(), setData: jest.fn(), createPriceLine: jest.fn((line) => line), removePriceLine: jest.fn(), getPane: () => ({ paneIndex: () => series.index }), moveToPane: jest.fn((next) => { series.index = next; }) };
         series.dataByIndex = logical => {
@@ -33,6 +36,47 @@ const initial = { instrument: INDEX_SHORTCUTS[0], timeframe: "1m", bars, configs
 beforeEach(() => { globalThis.IS_REACT_ACT_ENVIRONMENT = true; mockCharts.length = 0; mockManagers.length = 0; localStorage.clear(); container = document.createElement("div"); document.body.appendChild(container); root = createRoot(container); });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); });
 const render = async (overrides = {}) => act(async () => { root.render(<ChartCanvas {...initial} {...overrides} />); });
+
+test("S5 marker clicks inspect only S5 receipts and detach without changing orders or drawings", async () => {
+  const onSelectS5 = jest.fn(), onOrderChange = jest.fn();
+  const signal = { event: { id: "abc:1", side: "CE" }, time: bars[9].time, price: 109.5 };
+  const detach = jest.fn();
+  createSeriesMarkers.mockClear().mockReturnValueOnce({ detach });
+  await render({ s5Signals: [signal], onSelectS5, onOrderChange });
+  const chart = mockCharts[0];
+  expect(createSeriesMarkers).toHaveBeenCalledWith(chart.series[0], [expect.objectContaining({
+    id: "s5:abc:1", price: 109.5, time: bars[9].time, position: "atPriceMiddle", text: "S5 CE · observed",
+  })], { autoScale: false });
+  const inspect = chart.subscribeClick.mock.lastCall[0];
+  inspect({ hoveredObjectId: "journal:abc:1" });
+  expect(onSelectS5).not.toHaveBeenCalled();
+  inspect({ hoveredObjectId: "s5:abc:1" });
+  expect(onSelectS5).toHaveBeenCalledWith("abc:1");
+  expect(onOrderChange).not.toHaveBeenCalled();
+  expect(mockManagers[0].update).not.toHaveBeenCalled();
+  await render({ s5Signals: [{ ...signal }], onSelectS5, onOrderChange });
+  expect(createSeriesMarkers).toHaveBeenCalledTimes(1);
+  await render({ s5Signals: [], onSelectS5, onOrderChange });
+  expect(chart.unsubscribeClick).toHaveBeenCalledWith(inspect);
+  expect(detach).toHaveBeenCalledTimes(1);
+});
+
+test("simultaneous CE and PE clicks return both original IDs without choosing or trading a leg", async () => {
+  const point = { time: bars[9].time, price: 109.5 };
+  const onSelectS5 = jest.fn(), onOrderChange = jest.fn();
+  const rows = ["CE", "PE"].map(side => ({ ...point, event: {
+    id: "s5-current-close-v2:NIFTY:2026-12-15:570:" + side + ":signal", side } }));
+  createSeriesMarkers.mockClear().mockReturnValueOnce({ detach: jest.fn() });
+  await render({ s5Signals: rows, onSelectS5, onOrderChange });
+  expect(createSeriesMarkers.mock.lastCall[1]).toEqual([
+    expect.objectContaining({ ...point, text: "S5 CE + PE · observed" }),
+  ]);
+  const inspect = mockCharts[0].subscribeClick.mock.lastCall[0];
+  inspect({ hoveredObjectId: createSeriesMarkers.mock.lastCall[1][0].id });
+  expect(onSelectS5).toHaveBeenCalledWith(rows.map(row => row.event.id));
+  expect(onOrderChange).not.toHaveBeenCalled();
+  expect(mockManagers[0].update).not.toHaveBeenCalled();
+});
 
 test("semantic drawing changes save to the selected contract and restore after remount", async () => {
   const drawing = { id: "test-line", kind: "horizontal-line", points: [{ time: 100, price: 120 }], style: { color: "#abc", width: 1 } };
