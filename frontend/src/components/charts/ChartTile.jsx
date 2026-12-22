@@ -6,6 +6,7 @@ import useChartData from './useChartData';
 import useChartAnalysis from './useChartAnalysis';
 import ChartAnalysisPanel from './ChartAnalysisPanel';
 import { S5Status, s5Subject, useS5Observations } from './S5Observations';
+import { AstraStatus, useAstraOverlay } from './AstraOverlay';
 import { defaultAnalysisSettings, normalizeAnalysisSettings } from '../../lib/chartAnalysisSettings';
 import { matchingPositions, priceText, readable, sessionQuote, streamFreshness, TIMEFRAMES, timeText } from './chartPresentation';
 import { instrumentIdentity } from '../../lib/chartModel';
@@ -23,6 +24,7 @@ export default function ChartTile({ tile, chartBackground, index, active, expand
   const live = replay.mode === "live";
   const chartBars = live ? data.bars : replay.frame?.bars || [];
   const s5 = useS5Observations(target, chartBars, now, replay);
+  const astra = useAstraOverlay(target, chartBars, now, replay);
   const identity = `${JSON.stringify(instrumentIdentity(selected))}|${tile.timeframe}`;
   const { instrument: dataInstrument, snapshot, bars, positions: dataPositions, positionsAt, positionWarnings, positionError } = data;
   const activePayload = useMemo(() => ({ instrument: dataInstrument, snapshot, bars, positions: dataPositions, positionsAt, positionWarnings, positionError }), [dataInstrument, snapshot, bars, dataPositions, positionsAt, positionWarnings, positionError]);
@@ -45,8 +47,13 @@ export default function ChartTile({ tile, chartBackground, index, active, expand
         <input type="checkbox" role="switch" aria-label="S5 current expiry observations" checked={s5.enabled}
           onChange={e => s5.toggle(e.target.checked)} /> S5 current expiry
       </label>}
+      {target && <label className="inline-flex items-center gap-1 text-xs">
+        <input type="checkbox" role="switch" aria-label="ASTRA Replay" checked={astra.enabled}
+          onChange={e => astra.toggle(e.target.checked)} /> ASTRA Replay
+      </label>}
     </div>
     {target && s5.enabled && <S5Status layer={s5} />}
+    {target && astra.enabled && <AstraStatus layer={astra} />}
     {analysisOpen && <ChartAnalysisPanel settings={analysisSettings} onChange={value => onChange({ analysis: value })} analysis={analysis} now={now} />}
     {!analysisOpen && analysis.error && <div className="chart-inline-warning" role="status">{analysis.error}</div>}
     {(data.error || warnings.length > 0) && <div className="chart-inline-warning" role="status">{[data.error, ...warnings].filter(Boolean).join(' · ')}</div>}
@@ -54,6 +61,7 @@ export default function ChartTile({ tile, chartBackground, index, active, expand
       tradingRows={live && active ? tradingRows.filter(row => row.instrument_key === selected.instrument_key && row.mode === trading.mode) : []} onOrderChange={live && active ? trading.requestChange : undefined} tradingDisabled={!live || trading.stale || trading.busy}
       analysisData={live ? analysis.data : null} analysisSettings={effectiveAnalysis} analysisSignals={live ? analysis.signals : []}
       s5Signals={s5.signals} onSelectS5={s5.select}
+      astraSignals={astra.signals} onSelectAstra={astra.select} astraSynthetic={astra.synthetic}
       positionsAt={data.positionsAt} now={now} loading={data.loading} loadingOlder={data.loadingOlder} hasMore={data.hasMore} loadOlder={data.loadOlder} error={data.error} onRuntime={onRuntime} onCrosshair={onCrosshair} />
     <div className="chart-history-status"><button type="button" onClick={data.loadOlder} disabled={!data.hasMore || data.loadingOlder || data.loading}><ChevronLeft size={14} />{data.loadingOlder ? 'Loading…' : 'Load earlier'}</button><span>{data.bars.length.toLocaleString('en-IN')} candles · {readable(data.source)}{data.receivedAt ? ` · Reconciled ${timeText(data.receivedAt / 1000)} IST` : ''}</span><span className="chart-provisional">Tick candles provisional · REST reconciliation every 60s</span></div>
   </section>;

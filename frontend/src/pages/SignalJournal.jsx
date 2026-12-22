@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import JournalLiveLane from "@/components/journal/JournalLiveLane";
 import EngineLane from "@/components/journal/EngineLane";
+import AstraLab from "@/components/journal/AstraLab";
 import { signalChipClass, signalDisplay } from "@/lib/signalDisplay";
 
 /**
@@ -66,23 +67,24 @@ const istDateStr = () => new Date(Date.now() + (5 * 60 + 30) * 60 * 1000).toISOS
 export default function SignalJournal() {
   const [searchParams, setSearchParams] = useSearchParams();
   const requested = searchParams.get("lane");
-  const lane = ["engine", "live"].includes(requested) ? requested : "paper";
+  const lane = ["engine", "live", "astra"].includes(requested) ? requested : "paper";
   const selectLane = (value) => {
     if (value === lane) return;
     const next = new URLSearchParams(searchParams);
     if (lane === "engine") {
       for (const key of ["symbol", "session", "event", "as_of_ms", "replay", "kind", "side", "receipt"]) next.delete(key);
     }
+    if (lane === "astra" || value === "astra") next.delete("event");
     if (value === "paper") next.delete("lane");
     else next.set("lane", value);
     setSearchParams(next);
   };
 
-  // Keep all deployment effects (including retention) unmounted on Engine links.
+  // Keep deployment effects, including retention, unmounted on research links.
   return (
     <div className="space-y-3" data-testid="signals-ledger-page">
-      <div className="flex items-center gap-1" data-testid="journal-lane-tabs">
-        {["paper", "live", "engine"].map((key) => (
+      <div className="flex flex-wrap items-center gap-1" data-testid="journal-lane-tabs">
+        {["paper", "live", "engine", "astra"].map((key) => (
           <button
             key={key}
             type="button"
@@ -95,11 +97,11 @@ export default function SignalJournal() {
             }`}
             data-testid={`journal-lane-${key}`}
           >
-            {key[0].toUpperCase() + key.slice(1)}
+            {key === "astra" ? "ASTRA Replay" : key[0].toUpperCase() + key.slice(1)}
           </button>
         ))}
       </div>
-      {lane === "engine" ? <EngineLane /> : <DeploymentJournal lane={lane} />}
+      {lane === "astra" ? <AstraLab /> : lane === "engine" ? <EngineLane /> : <DeploymentJournal lane={lane} />}
     </div>
   );
 }

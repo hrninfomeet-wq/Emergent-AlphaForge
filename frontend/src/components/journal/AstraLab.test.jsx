@@ -1,0 +1,267 @@
+import { act, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { Params } from "react-router-dom";
+import SignalJournal from "@/pages/SignalJournal";
+import { api, apiClient } from "@/lib/api";
+
+jest.mock("react-router-dom", () => {
+  const React = require("react");
+  const Params = React.createContext(null);
+  return { Params, useSearchParams: () => React.useContext(Params) };
+}, { virtual: true });
+jest.mock("@/lib/api", () => ({
+  apiClient: { get: jest.fn(), post: jest.fn() },
+  api: { listDeployments: jest.fn(), listSignalsEnriched: jest.fn(), purgeSignals: jest.fn(), getLiveBlotter: jest.fn() },
+}));
+jest.mock("sonner", () => ({ toast: { error: jest.fn() } }));
+
+const key = "astra:replay:v1";
+const session = "2026-12-15";
+const first = Date.parse(session + "T09:30:10.125+05:30");
+const last = first + 60000;
+const tape = { schema: "astra-tape-v1", synthetic: true, session, events: [
+  { decision_ms: first }, { decision_ms: first }, { decision_ms: last },
+] };
+const settings = { enabled: ["S5"], capital: 500000, risk_pct: 1, daily_loss_pct: 3, max_positions: 2,
+  cooldown_min: 15, slippage_ticks: 1, delay_ms: 250, brokerage: 20, max_spread_pct: 3,
+  dead_zone: true, no_entry: [["09:15", "09:25"], ["15:00", "15:30"]] };
+const id = `astra-replay-v1:NIFTY:${session}:${first}:S5:CE:signal`;
+const signal = { id, signal_id: id, symbol: "NIFTY", strategy: "S5", expiry: session, strike: 25200,
+  side: "CE", instrument_key: "NSE_FO|123", contract_key: "NSE_FO|123|" + session, decision_ms: first,
+  kind: "signal", reason: "REFERENCE_CROSSED", spot: 25210, premium: 100, stop: 82 };
+const rejected = { id: "rejection/2 & more", symbol: "SENSEX", kind: "rejected", reason: "MISSING_INPUTS", decision_ms: last };
+const result = {
+  version: "astra-replay-v1", session, synthetic: true, verified: true, through_ms: last,
+  summary: { signals: 1, rejected: 1, filled: 0, closed: 0, gross: 0, charges: 0, net: 0, open: 0, halted: false },
+  receipts: [signal, rejected],
+  health: [{ symbol: "NIFTY", expiry: session, expected: 3, valid: 2, gaps: 1, stale: 0, last_ms: first }],
+};
+const saved = { tape, settings, result };
+let host, root, query;
+const onChange = jest.fn();
+
+function Page({ initial }) {
+  const state = useState(() => new URLSearchParams(initial));
+  query = state[0];
+  return <Params.Provider value={state}><SignalJournal /></Params.Provider>;
+}
+const render = (event = "") => act(async () => root.render(<Page initial={"lane=astra" + (event ? "&event=" + encodeURIComponent(event) : "")} />));
+const button = name => [...host.querySelectorAll("button")].find(b => b.textContent.trim() === name);
+const click = name => act(async () => { button(name).click(); });
+const labelled = name => host.querySelector('[aria-label="' + name + '"]');
+const change = (field, value) => act(async () => {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value").set.call(field, value);
+  field.dispatchEvent(new Event("change", { bubbles: true }));
+});
+function openFile(json, size = json.length) {
+  const input = labelled("Local JSON tape");
+  const file = new File([json], "local.json", { type: "application/json" });
+  Object.defineProperty(file, "size", { value: size });
+  Object.defineProperty(input, "files", { configurable: true, value: [file] });
+  return act(async () => {
+    const read = FileReader.prototype.readAsText;
+    let pending;
+    const spy = jest.spyOn(FileReader.prototype, "readAsText").mockImplementation(function (source) {
+      pending = new Promise(resolve => this.addEventListener("loadend", resolve));
+      read.call(this, source);
+    });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    await pending;
+    spy.mockRestore();
+  });
+}
+
+beforeEach(() => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  jest.resetAllMocks();
+  localStorage.removeItem(key);
+  localStorage.setItem("signalRetentionDays", "1");
+  localStorage.removeItem("signalRetentionLastRun");
+  window.addEventListener("astra-replay-changed", onChange);
+  apiClient.get.mockResolvedValue({ data: tape });
+  apiClient.post.mockResolvedValue({ data: result });
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  window.removeEventListener("astra-replay-changed", onChange);
+  jest.restoreAllMocks();
+  for (const k of [key, "signalRetentionDays", "signalRetentionLastRun"]) localStorage.removeItem(k);
+});
+
+test("opening the lane is inert, only explicit sample and replay actions use the lab, and save and clear notify charts", async () => {
+  await render();
+  expect(button("ASTRA Replay").getAttribute("aria-pressed")).toBe("true");
+  expect(host.textContent).toContain("Simulation only");
+  expect(button("Run replay").disabled).toBe(true);
+  expect(apiClient.get).not.toHaveBeenCalled();
+  expect(apiClient.post).not.toHaveBeenCalled();
+  await click("Load synthetic sample");
+  expect(apiClient.get).toHaveBeenCalledWith("/option-engine/lab/sample", expect.objectContaining({ signal: expect.anything() }));
+  expect(host.textContent).toContain("Synthetic sample");
+  expect(localStorage.getItem(key)).toBeNull();
+  expect(apiClient.post).not.toHaveBeenCalled();
+  await click("Run replay");
+  expect(apiClient.post).toHaveBeenCalledWith("/option-engine/lab/replay", { tape, settings }, expect.objectContaining({ signal: expect.anything() }));
+  expect(JSON.parse(localStorage.getItem(key))).toEqual(saved);
+  expect(onChange).toHaveBeenCalledTimes(1);
+  expect(host.textContent).toContain("2 / 3 valid");
+  expect(host.textContent).toContain("1 gaps");
+  expect(host.querySelector('a[href="/charts"]')).not.toBeNull();
+  await click("Clear replay");
+  expect(localStorage.getItem(key)).toBeNull();
+  expect(onChange).toHaveBeenCalledTimes(2);
+  expect(labelled("Replay journal")).toBeNull();
+  expect(apiClient.get).toHaveBeenCalledTimes(1);
+  expect(apiClient.post).toHaveBeenCalledTimes(1);
+  for (const fn of Object.values(api)) expect(fn).not.toHaveBeenCalled();
+  expect(localStorage.getItem("signalRetentionLastRun")).toBeNull();
+});
+
+test("the cursor groups simultaneous decisions, changed settings stay local until replay and later receipts are removed", async () => {
+  localStorage.setItem(key, JSON.stringify(saved));
+  await render();
+  const cursor = [...host.querySelectorAll("select")].find(field => field.options[0].textContent === "Full tape");
+  expect([...cursor.options].map(row => row.value)).toEqual(["", String(first), String(last)]);
+  await change(cursor, String(first));
+  await change(host.querySelector('input[type="number"]'), "400000");
+  await act(async () => { host.querySelector('input[type="checkbox"]').click(); });
+  expect(labelled("Replay journal")).toBeNull();
+  expect(apiClient.post).not.toHaveBeenCalled();
+  expect(JSON.parse(localStorage.getItem(key))).toEqual(saved);
+  apiClient.post.mockResolvedValueOnce({ data: { ...result, through_ms: first, receipts: [signal],
+    summary: { ...result.summary, rejected: 0 } } });
+  await click("Run replay");
+  expect(apiClient.post.mock.calls[0][1]).toEqual({ tape, settings: { ...settings, capital: 400000, enabled: ["S5", "S1"] }, as_of_ms: first });
+  expect(host.textContent).not.toContain("MISSING INPUTS");
+  expect(JSON.parse(localStorage.getItem(key)).result.through_ms).toBe(first);
+});
+
+test("a chart link expands one saved ID, filters clear the URL selection and never trigger retention or replay", async () => {
+  localStorage.setItem(key, JSON.stringify(saved));
+  await render(id);
+  expect(labelled("Replay receipt").textContent).toContain("Event " + id);
+  await change(labelled("Filter kind"), "rejected");
+  expect(query.has("event")).toBe(false);
+  expect(host.textContent).not.toContain("REFERENCE CROSSED");
+  await act(async () => { labelled("Inspect rejected " + rejected.id).click(); });
+  expect(query.get("event")).toEqual(rejected.id);
+  expect(labelled("Replay receipt").textContent).toContain(rejected.id);
+  expect(apiClient.get).not.toHaveBeenCalled();
+  expect(apiClient.post).not.toHaveBeenCalled();
+  expect(api.purgeSignals).not.toHaveBeenCalled();
+});
+test("a missing linked ID never displays another replay's receipts", async () => {
+  localStorage.setItem(key, JSON.stringify(saved));
+  await render(id + "x");
+  expect(host.textContent).toContain("Linked event unavailable");
+  expect(labelled("Replay journal")).toBeNull();
+  expect(apiClient.get).not.toHaveBeenCalled();
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+test("local files stay in this browser until replay, reject oversize or invalid dates, and never inject markup", async () => {
+  await render();
+  await openFile("{}", 2 * 1024 * 1024 + 1);
+  expect(host.textContent).toContain("up to 2 MiB");
+  await openFile(JSON.stringify({ ...tape, session: "2026-12-16" }));
+  expect(host.textContent).toContain("Invalid tape");
+  const payload = "<img src=x onerror=alert(1)>";
+  const local = { ...tape, synthetic: false, title: payload };
+  await openFile(JSON.stringify(local));
+  expect(apiClient.get).not.toHaveBeenCalled();
+  expect(apiClient.post).not.toHaveBeenCalled();
+  expect(host.textContent).not.toContain("Synthetic sample");
+  apiClient.post.mockResolvedValueOnce({ data: { ...result, synthetic: false, receipts: [{ ...signal, reason: payload }, rejected] } });
+  await click("Run replay");
+  expect(apiClient.post.mock.calls[0][1].tape).toEqual(local);
+  expect(host.querySelector("img")).toBeNull();
+  expect(host.textContent).toContain(payload);
+});
+
+test.each([
+  { verified: false }, { synthetic: false }, { session: "2026-12-16" },
+  { through_ms: first }, { receipts: [signal, signal] }, { receipts: [{ ...signal, decision_ms: last + 1 }] },
+])("invalid simulation response cannot replace a valid saved run %#", async patch => {
+  localStorage.setItem(key, JSON.stringify(saved));
+  await render();
+  apiClient.post.mockResolvedValueOnce({ data: { ...result, ...patch } });
+  await click("Run replay");
+  expect(host.textContent).toContain("did not verify");
+  expect(JSON.parse(localStorage.getItem(key))).toEqual(saved);
+  expect(onChange).not.toHaveBeenCalled();
+});
+test("malformed browser state is ignored without side effects and can be cleared", async () => {
+  localStorage.setItem(key, JSON.stringify({ ...saved, settings: { ...settings, risk_pct: -1 } }));
+  await render();
+  expect(host.textContent).toContain("Saved replay unavailable");
+  expect(labelled("Replay journal")).toBeNull();
+  await click("Clear replay");
+  expect(localStorage.getItem(key)).toBeNull();
+  expect(apiClient.get).not.toHaveBeenCalled();
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+const coverage = {
+  symbol: "NIFTY", session, expiry: session, through_ms: last, status: "GAP",
+  slots: 12, complete: 9, expected: 24, valid: 21, recovered: 1,
+  opening: [
+    { contract_key: signal.contract_key, strike: 25200, side: "CE", bar_ms: first - 670125,
+      deadline_ms: first - 600125, received_ms: first - 601000, attempts: [{}], reason: "VALID" },
+    { contract_key: "NSE_FO|124|" + session, strike: 25200, side: "PE", bar_ms: first - 670125,
+      deadline_ms: first - 600125, received_ms: null, attempts: [{}, {}], reason: "OHLC_TIMEOUT" },
+  ],
+  gaps: [
+    { first_bar_ms: first - 670125, last_bar_ms: first - 610125, restored_ms: first - 480125, missing: 2 },
+    { first_bar_ms: first - 10125, last_bar_ms: first - 10125, restored_ms: null, missing: 1 },
+  ],
+};
+
+test("opening the coverage section is inert and explicitly checking shows opening reasons and recovered and open gaps", async () => {
+  localStorage.setItem(key, JSON.stringify(saved));
+  await render(id);
+  await act(async () => { [...host.querySelectorAll("summary")].find(el => el.textContent.includes("current-expiry")).click(); });
+  await change(labelled("Coverage session"), session);
+  expect(apiClient.get).not.toHaveBeenCalled();
+  apiClient.get.mockResolvedValueOnce({ data: coverage });
+  await click("Check coverage");
+  expect(apiClient.get).toHaveBeenCalledWith("/option-engine/lab/coverage", expect.objectContaining({ params: { symbol: "NIFTY", session } }));
+  const opening = labelled("Opening contract coverage");
+  expect(opening.textContent).toContain("25200 PE");
+  expect(opening.textContent).toContain("Candle request timed out");
+  expect(host.textContent).toContain("21 of 24 option bars usable");
+  expect(host.textContent).toContain("09:19:00 – 09:20:00");
+  expect(host.textContent).toContain("Restored 09:22:10");
+  expect(host.textContent).toContain("Still interrupted");
+  expect(labelled("Replay receipt").textContent).toContain(id);
+  await change(labelled("Coverage index"), "SENSEX");
+  expect(labelled("Opening contract coverage")).toBeNull();
+  expect(apiClient.get).toHaveBeenCalledTimes(1);
+  apiClient.get.mockResolvedValueOnce({ data: { status: "DISABLED" } });
+  await click("Check coverage");
+  expect(host.textContent).toContain("coverage is disabled");
+  expect(apiClient.post).not.toHaveBeenCalled();
+  expect(localStorage.getItem(key)).toEqual(JSON.stringify(saved));
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+test("a changed coverage scope cancels the previous request and rejects a wrong-index reply", async () => {
+  await render();
+  await change(labelled("Coverage session"), session);
+  let finish;
+  apiClient.get.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  await click("Check coverage");
+  const pending = apiClient.get.mock.calls[0][1].signal;
+  await change(labelled("Coverage index"), "SENSEX");
+  expect(pending.aborted).toBe(true);
+  await act(async () => { finish({ data: coverage }); });
+  expect(labelled("Opening contract coverage")).toBeNull();
+  apiClient.get.mockResolvedValueOnce({ data: coverage });
+  await click("Check coverage");
+  expect(host.textContent).toContain("does not match");
+  expect(labelled("Opening contract coverage")).toBeNull();
+  expect(apiClient.post).not.toHaveBeenCalled();
+});

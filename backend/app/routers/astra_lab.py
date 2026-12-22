@@ -1,0 +1,97 @@
+"""User-initiated, stateless research. Only recorded coverage uses the database."""
+
+import json
+from datetime import datetime
+from threading import BoundedSemaphore
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException, Request, Response
+from pymongo.errors import PyMongoError
+from starlette.concurrency import run_in_threadpool
+
+from app.db import get_db
+from app.option_engine.config import IST, Session, readable
+from app.option_engine.coverage import load_coverage
+from app.option_engine.lab import replay
+from app.option_engine.sample import sample
+from app.option_engine.terms import MissingEvidence, require
+
+api = APIRouter(prefix="/option-engine/lab", tags=["charts"])
+MAX_BYTES = 2 * 1024 * 1024
+_slot = BoundedSemaphore(1)
+
+
+def unique(items):
+    result = dict(items)
+    require(len(result) == len(items), "DUPLICATE_FIELD")
+    return result
+
+
+def compute(data):
+    if not _slot.acquire(blocking=False):
+        raise HTTPException(429, "Offline replay busy.", headers={"Retry-After": "2"})
+    try:
+        body = json.loads(data, object_pairs_hook=unique)
+        require(
+            isinstance(body, dict)
+            and "tape" in body
+            and body.keys() <= {"tape", "settings", "as_of_ms", "checkpoint"},
+            "INVALID_REPLAY",
+        )
+        result = replay(body["tape"], body.get("settings"), body.get("as_of_ms"), body.get("checkpoint"))
+        return Response(
+            json.dumps(result, allow_nan=False, separators=(",", ":")),
+            media_type="application/json",
+            headers={"Cache-Control": "no-store"},
+        )
+    except MissingEvidence as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except (
+        TypeError,
+        KeyError,
+        ValueError,
+        AttributeError,
+        ArithmeticError,
+        IndexError,
+        RecursionError,
+    ) as exc:
+        raise HTTPException(422, "Invalid research tape or settings.") from exc
+    finally:
+        _slot.release()
+
+
+@api.get("/sample")
+def illustration():
+    return sample()
+
+
+@api.post("/replay")
+async def simulate(request: Request):
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > MAX_BYTES:
+            raise HTTPException(413, "Replay request exceeds 2 MiB.")
+        data.extend(chunk)
+    return await run_in_threadpool(compute, data)
+
+
+@api.get("/coverage")
+async def coverage(
+    response: Response, symbol: Literal["NIFTY", "SENSEX"], session: str, as_of_ms: int | None = None
+):
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        s = Session(symbol, session)
+        if as_of_ms is not None and not s.at(0) <= as_of_ms < s.at(1440):
+            raise ValueError()
+    except (ValueError, OverflowError, OSError) as exc:
+        raise HTTPException(422, "Invalid IST session or cursor.") from exc
+    if not readable():
+        return {"status": "DISABLED"}
+    cutoff = min(as_of_ms or s.at(1440), int(datetime.now(IST).timestamp() * 1000))
+    try:
+        return await load_coverage(get_db(), s, cutoff)
+    except PyMongoError as exc:
+        raise HTTPException(503, "Recorded input store unavailable.") from exc
+    except (KeyError, ValueError, AttributeError, TypeError, OverflowError) as exc:
+        raise HTTPException(409, "Recorded evidence failed validation.") from exc

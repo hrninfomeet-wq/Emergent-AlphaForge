@@ -406,6 +406,8 @@ api.include_router(charts.api)
 
 from app.routers import option_engine
 api.include_router(option_engine.api)
+from app.routers import astra_lab
+api.include_router(astra_lab.api)
 
 app.include_router(api)
 

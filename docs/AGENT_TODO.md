@@ -10,6 +10,10 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA G · offline lab, coverage and chart journal
+
+After 02154a1, added on-demand replay, configurable controls, input coverage and simulated receipts. The opt-in ASTRA Replay chart layer requires a matching candle, instrument and dated master. Current recorder diagnostics require the existing read flag. Offline regression passed with 509 backend passes and 4 expected failures, 228 Jest tests, 56 Node tests and a production build. Isolated Chromium followed one synthetic NIFTY ID from the journal to the chart and back. No service restarted.
+
 ### ASTRA F · expiry research and full routing
 
 After 952401f, added separate S3 close and sequenced bid variants, S4 forward/Greek sensitivity checks and [expiry evidence](astra/expiry.md). All 47 expiry tests and 22 end-to-end routing cases passed. Both sides of both indices use synthetic fixtures. Source clocks, full bid sequences, verified OI and actual historical depth remain data gates.
