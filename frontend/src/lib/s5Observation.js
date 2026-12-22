@@ -21,6 +21,10 @@ const reasons = {
   MARKET_BUSY: "Market data service busy",
   BUDGET_EXHAUSTED: "No requests left in the capture budget",
   TICK_TAPE_UNPROVEN: "Tick history has not been verified",
+  LATE_CAPTURE: "Capture sealed after the receipt deadline",
+  SIDE_CONFLICT: "CE and PE conflict. No direction selected.",
+  SAME_SIDE_CONFIRMATION: "Strategies agree on direction. Observation only.",
+  OBSERVATION_ONLY: "Single direction observed",
   MISSING_TOKEN: "No quote for this contract",
   WRONG_OPTION_MINUTE: "Option bar belongs to another minute",
   AMBIGUOUS_ACTIVE_TOKEN: "Option key maps to more than one active contract",
@@ -138,6 +142,21 @@ function validS5Event(event, snapshot, series) {
 export function validS5Events(snapshot, series) {
   return snapshot.events.every(event => validS5Event(event, snapshot, series)) &&
     new Set(snapshot.events.map(event => event.id)).size === snapshot.events.length;
+}
+
+// Never attribute an arbitration to a different scheduled minute or option.
+export function s5Arbitration(audit, event) {
+  if (!Array.isArray(audit) || event?.kind !== "signal") return null;
+  const version = "astra-observation-v1";
+  const id = version + ":" + event.id.split(":").slice(0, 4).join(":") + ":arbitration";
+  const matches = audit.filter(row => row?.id === id);
+  const row = matches[0];
+  if (matches.length !== 1 || row.kind !== "arbitration" || row.version !== version ||
+      row.decision_ms !== event.decision_ms || row.symbol !== event.symbol ||
+      row.session !== event.session || row.expiry !== event.expiry || !text(row.reason) ||
+      !Array.isArray(row.candidates) || !row.candidates.some(c => c?.id === event.id &&
+        c.strategy === "S5" && c.side === event.side && c.contract_key === event.instrument_key + "|" + event.expiry)) return null;
+  return row;
 }
 
 // A minute ID alone does not encode the dated contract or receipt clock.

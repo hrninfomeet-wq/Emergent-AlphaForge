@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { apiClient } from "../../lib/api";
 import { instrumentIdentity } from "../../lib/chartModel";
 import { journalDay, journalSymbol, journalTime, validMs } from "../../lib/s5JournalTime";
-import { availability, reasonText, s5JournalLink, s5Series, thresholdText, validS5Events, validSessionDate, validVenueKey } from "../../lib/s5Observation";
+import { availability, reasonText, s5Arbitration, s5JournalLink, s5Series, thresholdText, validS5Events, validSessionDate, validVenueKey } from "../../lib/s5Observation";
 import { priceText, readable } from "./chartPresentation";
 
 const idle = { data: null, error: "", receivedAt: 0, loading: false };
@@ -124,7 +124,7 @@ export function s5View(snapshot, subject, params, bars, now) {
   const message = notice && (!latest || notice.decision_ms >= latest.decision_ms)
     ? `${notice.kind === "skip" ? "Skipped" : readable(notice.kind)} · ${reasonText(notice.reason)}`
     : latest ? `${signals.length} observed` : subject.option ? "No observations for this contract." : "No S5 receipts yet.";
-  return { ...series, signals, through, latest: events.at(-1),
+  return { ...series, signals, through, audit: snapshot.audit, latest: events.at(-1),
     message: missing ? "Missing decision candle. Only loaded observations are shown." : message };
 }
 
@@ -169,8 +169,10 @@ export function useS5Observations(subject, bars, now, replay, historyCandle) {
 
 export function S5Status({ layer }) {
   const { detail, signals, through, message, session } = layer;
-  return <div className="chart-data-actions flex flex-wrap items-center gap-2 px-3 py-1 text-xs">
+  const decision = s5Arbitration(layer.audit, detail || layer.latest);
+  return <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-y border-slate-500/30 px-3 py-2 text-xs">
     <strong>S5 current expiry · Observation only</strong>
+    {decision?.reason === "SIDE_CONFLICT" && <strong>{reasonText(decision.reason)}</strong>}
     {layer.expiry && <span>Expiry {layer.expiry} · DTE {layer.dte}</span>}
     <span role="status">{session} {through && `· ${journalTime(through, true)} IST`} · {message}</span>
     {availability(detail || layer.latest).map(group => <span key={group.label}>{group.label}</span>)}

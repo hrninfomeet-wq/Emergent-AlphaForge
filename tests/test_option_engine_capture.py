@@ -198,6 +198,28 @@ async def test_complete_observation_window_with_twenty_contracts(monkeypatch, s)
 
 
 @pytest.mark.asyncio
+async def test_tick_archive_cannot_certify_a_complete_traded_minute():
+    """Same persisted identity can hide two different trade prices."""
+    from app.upstox_stream import normalize_feed_response, persist_ticks
+    key = "NSE_FO|2000"
+    t = NIFTY.at(REFERENCE-1)+1500
+
+    def frame(price, traded=True):
+        trade = {"ltp":price, "ltq":10}
+        if traded:
+            trade["ltt"] = t
+        return normalize_feed_response({"currentTs":t,"feeds":{key:{"ltpc":trade}}})[0]
+
+    assert frame(60) == frame(60, False)
+    assert "contract_key" not in frame(60) and "trade_id" not in frame(60)
+    db = SimpleNamespace(ticks=SimpleNamespace(bulk_write=AsyncMock(return_value=SimpleNamespace())))
+    result = await persist_ticks(db,[frame(80),frame(60)],"sample")
+    a,b = result["operations"]
+    assert a._filter == b._filter
+    assert a._doc["$set"]["last_price"] != b._doc["$set"]["last_price"]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("bad", [False, True])
 async def test_index_in_same_batch_frozen_no_warehouse_fallback(monkeypatch, bad):
     monkeypatch.setenv("ALPHAFORGE_S5_CURRENT_INDEX","1")

@@ -95,6 +95,17 @@ test.each([false, true])("the chart URL selects only the original receipt, subst
   for (const call of Object.values(api)) expect(call).not.toHaveBeenCalled();
 });
 
+test.each([false, true])("arbitration matches the exact decision and contract, substituted=%s", async replaced => {
+  const version = "astra-observation-v1";
+  const audit = [{ id: version + ":" + v2 + ":NIFTY:" + session + ":570:arbitration",
+    kind: "arbitration", version, decision_ms: decision, expiry: session, session, symbol: "NIFTY",
+    reason: "SIDE_CONFLICT", candidates: [{ id: signal.id, strategy: "S5", side: "CE",
+      contract_key: (replaced ? "NSE_FO|999" : signal.instrument_key) + "|" + session }] }];
+  apiClient.get.mockResolvedValueOnce({ data: { ...day, audit } });
+  await render(query + "&event=" + encodeURIComponent(signal.id));
+  expect(host.textContent.includes("CE and PE conflict")).toBe(!replaced);
+});
+
 test("a crossing links back to its exact opening leg and preserves a half-paise threshold", async () => {
   const opened = { ...signal, kind: "opening", id: `${v2}:NIFTY:${session}:560:CE:opening`, decision_ms: decision-600000, bar_ms: decision-672125,
     reason: "REFERENCE_FROZEN", base: 62.55, trigger: 93.825 };

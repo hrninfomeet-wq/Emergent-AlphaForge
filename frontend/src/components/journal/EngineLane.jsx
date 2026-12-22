@@ -4,14 +4,15 @@ import { ChevronDown, ChevronRight, RefreshCw, History } from "lucide-react";
 import { apiClient } from "@/lib/api";
 import { fmtNum, tsToIstDate } from "@/lib/fmt";
 import { journalTime, validMs } from "@/lib/s5JournalTime";
-import { availability, reasonText, s5ReceiptScope, s5Series, thresholdText, validS5Events, validSessionDate } from "@/lib/s5Observation";
+import { availability, reasonText, s5Arbitration, s5ReceiptScope, s5Series, thresholdText, validS5Events, validSessionDate } from "@/lib/s5Observation";
 
 const symbols = ["NIFTY", "SENSEX"];
 const statuses = { opening: "Opening", signal: "Signal", skip: "Skipped", status: "Status" };
 const field = "block mt-1 h-8 rounded-md border border-input bg-bg-2 px-2 text-xs text-foreground";
 const action = "inline-flex h-8 items-center gap-1.5 rounded-md border border-input bg-bg-2 px-3 text-xs hover:bg-accent";
 
-function Evidence({ event, onReplay, onOpen }) {
+function Evidence({ event, audit, onReplay, onOpen }) {
+  const decision = s5Arbitration(audit, event);
   const details = useRef(null);
   useEffect(() => { details.current?.scrollIntoView?.({ block: "nearest" }); }, [event.id]);
 
@@ -34,9 +35,13 @@ function Evidence({ event, onReplay, onOpen }) {
     {availability(event).map(group => <p key={group.label}>{group.label}
       {Object.entries(group.issues).map(([key, issue]) =>
         <span className="block" key={key}>{key} · {reasonText(issue)}</span>)}</p>)}
+    {decision && <p className="font-medium">{reasonText(decision.reason)}</p>}
+    {event.evidence?.capture?.fallback === "TICK_TAPE_UNPROVEN" &&
+      <p>Stored quote updates cannot prove a complete traded minute. No substitution made.</p>}
     <details key={event.id}>
       <summary className="cursor-pointer text-muted-foreground">Receipt ID and source data</summary>
       <p className="my-2 break-all text-muted-foreground">Event {event.id} · {event.reason}</p>
+      {decision && <pre className="whitespace-pre-wrap break-words">{JSON.stringify(decision, null, 2)}</pre>}
       <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-md bg-background p-3 text-[11px]">
         {Object.keys(event.evidence ?? {}).length ? JSON.stringify(event.evidence, null, 2) : "No additional evidence recorded."}
       </pre>
@@ -44,7 +49,7 @@ function Evidence({ event, onReplay, onOpen }) {
   </div>;
 }
 
-function EventList({ events, kind, side, selected, receipt, update }) {
+function EventList({ events, audit, kind, side, selected, receipt, update }) {
   if (receipt != null && !events.some(row => row.id === selected && row.kind === "signal" && s5ReceiptScope(row) === receipt)) {
     return <p role="alert" className="p-3 text-sm text-destructive">Linked observation unavailable for this contract and decision time.</p>;
   }
@@ -78,7 +83,7 @@ function EventList({ events, kind, side, selected, receipt, update }) {
               </button></td>
             </tr>
             {expanded && <tr className="bg-muted/30"><td colSpan={5}>
-              <Evidence event={row} onReplay={() => update({ replay: "1", as_of_ms: row.decision_ms })}
+              <Evidence event={row} audit={audit} onReplay={() => update({ replay: "1", as_of_ms: row.decision_ms })}
                 onOpen={() => update({ kind: null, side: null, event: row.evidence.opening_id })} />
             </td></tr>}
           </Fragment>;
@@ -132,7 +137,7 @@ function EngineRead({ symbol, session, cursor, replay, ...filters }) {
           ? <strong role="alert" className="text-destructive">Replay unverified. Showing original events.</strong>
           : <strong role="status" className="text-muted-foreground">No verified receipts at this time.</strong>)}
     </div>
-    <EventList events={data.events} {...filters} />
+    <EventList events={data.events} audit={data.audit} {...filters} />
   </>;
 }
 
