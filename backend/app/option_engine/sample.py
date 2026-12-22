@@ -29,7 +29,11 @@ def sample():
                 )
             )
         masters[symbol] = dict(
-            known_ms=s.at(557), complete=True, expiries=[expiry, "2027-01-05"], terms=terms
+            known_ms=s.at(557),
+            complete=True,
+            expiries=[expiry, "2027-01-05"],
+            terms=terms,
+            shortlist=dict(received_ms=s.at(557) + 1000, keys=[t["contract_key"] for t in terms]),
         )
 
         def prices(now, mid):
@@ -55,7 +59,7 @@ def sample():
                 minute=cut,
                 received_ms=s.at(cut) + 5000,
                 vix_bps=1440,
-                gap_bps=15,
+                gap_bps=0,
                 range_bps=50,
                 above=4 if direction == "CE" else 1,
                 members=5,

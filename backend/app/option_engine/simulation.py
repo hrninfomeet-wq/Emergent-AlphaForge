@@ -17,6 +17,11 @@ def quote(book, term, now, cfg, entering=True):
     ):
         return None
     bid, ask = book["bid_paise"], book["ask_paise"]
+    if any(
+        book.get(k, term[k]) != term[k]
+        for k in ("instrument_key", "contract_key", "side", "expiry", "strike")
+    ):
+        return None
     tick = term["tick_paise"]
     if not (
         now - 2000 <= book["quote_ms"] <= book["received_ms"] <= now
@@ -65,7 +70,18 @@ class Portfolio:
         self.ids.add(key)
         fields = {
             k: o[k]
-            for k in ("signal_id", "contract_key", "instrument_key", "expiry", "strike", "source_id")
+            for k in (
+                "signal_id",
+                "contract_key",
+                "instrument_key",
+                "expiry",
+                "strike",
+                "source_id",
+                "reference",
+                "trigger",
+                "bar_close",
+                "dte",
+            )
             if k in o
         }
         row = dict(
@@ -182,6 +198,9 @@ class Portfolio:
             risk=o["reserved"] / 100,
             flags=regime["flags"],
             confirmations=confirm,
+            vix_bps=regime["vix"],
+            conviction_bps=o["conviction_bps"],
+            received_ms=fresh["received_ms"],
             limit=o["limit"] / 100,
             bid=fresh["bid_paise"] / 100,
             quote_ms=fresh["quote_ms"],

@@ -131,3 +131,81 @@ def test_s3_bid_hold_requires_exact_book_and_frozen_regime():
     assert not replay(changed, cfg)["summary"]["signals"]
     tape["events"][-2]["books"][signal["contract_key"]]["quote_ms"] -= 2500
     assert not replay(tape, cfg)["summary"]["signals"]
+
+
+@pytest.mark.parametrize("name,multiple", [("S1", 2), ("S2", 2), ("S3", 3), ("S4", 4)])
+def test_partial_requires_later_bid_whole_lots_and_time_exit_without_new_entries(name, multiple):
+    tape = tape_for(name)
+    cfg = {"enabled": [name], "capital": 2000000}
+    result = replay(tape, cfg)
+    fill = result["receipts"][-1]
+    key = fill["contract_key"]
+    lot = next(t["lot_size"] for t in tape["masters"]["NIFTY"]["terms"] if t["contract_key"] == key)
+    target = round(fill["premium"] * 100) * multiple
+
+    def bid(at, price, depth=600):
+        tape["events"].append(
+            dict(
+                kind="quote",
+                symbol="NIFTY",
+                decision_ms=at,
+                books={
+                    key: dict(
+                        quote_ms=at - 1,
+                        received_ms=at,
+                        bid_qty=depth,
+                        ask_qty=600,
+                        bid_paise=price,
+                        ask_paise=price + 5,
+                    )
+                },
+            )
+        )
+
+    t = fill["decision_ms"]
+    bid(t + 500, target)
+    bid(t + 900, target, 1)
+    assert not any(x["kind"] == "partial" for x in replay(tape, cfg)["receipts"])
+    bid(t + 1300, target)
+    s = Session("NIFTY", tape["session"])
+    close = s.at(918 if name in ("S3", "S4") else 910)
+    tape["events"].extend(
+        [
+            dict(kind="config", decision_ms=s.at(900), settings={"enabled": []}),
+            dict(kind="timer", decision_ms=close),
+        ]
+    )
+    pending = replay(tape, cfg)
+    assert pending["summary"]["open"] == 1 and pending["receipts"][-1]["reason"] == "TIME_EXIT_PENDING"
+    bid(close + 500, target)
+    r = replay(tape, cfg)
+    sales = [x for x in r["receipts"] if x["kind"] in ("partial", "exit")]
+    assert [x["kind"] for x in sales] == ["partial", "exit"]
+    assert all(x["qty"] % lot == 0 and x["signal_id"] == fill["signal_id"] for x in sales)
+    assert sum(x["qty"] for x in sales) == fill["qty"]
+    assert round(sum(x["net"] for x in sales), 2) == r["summary"]["net"]
+    assert sales[-1]["reason"] == "TIME_EXIT" and r["summary"]["open"] == 0
+
+
+def test_gap_after_fill_requires_an_executable_exit_without_repricing_history():
+    tape = tape_for("S1")
+    cfg = {"enabled": ["S1"]}
+    q = tape["events"][-1]
+    t = q["decision_ms"]
+    tape["events"].append(dict(kind="gap", symbol="NIFTY", decision_ms=t + 1))
+    before = replay(tape, cfg)
+    assert before["summary"]["open"] == 1
+    for offset in [500, 1000]:
+        books = (
+            q["books"]
+            if offset == 500
+            else {
+                k: dict(b, quote_ms=t + offset - 10, received_ms=t + offset)
+                for k, b in q["books"].items()
+            }
+        )
+        tape["events"].append(dict(q, decision_ms=t + offset, books=books))
+    full = replay(tape, cfg)
+    exits = [r for r in full["receipts"] if r["kind"] == "exit"]
+    assert len(exits) == 1 and exits[0]["reason"] == "FEED_GAP" and exits[0]["decision_ms"] == t + 1000
+    assert before["receipts"] == full["receipts"][: len(before["receipts"])]

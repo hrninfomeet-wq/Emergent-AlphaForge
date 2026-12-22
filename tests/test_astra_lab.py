@@ -78,6 +78,10 @@ def test_duplicate_checkpoint_and_monotone_clock():
         "volume",
         "late_regime",
         "late_book",
+        "unknown_list",
+        "changed_list",
+        "late_list",
+        "conflicting_book",
     ],
 )
 def test_never_use_a_substitute_or_an_unsealed_reference(mode):
@@ -85,6 +89,15 @@ def test_never_use_a_substitute_or_an_unsealed_reference(mode):
     opening = tape["events"][0]["inputs"]["S5"]
     bar = opening["bars"][-1]
     trigger = tape["events"][10]
+    master = tape["masters"]["NIFTY"]
+    if mode == "late_list":
+        master["shortlist"]["received_ms"] = S.at(559)
+    if mode == "unknown_list":
+        del master["shortlist"]
+    if mode == "changed_list":
+        master["shortlist"]["keys"][-1] = master["shortlist"]["keys"][0]
+    if mode == "conflicting_book":
+        next(iter(trigger["books"].values()))["expiry"] = "2027-01-05"
     if mode == "late":
         bar["received_ms"] += 10001
     if mode == "missing":

@@ -61,6 +61,25 @@ test("S5 marker clicks inspect only S5 receipts and detach without changing orde
   expect(detach).toHaveBeenCalledTimes(1);
 });
 
+test("ASTRA and observer markers cannot select each other's receipts or change an order", async () => {
+  const onSelectS5 = jest.fn(), onSelectAstra = jest.fn(), onOrderChange = jest.fn();
+  const point = { time: bars[9].time, price: 109.5, event: { id: "same", strategy: "S3", side: "PE" } };
+  const detach = jest.fn();
+  createSeriesMarkers.mockClear().mockReturnValue({ detach });
+  await render({ s5Signals: [point], astraSignals: [point], astraSynthetic: true, onSelectS5, onSelectAstra, onOrderChange });
+  const chart = mockCharts[0];
+  expect(createSeriesMarkers).toHaveBeenCalledWith(chart.series[0], [expect.objectContaining({
+    id: "astra:same", price: point.price, time: point.time, text: "ASTRA S3 PE · synthetic",
+  })], { autoScale: false });
+  for (const [callback] of chart.subscribeClick.mock.calls.slice(-2)) callback({ hoveredObjectId: "astra:same" });
+  expect(onSelectAstra).toHaveBeenCalledWith("same");
+  expect(onSelectS5).not.toHaveBeenCalled();
+  expect(onOrderChange).not.toHaveBeenCalled();
+  await render({ s5Signals: [], astraSignals: [], onSelectS5, onSelectAstra, onOrderChange });
+  expect(detach).toHaveBeenCalledTimes(2);
+  createSeriesMarkers.mockReset();
+});
+
 test("simultaneous CE and PE clicks return both original IDs without choosing or trading a leg", async () => {
   const point = { time: bars[9].time, price: 109.5 };
   const onSelectS5 = jest.fn(), onOrderChange = jest.fn();

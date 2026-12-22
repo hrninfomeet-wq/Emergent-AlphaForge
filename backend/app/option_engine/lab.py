@@ -5,7 +5,17 @@ from __future__ import annotations
 import hashlib
 import json
 from app.session_spec import OPTIONS, session_spec
-from .config import GRACE_MS, MINUTE, OPEN, REFERENCE, SIDES, Session
+from .config import (
+    DISCOVERY,
+    DISCOVERY_END,
+    GRACE_MS,
+    MAX_PER_SIDE,
+    MINUTE,
+    OPEN,
+    REFERENCE,
+    SIDES,
+    Session,
+)
 from .policy import ARMS, VERSION, arbitrate, classify, settings, veto
 from .simulation import Portfolio, quote
 from .strategies import s5
@@ -24,7 +34,7 @@ def digest(payload):
 def master(s, raw):
     known = raw["known_ms"]
     require(
-        type(known) is int and s.at(0) <= known <= s.at(557) and raw.get("complete") is True,
+        type(known) is int and s.at(0) <= known <= s.at(DISCOVERY) and raw.get("complete") is True,
         "INCOMPLETE_DATED_MASTER",
     )
     expiry, dte = front(
@@ -35,6 +45,9 @@ def master(s, raw):
     for item in raw["terms"]:
         require(
             item["expiry"] == expiry
+            and item.get("dte", dte) == dte
+            and item.get("symbol", s.symbol) == s.symbol
+            and item.get("underlying", s.symbol) == s.symbol
             and all(
                 type(item[k]) is int and 0 < item[k] <= 10**7
                 for k in ("freeze_qty", "lot_size", "tick_paise")
@@ -85,7 +98,7 @@ def match(terms, rows):
         )
 
 
-def observe(s, terms, minute, now, frame, old):
+def observe(s, terms, shortlist, minute, now, frame, old):
     if old.get("done"):
         return old, [], []
     require(
@@ -95,7 +108,16 @@ def observe(s, terms, minute, now, frame, old):
     if minute == REFERENCE:
         strip = frame["universe"]["contracts"]
         require(
-            all(sum(t["side"] == side for t in strip) == 10 for side in SIDES), "INCOMPLETE_SHORTLIST"
+            isinstance(shortlist, dict)
+            and type(shortlist.get("received_ms")) is int
+            and s.at(DISCOVERY) <= shortlist["received_ms"] <= s.at(0) + DISCOVERY_END,
+            "SHORTLIST_NOT_FROZEN",
+        )
+        require(
+            len(strip) == len(shortlist["keys"]) == MAX_PER_SIDE * len(SIDES)
+            and all(sum(t["side"] == side for t in strip) == MAX_PER_SIDE for side in SIDES)
+            and {t["contract_key"] for t in strip} == set(shortlist["keys"]),
+            "INCOMPLETE_SHORTLIST",
         )
         match(terms, strip)
     for b in frame["bars"]:
@@ -115,6 +137,9 @@ def observe(s, terms, minute, now, frame, old):
                     side=e["side"],
                     source_id=e["id"],
                     reason=e["reason"],
+                    reference=e["base"],
+                    trigger=e["trigger"],
+                    bar_close=e["premium"],
                     conviction_bps=10000,
                     structure=0,
                 )
@@ -136,6 +161,7 @@ class Lane:
         self.s = s
         self.expiry, self.terms = master(s, raw)
         self.known = raw["known_ms"]
+        self.shortlist = raw.get("shortlist")
         self.states = {}
         self.regime = {}
         self.down = False
@@ -163,7 +189,7 @@ class Lane:
             require(isinstance(frame, dict), "NO_FRAME")
             if name == "S5":
                 require(frame["spot"]["close"] == spot, "SPOT_MISMATCH")
-                state, raw, observations = observe(s, self.terms, minute, now, frame, old)
+                state, raw, observations = observe(s, self.terms, self.shortlist, minute, now, frame, old)
                 self.states[name] = state
                 for e in observations:
                     if e["kind"] != "signal":
@@ -264,6 +290,7 @@ class Lane:
                 "REGIME",
                 flags=regime["flags"],
                 cut_ms=regime["evidence"]["received_ms"],
+                metrics=regime["evidence"],
             )
         offers = []
         inputs = row.get("inputs", {})
@@ -287,9 +314,16 @@ class Lane:
                 require(term and term["side"] == candidate["side"], "OFFER_OFF_MASTER")
                 offers.append(dict(term, **candidate, strategy=name))
         # A confirmed squeeze can admit the same direction on a simultaneous close only.
-        if regime and any(o["strategy"] == "S2" for o in offers):
+        squeezes = [
+            o["side"]
+            for o in offers
+            if o["strategy"] == "S2"
+            and quote(books.get(o["contract_key"]), o, now, port.cfg)
+            and not veto("S2", o["side"], minute, port.cfg, regime)
+        ]
+        if regime and squeezes:
             regime.update(
-                squeeze=[o["side"] for o in offers if o["strategy"] == "S2"],
+                squeeze=squeezes,
                 flags=regime["flags"] + ["SHORT_COVERING_SQUEEZE"],
             )
         eligible = []

@@ -15,6 +15,18 @@ const selectClass = "rounded-md border border-input bg-background px-2 h-8 text-
 const rupees = n => n == null ? "—" : "₹" + fmtNum(n);
 const time = ms => journalTime(ms, true);
 const label = v => String(v).replace(/_/g, " ");
+const ARCHIVE = "astra-journal-v1";
+
+function exportJournal(run) {
+  const { session, through_ms: until } = run.result;
+  const contents = JSON.stringify({ schema: ARCHIVE, as_of_ms: until, ...run });
+  const url = URL.createObjectURL(new Blob([contents], { type: "application/json" }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = "astra-journal-" + session + "-" + until + ".json";
+  anchor.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 function save(bundle) {
   try {
@@ -349,15 +361,23 @@ export default function AstraLab() {
           return;
         }
         const sample = action === "sample";
-        const next = sample ? (await apiClient.get("/option-engine/lab/sample", { signal })).data
+        const source = sample ? (await apiClient.get("/option-engine/lab/sample", { signal })).data
           : JSON.parse(await readFile(selectedFile, signal));
         if (signal.aborted) return;
+        const archive = !sample && source?.schema === ARCHIVE;
+        const next = archive ? source.tape : source;
         if (!validTape(next) || !fits(JSON.stringify(next)) || (sample && next.synthetic !== true)) {
           setError("Invalid tape. Use astra-tape-v1 JSON up to 2 MiB with decision times in the selected IST session.");
           return;
         }
+        if (archive && (!validSettings(source.settings) || !clocks(next).includes(source.as_of_ms))) {
+          setError("Invalid journal settings or decision time.");
+          return;
+        }
+        // Recompute archived receipts through the original cutoff. Never trust imported outcomes.
+        if (archive) setSettings(source.settings);
         setTape(next);
-        setCursor("");
+        setCursor(archive ? String(source.as_of_ms) : "");
       }
       if (selected !== null) select(null);
     } catch (err) {
@@ -422,10 +442,12 @@ export default function AstraLab() {
           </select>
         </label>
         <Button size="sm" disabled={!tape || !ready || !!loading} onClick={() => load("run")}><Play />Run replay</Button>
+        {current && <Button size="sm" variant="outline" onClick={() => exportJournal(run)}
+          title="Save inputs, settings and journal. Opening an archive reloads inputs only.">Export journal</Button>}
         <span className="max-w-xl self-end pb-1 text-muted-foreground">
           {!ready ? "Select a strategy and check numeric settings and time windows."
             : loading || (run && !current && !missing ? "Inputs changed. Run again to update this view."
-              : current && !warning ? "Replay saved in this browser." : "Open a local tape (up to 2 MiB) or load the sample. Run replay sends the tape to the local simulator.")}
+              : current && !warning ? "Replay saved in this browser." : "Open a tape or journal (up to 2 MiB) or load the sample. Run replay sends inputs to the local simulator.")}
         </span>
       </div>
     </fieldset>

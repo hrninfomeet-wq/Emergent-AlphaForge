@@ -154,6 +154,21 @@ test("a chart link expands one saved ID, filters clear the URL selection and nev
   expect(apiClient.post).not.toHaveBeenCalled();
   expect(api.purgeSignals).not.toHaveBeenCalled();
 });
+test("journal import restores the cutoff and settings but cannot supply its own receipts", async () => {
+  await render();
+  const overrides = { ...settings, enabled: ["S3"], capital: 100000 };
+  await openFile(JSON.stringify({ schema: "astra-journal-v1", tape, settings: overrides, as_of_ms: first,
+    result: { ...result, summary: { ...result.summary, net: 999999 } } }));
+  expect(labelled("ASTRA receipts")).toBeNull();
+  expect(localStorage.getItem(key)).toBeNull();
+  expect(apiClient.post).not.toHaveBeenCalled();
+  apiClient.post.mockResolvedValueOnce({ data: { ...result, through_ms: first, receipts: [signal] } });
+  await click("Run replay");
+  expect(apiClient.post.mock.calls[0][1]).toEqual({ tape, settings: overrides, as_of_ms: first });
+  expect(button("Export journal")).toBeTruthy();
+  expect(host.textContent).not.toContain("999999");
+});
+
 test("a missing linked ID never displays another replay's receipts", async () => {
   localStorage.setItem(key, JSON.stringify(saved));
   await render(id + "x");
