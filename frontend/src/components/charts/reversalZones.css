@@ -1,0 +1,8 @@
+.reversal-zone-summary{padding:7px 12px;background:#111b29;color:#bac8dd;border-top:1px solid #31445e;font-size:11px}
+.reversal-zone-summary summary{cursor:pointer;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.reversal-zone-summary summary strong{color:#f4d269}.reversal-zone-summary summary small{color:#f5c28a}
+.reversal-zone-summary p{margin:8px 0;color:#a9b8cf;line-height:1.5}
+.reversal-zone-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:6px;margin-top:8px}
+.reversal-zone-card{border:1px solid #34465e;padding:6px;border-radius:5px;display:grid;gap:3px;min-width:0}
+.reversal-zone-card.support strong{color:#34d399}.reversal-zone-card.resistance strong{color:#f87171}.reversal-zone-card.watch strong{color:#fbbf24}
+.reversal-zone-card small{color:#a4b3c9;overflow-wrap:anywhere}.reversal-zone-card b{font-variant-numeric:tabular-nums}

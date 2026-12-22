@@ -7,6 +7,7 @@ import { instrumentIdentity } from "../../lib/chartModel";
 import { amountText, finiteValue, pluginDrawings, positionFresh, priceText, readDrawingEnvelope, saveDrawingEnvelope, timeText } from "./chartPresentation";
 import ChartOrderLines from "./ChartOrderLines";
 import ChartAnalysisOverlays from "./ChartAnalysisOverlays";
+import ReversalZones from "./ReversalZones";
 import { createRsiPaneLegend } from "./rsiPaneLegend";
 
 import { candlePaint, chartInk, chartPaint } from "./chartTheme";
@@ -88,7 +89,7 @@ function S5Markers({ chart, series, signals, theme, onSelect }) {
  * and timeframe; durable drawings are shared only by full contract identity. */
 
 export default function ChartCanvas({ instrument, timeframe, chartBackground = "default", bars, configs, volumeAvailable, positions,
-  s5Signals, onSelectS5,
+  s5Signals, onSelectS5, reversalModel,
   positionsAt, now, loading, loadingOlder, hasMore, loadOlder, error, tradingRows = [], onOrderChange, tradingDisabled = false, onRuntime, onCrosshair, showFullscreenControl = true, analysisData, analysisSettings, analysisSignals }) {
   const themeRef = useRef(chartBackground);
   themeRef.current = chartBackground;
@@ -351,6 +352,7 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
       <div ref={host} className="chart-canvas" data-testid="chart-canvas" />
       {orderRuntime && !!s5Signals?.length && <S5Markers {...orderRuntime} theme={chartBackground}
         signals={s5Signals} onSelect={onSelectS5} />}
+      {orderRuntime && reversalModel && <ReversalZones {...orderRuntime} model={reversalModel} theme={chartBackground} />}
       {orderRuntime && analysisData && <ChartAnalysisOverlays theme={chartBackground} {...orderRuntime} data={analysisData} settings={analysisSettings} signals={analysisSignals} bars={bars} />}
       {orderRuntime && onOrderChange && <ChartOrderLines {...orderRuntime} rows={tradingRows} tickSize={Number(instrument.tick_size) || .05} onRequestChange={onOrderChange} disabled={tradingDisabled} />}
       {!!positions.length && <div className="chart-position-overlay" aria-label="On-chart unrealized profit and loss">{positions.map((position) => {

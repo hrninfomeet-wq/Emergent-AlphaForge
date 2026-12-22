@@ -13,7 +13,7 @@ function near(actual, expected, tolerance = 1e-10) {
 test("definitions pin agreed defaults; disabled/unknown/invalid/duplicate configs cannot create misleading series", () => {
   assert.deepEqual(Object.fromEntries(INDICATOR_DEFINITIONS.map(item => [item.id, item.defaults])), {
     volume: {}, vwap: {}, ema: { period: 20 }, sma: { period: 20 }, bb: { period: 20, multiplier: 2 },
-    rsi: { period: 14 }, macd: { fast: 12, slow: 26, signal: 9 }, supertrend: { period: 10, multiplier: 3 }, atr: { period: 14 }, adx: { period: 14 },
+    rsi: { period: 14 }, macd: { fast: 12, slow: 26, signal: 9 }, supertrend: { period: 10, multiplier: 3 }, atr: { period: 14 }, adx: { period: 14 }, "reversal-zones": { period: 20, multiplier: 1.382 },
   });
   const result = computeIndicators(bars([1, 2, 3]), [
     { id: "rsi", enabled: false }, config("unknown"), config("ema", { period: 0 }), config("sma", { period: 2 }),

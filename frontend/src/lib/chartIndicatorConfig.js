@@ -6,7 +6,7 @@ const PALETTE = ["#fbbf24", "#38bdf8", "#f472b6", "#a78bfa", "#34d399", "#fb923c
 
 export function newIndicator(id, rows = []) {
   const definition = INDICATOR_DEFINITIONS.find(item => item.id === id);
-  if (!definition || rows.length >= MAX_INDICATORS) return null;
+  if (!definition || rows.length >= MAX_INDICATORS || (id === "reversal-zones" && rows.some(row => row.id === id))) return null;
   let number = 1;
   while (rows.some(row => (row.instanceId || row.id) === `${id}-${number}`)) number += 1;
   return { id, instanceId: `${id}-${number}`, enabled: true, params: { ...definition.defaults },

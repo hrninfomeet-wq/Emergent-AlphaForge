@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, Maximize2, Minimize2, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import ChartCanvas from './ChartCanvas';
+import { useReversalZones, ReversalZoneSummary } from './ReversalZones';
 import IndicatorSettings from './IndicatorSettings';
 import useChartData from './useChartData';
 import useChartAnalysis from './useChartAnalysis';
@@ -23,6 +24,7 @@ export default function ChartTile({ tile, chartBackground, index, active, expand
   const live = replay.mode === "live";
   const chartBars = live ? data.bars : replay.frame?.bars || [];
   const s5 = useS5Observations(target, chartBars, now, replay);
+  const reversalModel = useReversalZones({instrument:selected,timeframe:tile.timeframe,bars:chartBars,configs:tile.configs,now,replay});
   const identity = `${JSON.stringify(instrumentIdentity(selected))}|${tile.timeframe}`;
   const { instrument: dataInstrument, snapshot, bars, positions: dataPositions, positionsAt, positionWarnings, positionError } = data;
   const activePayload = useMemo(() => ({ instrument: dataInstrument, snapshot, bars, positions: dataPositions, positionsAt, positionWarnings, positionError }), [dataInstrument, snapshot, bars, dataPositions, positionsAt, positionWarnings, positionError]);
@@ -50,7 +52,8 @@ export default function ChartTile({ tile, chartBackground, index, active, expand
     {analysisOpen && <ChartAnalysisPanel settings={analysisSettings} onChange={value => onChange({ analysis: value })} analysis={analysis} now={now} />}
     {!analysisOpen && analysis.error && <div className="chart-inline-warning" role="status">{analysis.error}</div>}
     {(data.error || warnings.length > 0) && <div className="chart-inline-warning" role="status">{[data.error, ...warnings].filter(Boolean).join(' · ')}</div>}
-    <ChartCanvas chartBackground={chartBackground} showFullscreenControl={false} key={identity} instrument={selected} timeframe={tile.timeframe} bars={chartBars} configs={tile.configs} volumeAvailable={data.volumeAvailable} positions={live && active && showPositions ? positions : []}
+    <ReversalZoneSummary model={reversalModel} />
+    <ChartCanvas reversalModel={reversalModel} chartBackground={chartBackground} showFullscreenControl={false} key={identity} instrument={selected} timeframe={tile.timeframe} bars={chartBars} configs={tile.configs} volumeAvailable={data.volumeAvailable} positions={live && active && showPositions ? positions : []}
       tradingRows={live && active ? tradingRows.filter(row => row.instrument_key === selected.instrument_key && row.mode === trading.mode) : []} onOrderChange={live && active ? trading.requestChange : undefined} tradingDisabled={!live || trading.stale || trading.busy}
       analysisData={live ? analysis.data : null} analysisSettings={effectiveAnalysis} analysisSignals={live ? analysis.signals : []}
       s5Signals={s5.signals} onSelectS5={s5.select}
