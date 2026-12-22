@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import math
 import struct
 import time
@@ -688,6 +689,11 @@ class UpstoxMarketStreamManager:
     def latest_tick_map(self) -> Dict[str, Dict[str, Any]]:
         return {key: dict(value) for key, value in self._latest_ticks.items()}
 
+    def latest_tick_for(self, instrument_key: str):
+        """Copy only the requested quote for an in-process market-data consumer."""
+        tick = self._latest_ticks.get(instrument_key)
+        return dict(tick) if tick else None
+
     async def ensure_instruments(self, instrument_keys: List[str]) -> None:
         """Add held/conditional instruments without restarting the shared feed.
 
@@ -931,6 +937,7 @@ class UpstoxMarketStreamManager:
                 connector = await self._connect(url)
                 async with connector as websocket:
                     attempt = 0
+                    mark_snapshots = os.getenv("ALPHAFORGE_S5_CAPTURE", "").strip() == "1"
                     self._session["running"] = True
                     self._session["connected"] = True
                     self._session["updated_at"] = _now_iso()
@@ -962,6 +969,8 @@ class UpstoxMarketStreamManager:
                         ingest_ts = int(time.time() * 1000)
                         for tick in ticks:
                             tick["ingest_ts"] = ingest_ts
+                            if mark_snapshots:
+                                tick["initial_snapshot"] = decoded.get("type") in ("", "initial_feed")
                             self._latest_ticks[tick["instrument_key"]] = tick
                         self._session["tick_count"] = int(self._session.get("tick_count") or 0) + len(ticks)
                         self._session["last_tick_at"] = _now_iso()

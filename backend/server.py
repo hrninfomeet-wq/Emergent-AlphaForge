@@ -267,6 +267,15 @@ async def startup() -> None:
     # recorded is a session that can never be studied.
     asyncio.create_task(chain_recorder_loop(), name="chain-recorder")
 
+    # Capture-only research; no network or storage work unless explicitly enabled.
+    if os.getenv("ALPHAFORGE_S5_CAPTURE"):
+        from app.s5_capture import Capture, enabled as s5_capture_enabled
+        if s5_capture_enabled():
+            app.state.s5_capture_task = asyncio.create_task(
+                Capture(db, upstox_stream_manager).run(), name="astra-s5-capture",
+            )
+            log.info("Astra S5 capture observer enabled (NIFTY; capture only)")
+
     # Scalper lab (docs/scalping/) — PAPER / REPLAY ONLY; app.scalping has no path to a broker.
     # Tape archive (default ON, SCALP_TAPE_ARCHIVE): copies full-depth index/option ticks out of the
     # 30-day-TTL `ticks` collection into `tick_archive` so recorded sessions stay replayable.
@@ -315,6 +324,10 @@ async def startup() -> None:
 
 @app.on_event("shutdown")
 async def shutdown() -> None:
+    s5_capture = getattr(app.state, "s5_capture_task", None)
+    if s5_capture:
+        s5_capture.cancel()
+        await asyncio.gather(s5_capture, return_exceptions=True)
     try:
         from app.conditional.service import stop as stop_conditional
         await stop_conditional()
