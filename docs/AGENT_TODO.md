@@ -10,6 +10,10 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA E · gated S1, S6 and S2
+
+Added directional reducers after 4e705d0. Require full prefixes, frozen listed terms, causal futures and per-strategy evidence. The parent owns midday windows and all simulated fill decisions. See [directional evidence](astra/directional.md). All 50 directional fixture tests passed offline. Missing provider evidence still prevents admission.
+
 ### ASTRA D · offline replay and portfolio checks
 
 Checkpoint after 1bb26e6. Both indices share a bounded IST clock, current-expiry master, replay digest, regime and conflict rules, delayed ask/bid simulation and loss limits. S5 v2 remains independent. Opening evidence requires all 20 traded bars. Synthetic only. Checks on 23 December 2026 include 19 replay tests and 7 observer kernel tests. The new lab has no execution path or worker.
