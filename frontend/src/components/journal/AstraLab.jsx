@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { apiClient } from "@/lib/api";
 import { colorPnL, fmtNum, tsToIstDate } from "@/lib/fmt";
 import { journalTime, validMs } from "@/lib/s5JournalTime";
-import { reasonText, validSessionDate } from "@/lib/s5Observation";
+import { reasonText, validSessionDate, validVenueKey } from "@/lib/s5Observation";
 
 import { KEY, MAX_BYTES, STRATEGIES, DEFAULTS, INPUTS, fits, clocks, text, count, onDay,
   validSettings, validTape, validResult, restore } from "@/lib/astraReplay";
@@ -247,9 +247,69 @@ function CoverageReport({ data }) {
   </div>;
 }
 
-function RecordedCoverage() {
-  const [symbol, setSymbol] = useState("NIFTY");
-  const [session, setSession] = useState(() => tsToIstDate(Date.now()));
+const strategyNames = {
+  S1: "Straddle VWAP", S2: "AVWAP and falling OI", S3: "Expiry CHoCH gamma",
+  S4: "Theta seller trap", S5: "50% premium breakout", S6: "Heavyweight divergence",
+};
+
+function validObservations(data, symbol, session) {
+  if (data?.symbol !== symbol || data.session !== session) return false;
+  if (["EMPTY", "UNAVAILABLE"].includes(data.status)) return true;
+  if (data.status !== "OBSERVED" || !onDay(data.through_ms, session) ||
+      (data.expiry != null && (!validSessionDate(data.expiry) || data.expiry < session)) ||
+      !Array.isArray(data.signals)) return false;
+  const decision = row => text(row?.reason) && onDay(row.decision_ms, session) && row.decision_ms <= data.through_ms;
+  const contract = row => text(row.signal_id) && ["CE", "PE"].includes(row.side) && text(row.contract_key) &&
+    data.expiry != null && row.contract_key.endsWith("|" + data.expiry) &&
+    validVenueKey(symbol, row.contract_key.slice(0, -data.expiry.length - 1));
+  return STRATEGIES.every(name => {
+    const row = data.strategies?.[name];
+    return decision(row) && (row.signal_id == null || contract(row));
+  }) && data.signals.every(row => decision(row) && STRATEGIES.includes(row.strategy) && contract(row)) &&
+    new Set(data.signals.map(row => row.signal_id)).size === data.signals.length;
+}
+
+function ObservationReport({ data }) {
+  if (data.status === "DISABLED") return <p role="status">Recorded strategy observations are disabled.</p>;
+  if (data.status === "EMPTY") return <p role="status">No strategy decisions recorded for this session.</p>;
+  if (data.status === "UNAVAILABLE") return <p role="alert">Strategy observations are unavailable. Try again.</p>;
+  return <section aria-label="Recorded strategy observations" className="space-y-2 rounded-md border border-border p-2">
+    <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <strong>{data.symbol} · {data.session} · Through {time(data.through_ms)} IST</strong>
+      <span>{data.expiry ? "Expiry " + data.expiry : "Expiry unavailable"}</span>
+      <span>{data.signals.length} recorded {data.signals.length === 1 ? "signal" : "signals"}</span>
+    </div>
+    <div className="overflow-x-auto">
+      <table aria-label="Strategy decisions" className="w-full text-left [&_th]:p-2 [&_td]:p-2">
+        <thead className="bg-muted text-muted-foreground"><tr>
+          <th scope="col">Strategy</th><th scope="col">Latest (IST)</th><th scope="col">Decision or reason</th>
+        </tr></thead>
+        <tbody>{STRATEGIES.map(name => {
+          const row = data.strategies[name];
+          return <tr key={name} className="border-t border-border">
+            <th scope="row" className="font-medium"><span className="font-mono text-primary">{name}</span> {strategyNames[name]}</th>
+            <td className="whitespace-nowrap font-mono">{time(row.decision_ms)}</td>
+            <td title={row.reason}>{name === "S5" ? reasonText(row.reason) : label(row.reason)}
+              {row.signal_id && <span className="ml-2 font-mono text-primary">{row.side} · {row.contract_key}</span>}
+            </td>
+          </tr>;
+        })}</tbody>
+      </table>
+    </div>
+    {!!data.signals.length && <details className="rounded-md border border-border">
+      <summary className="cursor-pointer p-2 font-medium">Recorded signals and IDs</summary>
+      <ul aria-label="Recorded signals" className="max-h-56 divide-y divide-border overflow-auto">
+        {[...data.signals].sort((a, b) => b.decision_ms - a.decision_ms).map(row => <li key={row.signal_id} className="p-2">
+          <span className="font-mono">{time(row.decision_ms)} IST · {row.strategy} {row.side} · {row.contract_key}</span>
+          <span className="ml-2" title={row.reason}>{row.strategy === "S5" ? reasonText(row.reason) : label(row.reason)}</span>
+          <div className="break-all font-mono text-muted-foreground">{row.signal_id}</div>
+        </li>)}
+      </ul>
+    </details>}
+  </section>;
+}
+
+function useRecordedRead(path, validate, symbol, session) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -269,13 +329,13 @@ function RecordedCoverage() {
     request.current = controller;
     setLoading(true);
     try {
-      const { data: reply } = await apiClient.get("/option-engine/lab/coverage",
+      const { data: reply } = await apiClient.get("/option-engine/lab/" + path,
         { params: { symbol, session }, signal: controller.signal });
       if (controller.signal.aborted) return;
-      if (reply?.status === "DISABLED" || validCoverage(reply, symbol, session)) setData(reply);
-      else setError("Coverage does not match the selected session or index.");
+      if (reply?.status === "DISABLED" || validate(reply, symbol, session)) setData(reply);
+      else setError("This report does not match the selected session or index.");
     } catch {
-      if (!controller.signal.aborted) setError("Could not load recorded coverage. Try again.");
+      if (!controller.signal.aborted) setError("Could not load recorded " + path + ". Try again.");
     } finally {
       if (!controller.signal.aborted) {
         request.current = null;
@@ -283,12 +343,24 @@ function RecordedCoverage() {
       }
     }
   }
+  return { data, loading, error, check, reset };
+}
+
+function RecordedCoverage() {
+  const [symbol, setSymbol] = useState("NIFTY");
+  const [session, setSession] = useState(() => tsToIstDate(Date.now()));
+  const coverage = useRecordedRead("coverage", validCoverage, symbol, session);
+  const observations = useRecordedRead("observations", validObservations, symbol, session);
+  function reset() {
+    coverage.reset();
+    observations.reset();
+  }
   return <details className="rounded-lg border border-border bg-card text-xs text-card-foreground">
-    <summary className="cursor-pointer p-3 font-medium">Recorded current-expiry coverage
-      <span className="ml-2 font-normal text-muted-foreground">Opening checks and interruptions</span>
+    <summary className="cursor-pointer p-3 font-medium">Recorded current-expiry coverage and strategy observations
+      <span className="ml-2 font-normal text-muted-foreground">S1–S6 · Observation only</span>
     </summary>
     <div className="space-y-3 border-t border-border p-3">
-      <p className="text-muted-foreground">Read the current-expiry capture log for this index and session. These records are separate from the replay tape.</p>
+      <p className="text-muted-foreground">Check S5 opening coverage or review all six strategies for this session. Recorded observations are separate from replay and cannot place orders.</p>
       <div className="flex flex-wrap items-end gap-3">
         <label>Index<select aria-label="Coverage index" className={selectClass + " mt-1 block"} value={symbol}
           onChange={e => { reset(); setSymbol(e.target.value); }}>
@@ -296,11 +368,15 @@ function RecordedCoverage() {
         </select></label>
         <label>Session (IST)<input type="date" aria-label="Coverage session" className={selectClass + " mt-1 block"} value={session}
           onChange={e => { reset(); setSession(e.target.value); }} /></label>
-        <Button size="sm" variant="outline" disabled={loading || !validSessionDate(session)}
-          onClick={check}>{loading ? "Checking…" : "Check coverage"}</Button>
+        <Button size="sm" variant="outline" disabled={coverage.loading || !validSessionDate(session)}
+          onClick={coverage.check}>{coverage.loading ? "Checking…" : "Check coverage"}</Button>
+        <Button size="sm" variant="outline" disabled={observations.loading || !validSessionDate(session)}
+          onClick={observations.check}>{observations.loading ? "Loading…" : "Load observations"}</Button>
       </div>
-      {error && <p role="alert" className="text-destructive">{error}</p>}
-      {data && <CoverageReport data={data} />}
+      {observations.error && <p role="alert" className="text-destructive">{observations.error}</p>}
+      {observations.data && <ObservationReport data={observations.data} />}
+      {coverage.error && <p role="alert" className="text-destructive">{coverage.error}</p>}
+      {coverage.data && <CoverageReport data={coverage.data} />}
     </div>
   </details>;
 }

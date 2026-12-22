@@ -2,7 +2,7 @@ import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Params } from "react-router-dom";
 import SignalJournal from "@/pages/SignalJournal";
-import { s5JournalLink } from "@/lib/s5Observation";
+import { s5JournalLink, s5Series } from "@/lib/s5Observation";
 import { api, apiClient } from "@/lib/api";
 
 // Keep the page and both lane branches real. Supply only the URL state used by
@@ -33,6 +33,14 @@ const skip = { ...signal, id: `${v2}:NIFTY:${session}:571:PE:skip`, kind: "skip"
 const snapshot = { enabled: true, symbol: "NIFTY", session, mode: "observation", version: v2, expiry: session, dte: 0,
   through_ms: skip.decision_ms, events: [signal, skip] };
 const day = { ...snapshot, version: v2, expiry: session, dte: 0, events: [signal] };
+
+test("pair mode requires the opening shortlist plus exactly two bars per later minute", () => {
+  const totals = { size: 20, slots: 11, complete: 11, received: 40, expected: 40, post_open: "pinned" };
+  const series = summary => s5Series({ ...day, capture_summary: summary }, "NIFTY", session, day.through_ms);
+  expect(series(totals)).toEqual({ expiry: session, dte: 0 });
+  expect(series({ ...totals, expected: 220 })).toBeNull();
+  expect(series({ ...totals, post_open: "unknown" })).toBeNull();
+});
 
 function Page({ initial }) {
   const state = useState(() => new URLSearchParams(initial));

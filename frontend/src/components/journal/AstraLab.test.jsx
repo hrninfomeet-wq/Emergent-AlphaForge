@@ -280,3 +280,94 @@ test("a changed coverage scope cancels the previous request and rejects a wrong-
   expect(labelled("Opening contract coverage")).toBeNull();
   expect(apiClient.post).not.toHaveBeenCalled();
 });
+
+const recorded = {
+  symbol: "NIFTY", session, expiry: session, through_ms: last, status: "OBSERVED",
+  strategies: Object.fromEntries(["WATCHING", "OI_STALE", "WINDOW_BLOCKED", "MISSING_GREEKS",
+    "REFERENCE_FROZEN", "NO_DIVERGENCE"].map((reason, i) => ["S" + (i + 1), { decision_ms: last, reason }])),
+  signals: [{ strategy: "S1", signal_id: "observed-1", decision_ms: first, contract_key: signal.contract_key,
+    side: "CE", reason: "STRADDLE_EXPANSION" }],
+};
+
+test("six observed decisions and exact signal IDs stay separate from S5 coverage and simulated receipts", async () => {
+  localStorage.setItem(key, JSON.stringify(saved));
+  await render(id);
+  await change(labelled("Coverage session"), session);
+  expect(apiClient.get).not.toHaveBeenCalled();
+  apiClient.get.mockResolvedValueOnce({ data: recorded }).mockResolvedValueOnce({ data: coverage });
+  await click("Load observations");
+  expect(apiClient.get).toHaveBeenCalledTimes(1);
+  expect(apiClient.get).toHaveBeenCalledWith("/option-engine/lab/observations",
+    expect.objectContaining({ params: { symbol: "NIFTY", session }, signal: expect.anything() }));
+  const decisions = labelled("Strategy decisions");
+  expect(decisions.querySelectorAll("tbody tr")).toHaveLength(6);
+  for (const message of ["OI STALE", "MISSING GREEKS", "09:19 reference close recorded", "09:31:10.125"]) {
+    expect(decisions.textContent).toContain(message);
+  }
+  await click("Check coverage");
+  expect(labelled("Opening contract coverage")).toBeTruthy();
+  const history = labelled("Recorded signals").textContent;
+  for (const text of ["09:30:10.125 IST", "S1 CE", signal.contract_key, "observed-1"]) expect(history).toContain(text);
+  expect(labelled("Replay receipt").textContent).toContain(id);
+  await change(labelled("Coverage index"), "SENSEX");
+  expect(labelled("Recorded signals")).toBeNull();
+  expect(labelled("Opening contract coverage")).toBeNull();
+  const sensex = { ...recorded.signals[0], contract_key: "BSE_FO|321|" + session, side: "PE", decision_ms: last };
+  apiClient.get.mockResolvedValueOnce({ data: { ...recorded, symbol: "SENSEX",
+    strategies: { ...recorded.strategies, S1: sensex }, signals: [sensex] } });
+  await click("Load observations");
+  expect(labelled("Strategy decisions").textContent).toContain("PE · " + sensex.contract_key);
+  expect(apiClient.post).not.toHaveBeenCalled();
+  expect(localStorage.getItem(key)).toEqual(JSON.stringify(saved));
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+test("changing session cancels a pending observation request without overwriting the new report", async () => {
+  await render();
+  await change(labelled("Coverage session"), session);
+  let finish;
+  apiClient.get.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  await click("Load observations");
+  await change(labelled("Coverage session"), "2026-12-16");
+  expect(apiClient.get.mock.calls[0][1].signal.aborted).toBe(true);
+  apiClient.get.mockResolvedValueOnce({ data: { symbol: "NIFTY", session: "2026-12-16", status: "EMPTY" } });
+  await click("Load observations");
+  await act(async () => { finish({ data: recorded }); });
+  expect(host.textContent).toContain("No strategy decisions recorded");
+  expect(labelled("Recorded signals")).toBeNull();
+  apiClient.get.mockResolvedValueOnce({ data: { status: "DISABLED" } });
+  await click("Load observations");
+  expect(host.textContent).toContain("observations are disabled");
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+test("the recorded report drops previous decisions on read failure and supports a gated session without signals", async () => {
+  await render();
+  await change(labelled("Coverage session"), session);
+  apiClient.get.mockResolvedValueOnce({ data: recorded }).mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ data: { ...recorded, signals: [], expiry: null } });
+  await click("Load observations");
+  expect(labelled("Recorded signals")).toBeTruthy();
+  await click("Load observations");
+  expect(labelled("Strategy decisions")).toBeNull();
+  expect(host.textContent).toContain("Could not load recorded observations");
+  await click("Load observations");
+  expect(labelled("Strategy decisions").textContent).toContain("OI STALE");
+  expect(host.textContent).toContain("Expiry unavailable");
+  expect(labelled("Recorded signals")).toBeNull();
+});
+
+test.each([
+  { symbol: "SENSEX" }, { session: "2026-12-16" }, { strategies: { ...recorded.strategies, S4: null } },
+  { signals: [recorded.signals[0], recorded.signals[0]] },
+  { signals: [{ ...recorded.signals[0], decision_ms: last + 1 }] },
+  { signals: [{ ...recorded.signals[0], contract_key: "NSE_FO|123|2026-12-22" }] },
+])("reject invalid observation scope, timestamp or contract identity %#", async patch => {
+  await render();
+  await change(labelled("Coverage session"), session);
+  apiClient.get.mockResolvedValueOnce({ data: { ...recorded, ...patch } });
+  await click("Load observations");
+  expect(host.textContent).toContain("does not match");
+  expect(labelled("Strategy decisions")).toBeNull();
+  expect(labelled("Recorded signals")).toBeNull();
+});

@@ -74,7 +74,9 @@ export function s5Series(snapshot, symbol, session, cutoff) {
   const totals = snapshot.capture_summary;
   if (totals != null && (!record(totals) ||
       ![totals.expected, totals.received, totals.slots, totals.complete, totals.size].every(count) ||
-      totals.size < 2 || totals.size > 20 || totals.expected !== totals.slots * totals.size ||
+      totals.size < 2 || totals.size > 20 || totals.slots < 1 ||
+      (totals.post_open != null && totals.post_open !== "pinned") ||
+      totals.expected !== totals.size + (totals.slots - 1) * (totals.post_open === "pinned" ? 2 : totals.size) ||
       totals.received > totals.expected || totals.complete > totals.slots)) return null;
   if (!validSessionDate(expiry) || expiry < session || !count(dte) ||
       (expiry === session) !== (dte === 0) || dte > (Date.parse(expiry) - Date.parse(session)) / 86400000) return null;

@@ -129,6 +129,7 @@ function EngineRead({ symbol, session, cursor, replay, ...filters }) {
       {data.series.expiry && <span>Expiry {data.series.expiry} · DTE {data.series.dte}</span>}
       <span>{validMs(data.through_ms) ? `Through ${journalTime(data.through_ms, true)} IST` : "No recorded cutoff"}</span>
       {data.capture_summary && <span>Shortlist · {data.capture_summary.received} of {data.capture_summary.expected} bars
+        {data.capture_summary.post_open === "pinned" && " · Selected CE and PE after opening"}
         {" · "}{data.capture_summary.complete} of {data.capture_summary.slots} minutes complete</span>}
       {!data.enabled && <span role="status">Observation disabled</span>}
       {replay && (data.verified === true
