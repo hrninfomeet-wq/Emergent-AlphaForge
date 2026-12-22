@@ -104,7 +104,7 @@ def test_charges_pct_is_positive_and_segment_aware():
 def test_statutory_charges_are_premium_invariant_on_a_zero_brokerage_broker():
     """With Flattrade's Rs 0 F&O brokerage, EVERY charge is turnover-proportional.
 
-    So the statutory drag is a flat ~0.186% of turnover whether the premium is
+    So the modeled drag is a flat percentage of turnover whether the premium is
     Rs 10 or Rs 400. This matters for where the 0DTE penalty actually comes from:
     NOT from charges. It comes from theta and from the spread's points floor
     (see the two tests below). Getting this backwards would have the screen
@@ -112,7 +112,16 @@ def test_statutory_charges_are_premium_invariant_on_a_zero_brokerage_broker():
     """
     pcts = [screen.charges_pct_for("NIFTY", premium=p, lot_size=65)
             for p in (10.0, 36.6, 140.0, 400.0)]
-    assert all(0.185 < p < 0.187 for p in pcts), pcts
+    from app.option_costs import cost_config_for_exchange, default_stt_sell_rate
+    cfg = cost_config_for_exchange("NFO")
+    assert cfg.brokerage_per_order == 0
+    # Independently derive the two-leg percentage from the configured rate
+    # schedule. STT applies to the sale, stamp to the purchase, GST to fees.
+    sell = default_stt_sell_rate() if cfg.stt_sell_rate is None else cfg.stt_sell_rate
+    rate = sell + cfg.stamp_buy_rate + 2 * (cfg.exchange_txn_rate + cfg.sebi_rate) * (1 + cfg.gst_rate)
+    for price, actual in zip((10.0, 36.6, 140.0, 400.0), pcts):
+        turnover = price * 65
+        assert actual == pytest.approx(100 * round(turnover * rate, 2) / turnover)
     # Flat to within per-component rupee rounding, not economically varying.
     assert max(pcts) - min(pcts) < 0.001
 

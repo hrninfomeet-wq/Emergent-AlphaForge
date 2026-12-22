@@ -21,7 +21,7 @@ class TestRulesFor:
         assert r["freeze_qty"] == 3510   # NSE/FAOP/76693, from 2026-10-05
         assert r["tick"] == 0.05
         assert r["products"] == ["NRML", "MIS"]
-        assert r["price_types"] == ["LIMIT", "MARKET", "SL-LMT"]
+        assert r["price_types"] == ["LIMIT", "SL-LMT"]
         assert r["expiry_cadence"] == "weekly_tue"
 
     def test_banknifty(self):
@@ -71,9 +71,12 @@ class TestRulesFor:
 
 
 class TestMarketAllowed:
+    @pytest.mark.parametrize("symbol", ["NIFTY", "BANKNIFTY", "SENSEX"])
+    def test_configured_indices_reject_market_orders(self, symbol):
+        assert market_allowed(rules_for(symbol)) is False
+
     def test_market_allowed_when_in_price_types(self):
-        assert market_allowed(rules_for("NIFTY")) is True
-        assert market_allowed(rules_for("SENSEX")) is True
+        assert market_allowed({"price_types": ["LIMIT", "MARKET"]}) is True
 
     def test_market_allowed_none_rules(self):
         assert market_allowed(None) is False

@@ -42,19 +42,24 @@ def test_bounds_audit_splits_active_from_foreign_overrides(src):
     body = src[i:i + 1200]
     # classified against what the SELECTED strategy declares
     assert "selectedStrategy?.parameter_schema" in body
-    assert "declared.has(name)" in body
-    # an override with neither min nor max set is not "in force"
-    assert "o.min !== undefined || o.max !== undefined" in body
+    assert "auditOptimizerBoundOverrides({" in body
+    assert "overrides: config.param_overrides" in body
+    with open(os.path.join(ROOT, "frontend", "src", "lib", "optimizerBoundAudit.js"), encoding="utf-8") as fh:
+        audit = fh.read()
+    assert "if (!declared && !catalog)" in audit and "foreign.push(name)" in audit
+    assert 'isSet(value, "min") || isSet(value, "max")' in audit
+    assert "if (!hasBounds && !hasFixed) continue" in audit
 
 
 def test_collapsed_panel_states_what_is_in_force(src):
     """The panel is collapsed by default — that is where the leak hid."""
     assert 'data-testid="opt-bounds-summary"' in src
     i = src.index('data-testid="opt-bounds-summary"')
-    body = src[i:i + 900]
-    assert "declared bounds for every parameter" in body   # the clean case
-    assert "overridden" in body                            # the in-force case
-    assert "left over from another strategy" in body       # the inert case
+    body = src[i:i + 1750]
+    assert "declared search space" in body
+    assert "saved bound override" in body and "fixed-value override" in body
+    assert "catalog-only override" in body
+    assert "absent from this strategy/catalog (not used)" in body
 
 
 def test_foreign_overrides_are_surfaced_and_clearable(src):

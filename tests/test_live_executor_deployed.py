@@ -1,9 +1,18 @@
 import ast, pathlib
-def test_executor_has_exactly_one_place_order_call_site():
+def test_manual_and_deployed_share_one_transmit_site_and_conditional_is_separate():
     src = pathlib.Path("backend/app/live/executor.py").read_text(encoding="utf-8")
-    calls = [n for n in ast.walk(ast.parse(src))
+    tree = ast.parse(src)
+    functions = {n.name: n for n in tree.body if isinstance(n, ast.AsyncFunctionDef)}
+    calls = [n for n in ast.walk(tree)
              if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "place_order"]
-    assert len(calls) == 1, f"executor.py must have exactly ONE place_order call site, found {len(calls)}"
+    # Neither ordinary entry point may bypass the shared claim and arm path.
+    for name in ("place_live_test_order", "place_deployed_order"):
+        assert sum(isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+                   and n.func.id == "_transmit_and_arm" for n in ast.walk(functions[name])) == 1
+    allowed = ("_transmit_and_arm", "submit_conditional_intent")
+    assert len(calls) == len(allowed)
+    for name in allowed:
+        assert [ast.unparse(n) for n in ast.walk(functions[name]) if n in calls] == ["client.place_order(intent)"]
 
 
 # ===========================================================================

@@ -18,7 +18,11 @@ import pytest
     ([{'id': 'closed'}, {'id': 'failed', 'error': 'write failed'},
       {'id': 'skipped', 'skipped': 'allow_overnight'}], 1),
 ])
-def test_paper_stop_cannot_pause_live_or_change_any_mode(mode_changes_after_read, close_summaries, closed_count):
+def test_paper_stop_cannot_pause_live_or_change_any_mode(monkeypatch, mode_changes_after_read, close_summaries, closed_count):
+    from unittest.mock import AsyncMock
+    from app.conditional import service
+    block = AsyncMock(return_value={"blocked": True, "orders": []})
+    monkeypatch.setattr(service, "block_mode", block)
     source = (Path(__file__).resolve().parents[1] /
               'backend/app/routers/deployments.py').read_text(encoding='utf-8')
     node = next(n for n in ast.parse(source).body
@@ -55,6 +59,7 @@ def test_paper_stop_cannot_pause_live_or_change_any_mode(mode_changes_after_read
                  datetime=datetime, timezone=timezone)
     exec(compile(ast.Module(body=[node], type_ignores=[]), '<isolated-paper-stop>', 'exec'), scope)
     result = asyncio.run(scope[node.name]())
+    block.assert_awaited_once_with("paper")
     assert rows[1] == dict(id='live', mode='live', status='ACTIVE')
     assert rows[0]['status'] == ('ACTIVE' if mode_changes_after_read else 'PAUSED')
     assert result['paused_deployment_ids'] == (['signals'] if mode_changes_after_read else ['paper','signals'])

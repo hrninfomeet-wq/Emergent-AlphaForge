@@ -10,6 +10,10 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA H3 · existing safety and regression contracts
+
+H2 frontend checkpoint 9b4236c. Verified the old failures in an isolated copy of f5934a7. Kept execution code intact. The tests now distinguish the conditional submit boundary from the single shared manual/deployed path, enforce limit-only defaults, isolate the paper stop, hold the signal retention clock fixed, follow the current bounds helper and rederive research charges from configured rates. No skip or expected-failure marker was added. The complete test run passed 7,790 tests with the four existing deep-wing IV expected failures, zero skips and 32 warnings. It used a separate MongoDB, Windows launcher stubs and blocked provider access.
+
 ### ASTRA H2 · combined chart and research UI
 
 H1 backend checkpoint 55d4af6. The current chart tile uses the real Bar Replay hook and bounds both observation layers on date jumps, while keeping the existing chart option journal, order flow, Strategy Research, AI authoring and Dot's indicator. Both Signal Lab study modes and the separate ASTRA journal remain reachable. Verified with 363 React tests, 64 Node tests, a production bundle in the integration worktree and headless Chromium with isolated responses. Both synthetic chart receipts matched their original journal IDs after export and replay. No broker calls or application rollout.

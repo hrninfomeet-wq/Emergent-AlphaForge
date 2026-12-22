@@ -120,6 +120,12 @@ def test_the_timeline_keeps_the_refusal_at_the_refusal_minute():
 def _purge(monkeypatch, rows, **req):
     import app.routers.journals as j
     from app.schemas import SignalsPurgeReq
+    # Use the same clock as _audited so the one-day-old control stays recent.
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW.astimezone(tz)
+    monkeypatch.setattr(j, "datetime", Clock)
     db = _Db(rows)
     monkeypatch.setattr(j, "get_db", lambda: db)
     out = asyncio.run(j.purge_signals(SignalsPurgeReq(**req)))
