@@ -10,6 +10,10 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA D · offline replay and portfolio checks
+
+Checkpoint after 1bb26e6. Both indices share a bounded IST clock, current-expiry master, replay digest, regime and conflict rules, delayed ask/bid simulation and loss limits. S5 v2 remains independent. Opening evidence requires all 20 traded bars. Synthetic only. Checks on 23 December 2026 include 19 replay tests and 7 observer kernel tests. The new lab has no execution path or worker.
+
 ### ASTRA opening diagnostics · 23 December 2026
 
 Published `65a7e2c..b71faa3` to `origin/main` by fast-forward. The independent recorder's final 22 December operator report was 281/281 slots, 99.07% valid quotes, 281/281 VIX, 5/5 opening spot bars, 14/20 opening option bars and a full quote gap at 13:14 IST followed by recovery. The later weekly premiums cannot support a current-expiry decision. The missing reasons are unknown for that recording.

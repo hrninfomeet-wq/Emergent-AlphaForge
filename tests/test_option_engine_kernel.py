@@ -155,11 +155,14 @@ def test_no_broker_order_paper_or_runtime_imports_in_observer():
     sources = [*(root/"option_engine").rglob("*.py"), root/"routers/option_engine.py"]
     allowed = {"app.chain_snapshot","app.dte","app.instruments","app.nse_calendar","app.db",
                "app.option_flow","app.session_spec","app.candle_versions","app.option_engine.config",
-               "app.option_engine.replay","app.upstox_client"}
+               "app.option_engine.replay","app.upstox_client","app.option_costs"}
     for path in sources:
         for node in ast.walk(ast.parse(path.read_text(encoding="utf8"))):
             if isinstance(node,ast.ImportFrom) and not node.level and node.module.startswith("app."):
                 assert node.module in allowed
+                if node.module == "app.option_costs":
+                    assert path.name == "simulation.py"
+                    assert {n.name for n in node.names} == {"cost_config_for_exchange", "round_trip_charges"}
                 if node.module == "app.upstox_client":
                     assert {n.name for n in node.names} <= {"_authenticated_get","_base_url","normalize_option_contracts",
                                                           "market_read_pressure","MarketRateLimit"}
