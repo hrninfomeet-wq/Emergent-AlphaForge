@@ -10,6 +10,14 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA Final offline review · 23 December 2026
+
+[Replay contract, validation boundaries and recovery](astra/replay.md). The reviewed origin-only sequence starts after b71faa3. Opening coordination 1bb26e6, event/risk kernel 4e705d0, directional research 952401f, expiry research 02154a1, journal and charts f963744, frozen-list and archive checks 87ec899. A–C and Dot's separate S5 hooks stay intact.
+
+- Final impacted regression suite passed 664 backend tests with four existing zero-information IV expected failures, 230 frontend tests and 56 Node tests. Production build compiled with size and Browserslist warnings. Mocked Chromium exported and reopened the synthetic journal and followed each index's exact chart receipt. No network to the application or a broker.
+- Independent compatibility rehearsal in a disposable copy of local frontend sources with Dot's indicator passed 360 tests across 45 suites and compiled. Local ChartCanvas needs both reversalModel and receipt props and both overlay mounts. ChartTile needs both reversal history bounds and the ASTRA target. In the scratch test, inject the local useBarReplay hook and isolate the pre-existing option journal request. Do not drop either feature or publish local history as part of this work.
+- Next evidence is a separately authorized current-expiry recording with a timely 20/20 opening, clock provenance, market depth and OI update times. No live performance claim, new worker activation, schema change or deployment. Do not infer recovery of the missing six bars from successful mock retries.
+
 ### ASTRA G · offline lab, coverage and chart journal
 
 After 02154a1, added on-demand replay, configurable controls, input coverage and simulated receipts. The opt-in ASTRA Replay chart layer requires a matching candle, instrument and dated master. Current recorder diagnostics require the existing read flag. Offline regression passed with 509 backend passes and 4 expected failures, 228 Jest tests, 56 Node tests and a production build. Isolated Chromium followed one synthetic NIFTY ID from the journal to the chart and back. No service restarted.

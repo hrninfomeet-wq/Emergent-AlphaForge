@@ -1,5 +1,12 @@
 # Learning Log
 
+## 2026-12-23 — [ASTRA offline replay](docs/astra/replay.md)
+
+- A count of 20 cannot prove the same 20 contracts were observed. Compare the exact dated keys against a shortlist fixed before the reference minute. Never infer trades from a recovered quote feed.
+- A pending reservation can understate risk after a price gap. Reserve the greater of marked loss and initial risk, block new exposure during unresolved exits and recheck pending simulations when limits change. Direct timeout tests caught an event-loop assumption.
+- Verify chart linkage with the same signal ID across export, reload, chart and journal. Test local-only indicators in a disposable combined copy. The origin chart accepts a replay prop while the later local chart owns its replay hook. Passing the prop to both concealed the local cursor in the first rehearsal.
+- Avoid treating synthetic coverage or model round trips as evidence of profitability. The next useful evidence is a genuine dated, fully timestamped session with verified depth, volume and OI clocks.
+
 ## 2026-12-22 — [ASTRA receipt integrity](docs/astra/observation.md)
 
 - A complete set of quotes cannot certify a complete traded minute. Two different trade prices can map to the same persisted key. Treat unknown trades as missing.
