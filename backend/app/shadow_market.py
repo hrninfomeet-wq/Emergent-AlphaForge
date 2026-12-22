@@ -50,6 +50,13 @@ async def _broker(path, keys):
 
 
 async def _market_get(path):
+    # Existing readers keep their own scheduling and retry policy. Only the
+    # low-priority observer checks this signal before making a request.
+    with upstox_client.priority_market_read():
+        return await _priority_get(path)
+
+
+async def _priority_get(path):
     global _broker_retry_after
     if time.monotonic() < _broker_retry_after:
         raise RuntimeError("shadow provider cooldown")
@@ -63,5 +70,6 @@ async def _market_get(path):
             client.get(url, headers={"Authorization": "Bearer " + token, "Accept": "application/json"}), 4.0)
     if response.status_code == 429:
         _broker_retry_after = time.monotonic() + 60
+        upstox_client.note_market_limit(60)
     response.raise_for_status()
     return response.json()

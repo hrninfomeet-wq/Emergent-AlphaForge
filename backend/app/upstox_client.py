@@ -11,6 +11,7 @@ import logging
 import math
 import os
 import time
+from contextlib import contextmanager
 from email.utils import parsedate_to_datetime
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
@@ -237,20 +238,31 @@ def market_read_pressure():
     return _priority_gets, max(0, _limited_until - time.monotonic())
 
 
+@contextmanager
+def priority_market_read():
+    """Publish contention without waiting on ASTRA or changing the caller's policy."""
+    global _priority_gets
+    _priority_gets += 1
+    try:
+        yield
+    finally:
+        _priority_gets -= 1
+
+
+def note_market_limit(seconds):
+    global _limited_until
+    _limited_until = max(_limited_until, time.monotonic() + seconds)
+
+
 async def _authenticated_get(url: str, user_id: str = DEFAULT_USER_ID, *,
                              retry_429: bool = True) -> Dict[str, Any]:
-    global _priority_gets
     if retry_429:
-        _priority_gets += 1
-    try:
-        return await _market_response(url, user_id, retry_429)
-    finally:
-        if retry_429:
-            _priority_gets -= 1
+        with priority_market_read():
+            return await _market_response(url, user_id, retry_429)
+    return await _market_response(url, user_id, retry_429)
 
 
 async def _market_response(url, user_id, retry_429):
-    global _limited_until
     token = await get_token(user_id)
     if not token:
         raise RuntimeError("Upstox not connected. Please complete OAuth first.")
@@ -266,7 +278,7 @@ async def _market_response(url, user_id, retry_429):
             )
         if resp.status_code == 429:
             limit = MarketRateLimit(getattr(resp, "headers", {}).get("Retry-After"))
-            _limited_until = max(_limited_until, time.monotonic() + limit.seconds)
+            note_market_limit(limit.seconds)
             if not retry_429 or attempt >= len(_RATE_LIMIT_RETRY_DELAYS_SEC):
                 raise limit
             delay = _RATE_LIMIT_RETRY_DELAYS_SEC[attempt]

@@ -198,6 +198,33 @@ async def test_complete_observation_window_with_twenty_contracts(monkeypatch, s)
 
 
 @pytest.mark.asyncio
+async def test_existing_reader_keeps_priority_and_429_blocks_following_observer(monkeypatch):
+    from app import shadow_market, upstox_client
+    db = provider(monkeypatch)
+    await db.collect()
+    monkeypatch.setattr(shadow_market, "_broker_retry_after", 0)
+    monkeypatch.setattr(upstox_client, "get_token", AsyncMock(return_value="offline"))
+    response = MagicMock(status_code=429)
+    response.raise_for_status.side_effect = RuntimeError("existing limit")
+
+    async def occupied(*args, **kwargs):
+        assert upstox_client.market_read_pressure()[0] == 1
+        await db.collect(REFERENCE)
+        return response
+
+    client = MagicMock()
+    client.return_value.__aenter__.return_value.get = occupied
+    monkeypatch.setattr(shadow_market.httpx, "AsyncClient", client)
+    with pytest.raises(RuntimeError, match="existing limit"):
+        await shadow_market._market_get("/v3/market-quote/ohlc")
+    assert upstox_client.market_read_pressure()[0] == 0
+    assert set((await receipt(db,db.s,REFERENCE))["coverage"]["issues"].values()) == {"MARKET_BUSY"}
+    await db.collect(REFERENCE+1)
+    assert set((await receipt(db,db.s,REFERENCE+1))["coverage"]["issues"].values()) == {"RATE_LIMITED"}
+    assert not db.requested
+
+
+@pytest.mark.asyncio
 async def test_tick_archive_cannot_certify_a_complete_traded_minute():
     """Same persisted identity can hide two different trade prices."""
     from app.upstox_stream import normalize_feed_response, persist_ticks
