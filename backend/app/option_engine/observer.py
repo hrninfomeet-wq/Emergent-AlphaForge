@@ -19,6 +19,7 @@ from .config import (
     SHARED_JOURNAL,
     STUDIES,
     Session,
+    chart_watch_enabled,
     enabled,
     live_view,
     local_enabled,
@@ -374,16 +375,25 @@ async def _observe(db, s, book, clock, now, minute, *, local, source=None):
     if when < now or due(s, when) != minute or not shared_enabled() or (local and not local_enabled()):
         return False
     packet = dict(minute=minute, expiry=front, decision_ms=when, inputs=inputs, **extra)
-    if context is None:
-        return await commit(db, s, state, packet, local=local)
-    saved = await commit(db, s, state, packet, local=local, return_step=True)
+    watch = chart_watch_enabled()
+    terms = {"chart_book": book} if book and extra.get("view_version") else {}
+    if context is None and not watch:
+        return await commit(db, s, state, packet, local=local, **terms)
+    saved = await commit(db, s, state, packet, local=local, return_step=True, **terms)
     if not saved:
         return False
-    try:
-        from .shadow_store import record
-        await asyncio.wait_for(record(db, s, saved, inputs, book, context.get("frame"), clock, local=local), 1)
-    except Exception as exc:
-        log.warning("ASTRA %s shadow unavailable (%s)", s.symbol, type(exc).__name__)
+    if context is not None:
+        try:
+            from .shadow_store import record
+            await asyncio.wait_for(record(db, s, saved, inputs, book, context.get("frame"), clock, local=local), 1)
+        except Exception as exc:
+            log.warning("ASTRA %s shadow unavailable (%s)", s.symbol, type(exc).__name__)
+    if watch:
+        try:
+            from .chart_watch import record
+            await asyncio.wait_for(record(db, s, saved, book, inputs, clock, local=local), 1)
+        except Exception as exc:
+            log.warning("ASTRA %s chart sample unavailable (%s)", s.symbol, type(exc).__name__)
     return True
 
 

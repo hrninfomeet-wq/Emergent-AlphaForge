@@ -5,7 +5,9 @@ import { instrumentIdentity, normalizeBars } from "../../lib/chartModel";
 import { journalDay } from "../../lib/s5JournalTime";
 import { validSessionDate } from "../../lib/s5Observation";
 import { INDEX_SHORTCUTS } from "./chartPresentation";
-import { LiveReceipt, optionMatches } from "./AstraLiveOverlay";
+import { optionMatches } from "./AstraLiveOverlay";
+import AstraSignalCard from "./AstraSignalCard";
+import { liveModel } from "./astraInspection";
 import { s5Subject } from "./S5Observations";
 import ChartCanvas from "./ChartCanvas";
 
@@ -75,7 +77,7 @@ export default function AstraReceiptChart({ query }) {
         : error ? <button type="button" onClick={refresh}>Retry loading the receipt</button>
         : !event ? <p role="status">No matching receipt at this time.</p>
         : <>
-          <LiveReceipt event={event} option={scope.option} />
+          <div className="max-w-[360px]"><AstraSignalCard model={liveModel(event, scope.option)} /></div>
           <DecisionCandle event={event} option={scope.option} />
         </>}
     </div>

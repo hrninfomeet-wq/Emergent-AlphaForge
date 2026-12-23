@@ -79,8 +79,17 @@ def _transition(s, previous, packet, local=False):
     return state, dict(result=result, evidence=ref, checksum=digest([result, ref])), blocks
 
 
-async def commit(db, s, previous, packet, *, local=False, return_step=False):
+async def commit(db, s, previous, packet, *, local=False, return_step=False, chart_book=None):
     state, step, blocks = await asyncio.to_thread(_transition, s, previous, packet, local)
+    if chart_book and step["result"]["signals"]:
+        from .chart_levels import retain_terms
+        try:
+            # Separate optional attachment. Preserve the canonical replay and checksum.
+            terms = retain_terms(s, chart_book, step["result"])
+            if terms:
+                step["chart_terms_v1"] = dict(rows=terms, checksum=digest([step["checksum"], terms]))
+        except (KeyError, TypeError, ValueError, AttributeError):
+            pass
     key = identity(s, local=local)
     table = db[SHARED_JOURNAL]
     if not previous:

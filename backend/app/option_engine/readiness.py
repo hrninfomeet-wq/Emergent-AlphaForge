@@ -6,7 +6,17 @@ from .preopen_study import CASH_VARIANTS, CYCLE, DAILY_CASH
 from .terms import stamp
 
 
-async def readiness(db, s, expiry, cutoff, coverage):
+async def readiness(db, s, expiry, cutoff, coverage, *, master_out=None):
+    """Optionally collect dated terms for visible signal keys in the existing master read."""
+    projection = {"expiry": 1, "known_ms": 1}
+    if master_out:
+        projection["terms"] = {
+            "$filter": {
+                "input": {"$cond": [{"$isArray": "$terms"}, "$terms", []]},
+                "as": "term",
+                "cond": {"$in": ["$$term.contract_key", sorted(master_out)]},
+            }
+        }
     book = await db[BOOKS].find_one(
         {
             "_id": f"market-v1:{s.symbol}:{s.day}",
@@ -14,11 +24,16 @@ async def readiness(db, s, expiry, cutoff, coverage):
             "session": s.day,
             "known_ms": {"$gte": s.at(0), "$lte": cutoff},
         },
-        {"expiry": 1, "known_ms": 1},
+        projection,
     )
     if book and (not expiry or expiry == book["expiry"]):
         master = "PREOPEN" if stamp(book["known_ms"]) <= s.at(OPEN) else "LATE"
         expiry = book["expiry"]
+        if master_out:
+            for term in book.get("terms") or []:
+                key = term.get("contract_key") if isinstance(term, dict) else None
+                if isinstance(key, str) and key in master_out:
+                    master_out[key].append(term)
     else:
         master = "MISSING"
     proven = (

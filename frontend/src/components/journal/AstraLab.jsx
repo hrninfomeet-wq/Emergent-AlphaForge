@@ -6,7 +6,7 @@ import { apiClient } from "@/lib/api";
 import { colorPnL, fmtNum, tsToIstDate } from "@/lib/fmt";
 import { journalTime, validMs } from "@/lib/s5JournalTime";
 import { reasonText, validSessionDate, validVenueKey } from "@/lib/s5Observation";
-import { LOCAL_STRATEGIES, validObservationBasis, variantLabel } from "@/lib/astraVariants";
+import { LOCAL_STRATEGIES, strategyNames, validObservationBasis, variantLabel } from "@/lib/astraVariants";
 import AstraLiveJournal from "./AstraLiveJournal";
 import AstraReplaySettings, { selectClass } from "./AstraReplaySettings";
 import AstraLifecycle from "./AstraLifecycle";
@@ -205,11 +205,6 @@ function CoverageReport({ data }) {
     </div>}
   </div>;
 }
-
-const strategyNames = {
-  S1: "Straddle VWAP", S2: "AVWAP and falling OI", S3: "Expiry CHoCH gamma",
-  S4: "Theta seller trap", S5: "50% premium breakout", S6: "Heavyweight divergence",
-};
 
 // Older sessions and the first part of a session can precede the S6 feed.
 const localStrategies = data => Object.hasOwn(data.strategies || {}, "S6")

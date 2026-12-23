@@ -1,6 +1,10 @@
 // The index is the observation's subject. The SENSEX cash basket uses NSE
 // quotes, but its options must still pass the existing BSE contract checks.
 export const LOCAL_STRATEGIES = ["S1", "S2", "S4"];
+export const strategyNames = {
+  S1: "Straddle VWAP", S2: "AVWAP and falling OI", S3: "Expiry CHoCH gamma",
+  S4: "Theta seller trap", S5: "50% premium breakout", S6: "Heavyweight divergence",
+};
 
 export function validObservationBasis(mode, symbol, strategy, variant) {
   if (mode === "strict") return variant === undefined;

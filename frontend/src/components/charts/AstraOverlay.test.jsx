@@ -64,6 +64,79 @@ test.each(["1m", "5m"])("%s uses the decision candle, index points and exact dat
   }
 });
 
+test.each([
+  { underlying: index, instrument: option, tf: "1m", step: 60000 },
+  { underlying: INDEX_SHORTCUTS[2], instrument: { ...option, instrument_key: "BSE_FO|301",
+    underlying_key: INDEX_SHORTCUTS[2].instrument_key, strike: 82000, option_type: "PE" }, tf: "5m", step: 300000 },
+])("$underlying.symbol $tf maps each receipt to its own loaded option candle", ({ underlying, instrument, tf, step }) => {
+  const { symbol } = underlying;
+  const { instrument_key, strike, option_type: side } = instrument;
+  const listing = { ...term, instrument_key, strike, side, contract_key: instrument_key + "|" + session };
+  const signal_id = `astra-replay-v1:${symbol}:${session}:${decision}:S4:${side}:signal`;
+  const entry = { ...signal, ...listing, symbol, strategy: "S4", signal_id, id: signal_id };
+  const boundary = start + step;
+  const bought = { ...entry, id: "buy", kind: "fill", decision_ms: decision + 250, premium: 84,
+    quote_ms: decision + 250, received_ms: decision + 250 };
+  const part1 = { ...entry, id: "p1", kind: "partial", decision_ms: boundary, premium: 125 };
+  const part2 = { ...part1, id: "p2", decision_ms: boundary + 500, premium: 150 };
+  const raised = { ...entry, id: "raise", kind: "status", reason: "TRAIL_RAISED", decision_ms: boundary + 600,
+    stop: 130, premium: 999 };
+  const closed = { ...entry, id: "close", kind: "exit", decision_ms: boundary + step, premium: 129 };
+  const rows = [entry, bought, part1, part2, raised, closed];
+  const simulation = {
+    tape: { ...tape, masters: { [symbol]: { ...master, terms: [listing] } },
+      events: rows.map(({ decision_ms }) => ({ decision_ms })) },
+    result: { ...result, receipts: rows, through_ms: closed.decision_ms, health: [{ ...result.health[0], symbol }] },
+  };
+  const bars = [start, boundary, boundary + step].map(time => ({ time: time / 1000 }));
+  const project = (target = instrument, loaded = bars, clock = live, history) =>
+    astraView(simulation, subject(target, tf), loaded, closed.decision_ms, clock, history);
+  const points = [
+    { event: bought, time: bars[0].time, price: 84 },
+    { event: part1, time: bars[1].time, price: 125 },
+    { event: part2, time: bars[1].time, price: 150 },
+    { event: raised, time: bars[1].time, price: 130 },
+    { event: closed, time: bars[2].time, price: 129 },
+  ];
+  expect(project().lifecycle).toEqual(points);
+  expect(project(underlying).signals[0].price).toBe(entry.spot);
+  expect(project(underlying).lifecycle).toEqual([]);
+  expect(project({ ...instrument, expiry: later }).lifecycle).toEqual([]);
+  expect(project(instrument, bars.slice(1)).lifecycle).toEqual([]);
+  expect(project(instrument, [bars[0], bars[2]]).lifecycle).toEqual([points[0], points[4]]);
+  expect(project(instrument, bars, replay(boundary - 1)).lifecycle).toEqual(points.slice(0, 1));
+  expect(project(instrument, bars, replay(boundary)).lifecycle).toEqual(points.slice(0, 2));
+  expect(project(instrument, bars, live, bars[1]).lifecycle).toEqual(points.slice(0, 4));
+});
+
+test("an invalid receipt cannot create, move or reopen a simulated position", () => {
+  const points = rows => view(option, "1m", live, { ...saved, result: { ...result, receipts: rows } })
+    .lifecycle.map(point => point.event.id);
+  for (const wrong of [
+    { signal_id: "other" }, { strategy: "S6" }, { symbol: "SENSEX" }, { expiry: later }, { side: "PE" },
+    { contract_key: "other" }, { instrument_key: "NSE_FO|102" }, { strike: 25200 }, { dte: 1 }, { id: "" },
+    { decision_ms: decision }, { premium: 0 }, { premium: null }, { premium: -1 },
+    { quote_ms: decision, received_ms: fill.decision_ms },
+    { quote_ms: decision + 1, received_ms: fill.decision_ms + 1 },
+    { quote_ms: decision + 2, received_ms: decision + 1 },
+  ]) {
+    expect(points([signal, { ...fill, ...wrong }, trail, exit])).toEqual([]);
+  }
+  expect(points([fill, signal, trail, exit])).toEqual([]);
+  const sameBook = { ...exit, decision_ms: fill.decision_ms + 500, quote_ms: fill.decision_ms,
+    received_ms: fill.decision_ms + 1 };
+  const stale = { ...exit, quote_ms: exit.decision_ms - 2001, received_ms: exit.decision_ms };
+  for (const invalid of [sameBook, stale]) expect(points([signal, fill, invalid])).toEqual([fill.id]);
+  expect(points([signal, { ...fill, kind: "unfilled", id: "cancelled" }, fill, exit])).toEqual([]);
+  const badTrail = { ...trail, id: "zero", stop: 0, premium: 999 };
+  const pending = { ...trail, id: "pending", reason: "TARGET_PENDING" };
+  const reversed = { ...exit, id: "backdated", decision_ms: trail.decision_ms - 1 };
+  const future = { ...exit, id: "future", decision_ms: result.through_ms + 1 };
+  const afterClose = { ...trail, id: "closed", decision_ms: exit.decision_ms };
+  expect(points([signal, fill, badTrail, pending, trail, reversed, future, exit, afterClose]))
+    .toEqual([fill.id, trail.id, exit.id]);
+});
+
 test("a contract mismatch or a later listing cannot inherit a marker", () => {
   for (const change of [{ strike: 25200 }, { option_type: "PE" }, { instrument_key: "NSE_FO|102" }, { expiry: later }]) {
     expect(view({ ...option, ...change }).signals).toEqual([]);
@@ -146,6 +219,59 @@ test.each([index, option])("replay inspector keeps both partials and only proven
     expect(links).toEqual([fill.id, "part1", "part2", "fresh", id]);
     await show(499);
     expect(host.textContent).not.toMatch(/Next bid target|units remaining|Trail/);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+test("hover keeps the pinned replay inspector stable and resolves shared points and exact trail links", async () => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const other = id.replace(":S5:", ":S4:");
+  const second = { ...signal, id: other, signal_id: other, strategy: "S4" };
+  const raised = { ...trail, id: "new-trail", decision_ms: decision + 3000, stop: 90 };
+  const rows = [signal, second, fill, trail, raised, exit];
+  localStorage.setItem(KEY, JSON.stringify({ ...saved, result: { ...result, receipts: rows },
+    tape: { ...tape, events: rows.map(({ decision_ms }) => ({ decision_ms })) } }));
+  let layer;
+  function Panel({ cutoff }) {
+    layer = useAstraOverlay(subject(option, "1m"), mockBars, now, replay(cutoff));
+    return <AstraStatus layer={layer} />;
+  }
+  const show = cutoff => act(async () => root.render(<Panel cutoff={cutoff} />));
+  try {
+    await show(exit.decision_ms);
+    await act(async () => layer.toggle(true));
+    const initial = host.innerHTML;
+    await act(async () => layer.hover([id, other]));
+    expect(layer.choices.map(point => point.event.id)).toEqual([id, other]);
+    expect(host.innerHTML).toBe(initial);
+    await act(async () => layer.hover(fill.id));
+    expect(layer.receipt).toEqual(fill);
+    expect(layer.detail).toEqual(signal);
+    expect(layer.context).toEqual([fill, raised, exit]);
+    expect(host.innerHTML).toBe(initial);
+    await act(async () => layer.select(trail.id));
+    const pinned = host.innerHTML;
+    expect([...host.querySelectorAll("a")].map(a => new URL(a.href).searchParams.get("event")))
+      .toEqual([fill.id, trail.id, raised.id, exit.id, id]);
+    await act(async () => layer.hover(other));
+    expect(layer.detail.id).toBe(other);
+    expect(host.innerHTML).toBe(pinned);
+    await act(async () => layer.hover(null));
+    expect(layer.receipt).toEqual(trail);
+    expect(layer.context).toEqual([fill, trail, raised, exit]);
+    await show(trail.decision_ms - 1);
+    expect(layer.detail).toBeUndefined();
+    expect(layer.lifecycle.map(point => point.event.id)).toEqual([fill.id]);
+    await act(async () => layer.hover("astra-live:" + id));
+    expect(layer.detail).toBeUndefined();
+    await act(async () => layer.select([id, other]));
+    await act(async () => host.querySelector("button").click());
+    expect(layer.pinned.detail.id).toBe(id);
+    await act(async () => window.dispatchEvent(new Event("astra-replay-changed")));
+    expect([layer.selected, layer.hovered]).toEqual([null, null]);
   } finally {
     await act(async () => root.unmount());
   }

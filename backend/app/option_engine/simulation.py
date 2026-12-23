@@ -70,6 +70,23 @@ def target_fields(p):
     return {"target": level / 100} if level else {}
 
 
+def peak_trail(name, entry, peak, stages, tick, floor):
+    """Premium-only protection, rounded up to the dated tick. No fill or order side effects."""
+    if name == "S5" and peak * 10 >= 14 * entry:
+        floor = max(floor, entry, peak * 80 // 100 if peak * 10 >= 18 * entry else 0)
+    elif name == "S3" and peak * 2 > 5 * entry:
+        floor = max(floor, peak * 80 // 100)
+    elif name == "S4" and stages >= 2:
+        floor = max(floor, peak * 75 // 100)
+    return (floor + tick - 1) // tick * tick
+
+
+def partial_floor(name, entry, tick, floor):
+    if name in ("S1", "S2", "S3"):
+        return max(floor, entry + (2 * tick if name == "S1" else 0))
+    return floor
+
+
 def fresh_bid(p, now):
     if p["bid_ms"] and now - 2000 <= p["bid_ms"] <= now:
         return dict(bid=p["bid"] / 100, quote_ms=p["bid_ms"], received_ms=p["received_ms"])
@@ -349,14 +366,7 @@ class Portfolio:
         part = portion if target and evidence and bid >= target else 0
         if name == "S6":
             part = hint.get("partial_bps", 0)
-        if name == "S5" and peak * 10 >= 14 * entry:
-            trail = max(trail, entry, peak * 80 // 100 if peak * 10 >= 18 * entry else 0)
-        elif name == "S3" and peak * 2 > 5 * entry:
-            trail = max(trail, peak * 80 // 100)
-        elif name == "S4" and p["sold"] >= 2:
-            trail = max(trail, peak * 75 // 100)
-        tick = p["tick_paise"]
-        trail = (trail + tick - 1) // tick * tick
+        trail = peak_trail(name, entry, peak, p["sold"], p["tick_paise"], trail)
         if trail > p["stop"]:
             p["stop"] = trail
             self.log(p["session"], now, "status", "TRAIL_RAISED", p, stop=trail / 100, **evidence)
@@ -377,8 +387,8 @@ class Portfolio:
         if not p["qty"]:
             del self.legs[s.symbol]
             self.cooldown[s.symbol] = now + self.cfg["cooldown_min"] * MINUTE
-        elif p["strategy"] in ("S1", "S2", "S3"):
-            p["stop"] = max(p["stop"], p["entry"] + (2 * p["tick_paise"] if p["strategy"] == "S1" else 0))
+        else:
+            p["stop"] = partial_floor(p["strategy"], p["entry"], p["tick_paise"], p["stop"])
         self.log(
             s,
             now,

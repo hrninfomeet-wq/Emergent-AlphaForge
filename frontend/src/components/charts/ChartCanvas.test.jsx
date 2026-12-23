@@ -193,9 +193,23 @@ test("ASTRA Live groups shared points, preserves hover and click IDs, and never 
   expect(onOrderChange).not.toHaveBeenCalled();
   await render({ liveSignals: [{ ...point, event: { ...event, arbitration: "SIDE_CONFLICT" } }] });
   expect(createSeriesMarkers.mock.lastCall[1][0].text).toBe("Conflict");
+  await render({ liveSignals: [{ ...point, event: { ...event, reason: "SIDE_CONFLICT" } }] });
+  expect(createSeriesMarkers.mock.lastCall[1][0].text).toBe("Conflict");
   await render({ liveSignals, onReplayPick: jest.fn() });
   expect(chart.unsubscribeCrosshairMove).toHaveBeenCalledWith(hover);
   expect(chart.unsubscribeClick).toHaveBeenCalledWith(click);
+});
+
+test("a replay signal and entry sharing a price and candle have one label and both receipt IDs", async () => {
+  const point = { time: bars[9].time, price: 109.5 };
+  const event = { id: "s", kind: "signal", strategy: "S5", side: "PE", signal_id: "s" };
+  const onHoverAstra = jest.fn();
+  await render({ astraSignals: [{ ...point, event }], onHoverAstra,
+    astraLifecycle: [{ ...point, event: { ...event, id: "f", kind: "fill" } }] });
+  const markers = createSeriesMarkers.mock.lastCall[1];
+  expect(markers.map(m => m.text)).toEqual(["ASTRA S5 PE + Entry · offline"]);
+  mockCharts[0].subscribeCrosshairMove.mock.lastCall[0]({ hoveredObjectId: markers[0].id });
+  expect(onHoverAstra).toHaveBeenCalledWith(["s", "f"]);
 });
 
 test("ASTRA guides require an exact dated option and are removed on deselection", async () => {
@@ -209,6 +223,24 @@ test("ASTRA guides require an exact dated option and are removed on deselection"
   expect(series.createPriceLine.mock.calls.map(([line]) => line.price)).toEqual([121, 101, 175]);
   await render({ instrument });
   expect(series.removePriceLine).toHaveBeenCalledTimes(3);
+});
+
+test("T displays two targets and the trail on the option scale only and binds touches to their signal", async () => {
+  const instrument = { kind:"option", symbol:"NIFTY", instrument_key:"NSE_FO|170", expiry:"2026-12-22", option_type:"CE", strike:25000 };
+  const event = { ...instrument, strategy:"S4", side:"CE", id:"armed-1", signal_id:"armed-1", kind:"signal" };
+  const guideModel = {event, entry:90, stop:45, targets:[{price:270},{price:540}], trail:405};
+  const liveSignals = [{ event, time:bars[3].time, price:90 }];
+  const liveLifecycle = [{event:{kind:"target",signal_id:event.id,id:"touch",stage:1},time:bars[6].time,price:270}];
+  const onHoverLive = jest.fn();
+  await render({ instrument, guideModel, liveSignals, liveLifecycle, onHoverLive });
+  const chart = mockCharts[0], series = chart.series[0];
+  expect(series.createPriceLine.mock.calls.map(([line]) => line.price)).toEqual([90,45,270,540,405]);
+  expect(createSeriesMarkers.mock.lastCall[1][1]).toMatchObject({text:"T1 touch",price:270});
+  chart.subscribeCrosshairMove.mock.lastCall[0]({ hoveredObjectId:"astra-step:touch" });
+  expect(onHoverLive).toHaveBeenCalledWith(event.id);
+  await render({ instrument, guideModel:{...guideModel, event:{...event,arbitration:"SIDE_CONFLICT"}} });
+  expect(series.removePriceLine).toHaveBeenCalledTimes(5);
+  expect(series.createPriceLine).toHaveBeenCalledTimes(5);
 });
 
 test("simultaneous CE and PE clicks return both original IDs without choosing or trading a leg", async () => {

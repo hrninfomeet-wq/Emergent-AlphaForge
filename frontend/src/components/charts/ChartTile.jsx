@@ -5,6 +5,8 @@ import ChartCanvas from './ChartCanvas';
 import { S5Status, s5Subject, useS5Observations } from './S5Observations';
 import { AstraStatus, useAstraOverlay } from './AstraOverlay';
 import { AstraLiveStatus, useLiveOverlay } from './AstraLiveOverlay';
+import AstraSignalDock from './AstraSignalDock';
+import { liveModel, replayModel } from './astraInspection';
 import { useReversalZones, ReversalZoneSummary } from './ReversalZones';
 import { DURATIONS as REVERSAL_DURATIONS } from '../../lib/reversalZones';
 import BarReplayControls from './BarReplayControls';
@@ -121,9 +123,11 @@ export default function ChartTile({ tile, chartBackground, index, active, maximi
   const s5 = useS5Observations(target, chartBars, now, replay, historyWindow?.candle);
   const astra = useAstraOverlay(target, chartBars, now, replay, historyWindow?.candle);
   const live = useLiveOverlay(target, chartBars, now, replay, historyWindow?.candle);
-  // The shared observer reuses S5's exact signal ID. Show one point if both layers are on.
-  const liveSignals = s5.signals?.length ? live.signals.filter(row =>
-    !s5.signals.some(s5Row => s5Row.event.id === row.event.id)) : live.signals;
+  const liveCard = liveModel(live.detail, target?.option, live.updates?.get(live.detail?.id), live.error);
+  const replayCard = replayModel(astra, target?.option);
+  const inspectReplay = astra.hovered != null || (live.hovered == null && live.selected == null);
+  // Both layers reuse the same S5 ID. Keep the hoverable marker when both are enabled.
+  const independent = s5.signals?.filter(row => !live.signals.some(l => l.event.id === row.event.id));
   const historySubject = premiumContract(selected, tile.timeframe);
   const basePremiumSubject = viewingHistory ? null : historySubject;
   const flowStudy = selected.kind === 'index' || analysisSettings.premiumStudy === 'flow';
@@ -387,8 +391,8 @@ export default function ChartTile({ tile, chartBackground, index, active, maximi
       </button>
     </div>}
     {target && s5.enabled && <S5Status layer={s5} />}
-    {target && live.enabled && <AstraLiveStatus layer={live} />}
-    {target && astra.enabled && <AstraStatus layer={astra} />}
+    {target && live.enabled && <AstraSignalDock Status={AstraLiveStatus} layer={live} model={liveCard} visible={!inspectReplay} />}
+    {target && astra.enabled && <AstraSignalDock Status={AstraStatus} layer={astra} model={replayCard} visible={inspectReplay} replay />}
     <ReversalZoneSummary model={reversalModel} />
     <ChartCanvas reversalModel={reversalModel} chartBackground={chartBackground} showDrawingTools={toolsVisible && !picking && !replaying} showFullscreenControl={false}
       key={identity + (replaying ? '|replay' : viewingHistory ? '|history' : '')} instrument={selected} timeframe={tile.timeframe} bars={chartBars}
@@ -407,9 +411,11 @@ export default function ChartTile({ tile, chartBackground, index, active, maximi
       analysisData={analysis.data} analysisSettings={effectiveAnalysis} patternData={livePatterns ? patternData : null}
       strategyLedger={sameInstrument ? analysis.ledger : null}
       premiumSignals={displayedSignals}
-      s5Signals={s5.signals} onSelectS5={s5.select}
-      liveSignals={liveSignals} onSelectLive={live.select} onHoverLive={live.hover} liveDetail={live.detail}
+      s5Signals={independent} onSelectS5={s5.select}
+      liveSignals={live.signals} onSelectLive={live.select} onHoverLive={live.hover}
+      liveLifecycle={live.lifecycle} guideModel={inspectReplay ? replayCard : liveCard}
       astraSignals={astra.signals} onSelectAstra={astra.select} astraSynthetic={astra.synthetic}
+      onHoverAstra={astra.hover} astraLifecycle={astra.lifecycle}
       strategyTick={liveSpot != null ? data.snapshot.tick : null}
       journalPlans={sameInstrument && symbol && !viewingHistory ? (replaying ? replayPlans : picking ? null : view.plans) : null} journalDetailsOpen={showJournal}
       selectedPlan={showJournal ? (replaying ? replayPlan : view.selected) : null} onSelectPlan={replaying ? selectReplayPlan : selectChartPlan}

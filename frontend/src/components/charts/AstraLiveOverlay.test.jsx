@@ -6,6 +6,7 @@ import { instrumentIdentity } from "../../lib/chartModel";
 import { INDEX_SHORTCUTS } from "./chartPresentation";
 import { s5Subject } from "./S5Observations";
 import { liveView } from "./AstraLiveOverlay";
+import { liveModel, watchFor } from "./astraInspection";
 import AstraReceiptChart from "./AstraReceiptChart";
 import ChartTile from "./ChartTile";
 
@@ -105,8 +106,63 @@ test("the two enabled observers share one S5 marker for the same receipt", async
   await act(async () => host.querySelector('[aria-label="ASTRA Live"]').click());
   expect(mockCanvas.mock.lastCall[0].liveSignals[0].event.id).toBe(id);
   await act(async () => host.querySelector('[aria-label="S5 current expiry observations"]').click());
+  expect(mockCanvas.mock.lastCall[0].liveSignals[0].event.id).toBe(id);
+  expect(mockCanvas.mock.lastCall[0].s5Signals).toEqual([]);
+  await act(async () => host.querySelector('[aria-label="ASTRA Live"]').click());
   expect(mockCanvas.mock.lastCall[0].s5Signals[0].event.id).toBe(id);
-  expect(mockCanvas.mock.lastCall[0].liveSignals).toEqual([]);
+});
+
+test("moving from candle to chip keeps the preview open until leave, while an explicit pin survives leave", async () => {
+  await act(async () => root.render(<ChartTile tile={{ instrument: index, timeframe: "1m", configs: [] }} index={0}
+    now={now} active trading={{}} tradingRows={[]} onData={jest.fn()} onActivate={jest.fn()} />));
+  await act(async () => host.querySelector('[aria-label="ASTRA Live"]').click());
+  const chip = host.querySelector('[data-testid="astra-live-chip"]');
+  const card = () => host.querySelector('[aria-label="ASTRA signal details"]');
+  const mouse = type => chip.dispatchEvent(new MouseEvent(type, { bubbles: true }));
+  const focus = id => mockCanvas.mock.lastCall[0].onHoverLive(id);
+  expect(card()).toBeNull();
+  await act(async () => focus(event.id));
+  expect(card().textContent).toContain("BUY CE");
+  await act(async () => { mouse("mouseover"); focus(null); });
+  expect(card().textContent).toContain("Entry reference");
+  expect(card().querySelector("a")).toBeNull();
+  await act(async () => mouse("mouseout"));
+  expect(card()).toBeNull();
+  await act(async () => { mouse("mouseover"); chip.click(); });
+  await act(async () => mouse("mouseout"));
+  expect(card().querySelector("a").getAttribute("href")).toBe(liveChartUrl(event,"option"));
+  await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key:"Escape" })));
+  expect(card()).toBeNull();
+  await act(async () => { chip.dispatchEvent(new FocusEvent("focusin", {bubbles:true})); });
+  expect(card()).toBeTruthy();
+  await act(async () => { chip.dispatchEvent(new FocusEvent("focusout", {bubbles:true})); });
+  expect(card()).toBeNull();
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+test("sampled thresholds require exact contracts, original IDs, their own candle, valid order and a visible cutoff", () => {
+  const e = { ...event, plan: { entry:103, entry_basis:"Closed option candle", stop:93, tick_paise:5,
+    targets:[{price:115,portion_bps:5000}], trail:"Protect entry after a partial" } };
+  const when = start + 68000;
+  const point = { kind:"target", stage:1, id:e.id + ":watch:1", price:115, bid:116,
+    quote_ms:when-400, received_ms:when-310, decision_ms:when };
+  const update = { signal_id:e.id, contract_key:e.contract_key, through_ms:when, samples:1, gaps:0, status:"OBSERVING",
+    events:[point, { ...point, id:e.id + ":watch:2", kind:"trail", price:103.1 }] };
+  const feed = { ...data, events:[e], as_of_ms:when, chart_updates:{ [e.id]:update } };
+  const visible = liveView(feed, subject(option), params, mockBars, when, preferences());
+  expect(visible.lifecycle.map(p => p.price)).toEqual([115,103.1]);
+  expect(visible.lifecycle.every(p => p.time === start/1000+60)).toBe(true);
+  const model = liveModel(e,true,visible.updates.get(e.id));
+  expect(model.trail).toBe(103.1);
+  expect(model.note).toContain("Target touched.");
+  expect(liveView(feed,subject(index),params,mockBars,when,preferences()).lifecycle).toEqual([]);
+  expect(liveView(feed,subject(option),params,mockBars.slice(0,2),when,preferences()).lifecycle).toEqual([]);
+  expect(liveView(feed,subject(option),params,mockBars,when-1,preferences()).lifecycle).toEqual([]);
+  for (const patch of [{ signal_id:"another" }, { contract_key:"other" }, { events:[point,point] },
+    { events:[{ ...point, price:114 }] }, { events:[{ ...point, bid:110 }] },
+    { events:[{ ...point, quote_ms:when+1 }] }, { events:[{ ...point, decision_ms:when+1 }] }]) {
+    expect(watchFor(e,{ [e.id]:{ ...update,...patch } },when).status).toBe("UNAVAILABLE");
+  }
 });
 
 const open = async (view = "option", mutate) => {
