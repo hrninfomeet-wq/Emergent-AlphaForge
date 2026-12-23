@@ -56,7 +56,11 @@ export function liveView(data, subject, scope, bars, now, prefs) {
 }
 
 export function useLiveOverlay(subject, bars, now, replay, historyCandle) {
-  const [enabled, setEnabled] = useState(false);
+  // An installation can opt new live tiles in. Never start a historical
+  // request from that default, or override the user's explicit tile choice.
+  const [choice, setEnabled] = useState(null);
+  const enabled = choice ?? (process.env.REACT_APP_ASTRA_LIVE_DEFAULT === "1" &&
+    !!subject && replay?.mode === "live" && !historyCandle);
   const [selected, select] = useState(null);
   const [marker, hover] = useState(null);
   const [chip, hoverChip] = useState(null);

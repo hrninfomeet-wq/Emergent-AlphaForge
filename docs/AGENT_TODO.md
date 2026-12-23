@@ -17,13 +17,14 @@
 
 ### ASTRA Phase T · Chart signals · 23 December 2026
 
-- [x] `ef08ad6` adds [hover cards, exact option guides and optional bid observations](astra/phase-t.md). Chrome verified both indices and their options on synthetic inputs. No deployment. Leave O1, the staged SENSEX studies and O2 monitoring unchanged.
+- [x] `ef08ad6` adds [hover cards, exact option guides and optional bid observations](astra/phase-t.md). Chrome verified both indices and their options on synthetic inputs. The operator subsequently approved a paired rebuild for O2 with ASTRA Live and bid sampling enabled. Keep the dated SENSEX studies, monitor and schedule unchanged.
 - [x] Full backend regression passed 8,494 checks with four expected Greeks failures. The final focused run passed 1,121 checks including both additional chart-to-journal cases. React passed 504 and Node passed 64. The isolated production client compiled.
-- [ ] After O2 and a later approved build, check a real signal on both charts against its journal ID and timestamp. The optional chart sampler is off by default. Validate its quote gaps separately if enabled.
+- [x] Tested automatic display on eligible charts, passive quotes outside tick persistence, invalid books, reconnects and cancellation at normal and expiry wake times. Check the actual installed build and results in `%LOCALAPPDATA%/AlphaForge/releases/20261223-astra-t/RESULTS.md`.
+- [ ] During O2, check a real signal on both charts against its journal ID and timestamp. Compare subsequent sampled bids separately from the fixed decision receipt. Record gaps if no timely bid was seen.
 
 ### ASTRA P1 and offline Q–S · 23 December 2026
 
-- [x] `342f9d3` adds [opt-in shadow decisions, replay lifecycle, performance and research profiles](astra/phase-ps.md). No change to the O1 installation, monitoring or pre-open inputs. Keep P1 off during O2.
+- [x] `342f9d3` adds [opt-in shadow decisions, replay lifecycle, performance and research profiles](astra/phase-ps.md). Keep P1 off during O2 even with Phase T tracking enabled.
 - [x] Both indices passed the 1,058 focused checks. The full backend suite passed 8,433 tests with four expected Greeks failures. React passed 485 and Node passed 64. The isolated production client compiled. The browser handoff from Strategy Library to Signal Journal reconciled the synthetic receipts and net.
 - [ ] After O2, review the actual evidence and decide when to enable prospective P1 observations. P2 tuning and multi-session performance studies need fresh independent samples. Missing live inputs cannot be inferred from a replay.
 

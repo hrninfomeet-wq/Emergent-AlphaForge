@@ -72,6 +72,34 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); jest.restoreAllMocks(); jest.clearAllMocks(); });
 
+test("an opted-in build shows the live layer on supported charts and respects a manual switch off", async () => {
+  const previous = process.env.REACT_APP_ASTRA_LIVE_DEFAULT;
+  process.env.REACT_APP_ASTRA_LIVE_DEFAULT = "1";
+  const renderTile = async (instrument, timeframe) => act(async () => root.render(
+    <ChartTile tile={{ instrument, timeframe, configs: [] }} index={0} now={now}
+      active trading={{}} tradingRows={[]} onData={jest.fn()} onActivate={jest.fn()} />));
+  const liveSwitch = () => host.querySelector('[aria-label="ASTRA Live"]');
+  try {
+    await renderTile(index, "15m");
+    expect(liveSwitch()).toBeNull();
+    expect(apiClient.get).not.toHaveBeenCalled();
+    await renderTile(index, "1m");
+    expect(liveSwitch().checked).toBe(true);
+    expect(host.querySelector("[data-live]")).toBeTruthy();
+    expect(host.querySelector('[aria-label="ASTRA Replay"]').checked).toBe(false);
+    await renderTile(option, "5m");
+    expect(liveSwitch().checked).toBe(true);
+    await act(async () => liveSwitch().click());
+    await renderTile(option, "1m");
+    expect(liveSwitch().checked).toBe(false);
+    expect(host.querySelector("[data-live]")).toBeNull();
+    expect(apiClient.post).not.toHaveBeenCalled();
+  } finally {
+    if (previous === undefined) delete process.env.REACT_APP_ASTRA_LIVE_DEFAULT;
+    else process.env.REACT_APP_ASTRA_LIVE_DEFAULT = previous;
+  }
+});
+
 test("live markers are opt-in and inspection links the same receipt without using any order path", async () => {
   const trading = { mode: "live", instant: true, requestChange: jest.fn(), prepare: jest.fn(), confirm: jest.fn() };
   await act(async () => root.render(<ChartTile tile={{ instrument: index, timeframe: "1m", configs: [] }} index={0}

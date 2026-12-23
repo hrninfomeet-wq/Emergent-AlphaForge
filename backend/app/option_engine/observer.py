@@ -332,16 +332,19 @@ def reduce(s, old, packet, *, local=False):
     return dict(last=minute, states=states, statuses=statuses, expiry=front), receipt
 
 
-async def observe_once(db, s, book, clock=now_ms):
+async def observe_once(db, s, book, clock=now_ms, *, window=None):
     now = clock()
     minute = due(s, now)
     if minute is None or not shared_enabled():
         return False
     if not local_enabled():
-        return await _observe(db, s, book, clock, now, minute, local=False)
+        return await _observe(db, s, book, clock, now, minute, local=False, window=window)
     source = await _source(db, s, minute, now)
     outcomes = await asyncio.gather(
-        *(_observe(db, s, book, clock, now, minute, local=local, source=source) for local in (False, True)),
+        *(
+            _observe(db, s, book, clock, now, minute, local=local, source=source, window=window)
+            for local in (False, True)
+        ),
         return_exceptions=True,
     )
     if isinstance(outcomes[1], BaseException):
@@ -351,7 +354,7 @@ async def observe_once(db, s, book, clock=now_ms):
     return outcomes[0] or outcomes[1] is True
 
 
-async def _observe(db, s, book, clock, now, minute, *, local, source=None):
+async def _observe(db, s, book, clock, now, minute, *, local, source=None, window=None):
     from .observation_store import commit, digest
 
     previous = await db[SHARED_JOURNAL].find_one(
@@ -391,17 +394,22 @@ async def _observe(db, s, book, clock, now, minute, *, local, source=None):
     if watch:
         try:
             from .chart_watch import record
-            await asyncio.wait_for(record(db, s, saved, book, inputs, clock, local=local), 1)
+            await asyncio.wait_for(record(db, s, saved, book, inputs, clock, local=local, window=window), 1)
         except Exception as exc:
             log.warning("ASTRA %s chart sample unavailable (%s)", s.symbol, type(exc).__name__)
     return True
 
 
-async def _watch(db, symbol):
+async def _watch(db, symbol, stream=None):
     from . import daily
     from .manifest import prepare
 
     book, retry = None, 0
+    window = None
+    if stream is not None and chart_watch_enabled():
+        from .chart_watch import LiveBids
+
+        window = LiveBids(stream)
     while shared_enabled():
         now = now_ms()
         s = Session(symbol, datetime.fromtimestamp(now / 1000, IST).date().isoformat())
@@ -432,7 +440,8 @@ async def _watch(db, symbol):
             except Exception as exc:
                 log.warning("ASTRA %s pre-open evidence unavailable (%s)", symbol, type(exc).__name__)
         try:
-            await asyncio.wait_for(observe_once(db, s, book), 12)
+            observation = observe_once(db, s, book, window=window) if window else observe_once(db, s, book)
+            await asyncio.wait_for(observation, 12)
         except Exception as exc:
             log.warning("ASTRA %s observation interrupted (%s)", symbol, type(exc).__name__)
         now = now_ms()
@@ -441,7 +450,19 @@ async def _watch(db, symbol):
             minute += 1
         if minute >= STOP:
             book = None
-        await _until(max(now + 50, s.at(minute) + _wake(minute)), now_ms, asyncio.sleep)
+            if window and window.keys:
+                window = LiveBids(stream)
+        # Use only the idle interval. Never wait for the optional chart
+        # window past the original observation wake time.
+        sample = None
+        if window and window.keys and book and REFERENCE <= minute < STOP and chart_watch_enabled():
+            sample = asyncio.create_task(window.sample(s, book, minute, now_ms))
+        try:
+            await _until(max(now + 50, s.at(minute) + _wake(minute)), now_ms, asyncio.sleep)
+        finally:
+            if sample:
+                sample.cancel()
+                await asyncio.gather(sample, return_exceptions=True)
 
 
 async def run(db, stream=None):
@@ -466,4 +487,4 @@ async def run(db, stream=None):
         from .quote_window import run_quotes
 
         jobs.extend(run_quotes(db, stream, symbol) for symbol in STUDIES)
-    await asyncio.gather(*jobs, *(_watch(db, symbol) for symbol in STUDIES))
+    await asyncio.gather(*jobs, *(_watch(db, symbol, stream) for symbol in STUDIES))

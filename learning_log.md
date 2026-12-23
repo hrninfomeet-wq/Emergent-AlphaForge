@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-23 — Phase T alongside O2
+
+- A temporary quote viewer can see a bid that the warehouse never saves. Testing only persisted ticks misses that gap. Passing normalized full-feed frames through the existing local broadcast proved that the chart can observe the bid without adding a broker subscription or changing the other consumer.
+- Keep the original decision and later bid measurements separate. A delayed listener was cancelled at the normal and expiry observer deadlines on both indices. Reconnects and missing depth must leave gaps. Never reconstruct these observations from a later update to the same trade.
+- Test the compiled chart from a fresh browser profile. Enabling server sampling alone leaves the chart switch off. The opt-in frontend build setting and the independent server setting are documented in the [Phase T guide](docs/astra/phase-t.md).
+
 ## 2026-12-23 — ASTRA Phase T
 
 - Moving from a canvas marker directly to a DOM button can fire a canvas leave after the button starts its preview. Keep their hover states separate. Verify the transition with the compiled chart in a browser, since a component test alone missed it. Anchoring the card to the viewport preserved the candle position and kept the stop visible on a narrow screen.

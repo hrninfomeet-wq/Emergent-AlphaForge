@@ -5,8 +5,10 @@ touches or fetch missing history. An interrupted sample is a gap.
 """
 
 import asyncio
+import logging
 
 from . import expiry_data, simulation
+from .capture import _until
 from .config import GRACE_MS, SHARED_JOURNAL
 from .local_fields import MODE
 from .observation_store import digest
@@ -16,13 +18,73 @@ from .terms import paise, require, stamp
 
 VERSION = "astra-chart-watch-v1"
 MAX_KEYS = 32
+log = logging.getLogger(__name__)
 
 
 def key(s, local):
     return f"{VERSION}:{identity(s, local=local)}"
 
 
-async def record(db, s, source, book, inputs, clock, *, local):
+class LiveBids:
+    """One passive window per index, shared by both observation sources.
+
+    The full feed includes temporary viewers whose ticks never reach the
+    warehouse. Freeze only monitored keys before a later update can replace
+    them. subscribe() is an in-process queue, never an upstream lease.
+    """
+
+    def __init__(self, stream):
+        self.stream = stream
+        self.scope = self.cutoff = None
+        self.keys = set()
+        self.watched, self.ticks = set(), {}
+
+    def register(self, s, expiry, keys):
+        if self.scope != (s.key, expiry):
+            self.scope = s.key, expiry
+            self.keys.clear()
+        self.keys.update(keys)
+
+    async def sample(self, s, book, minute, clock, sleep=asyncio.sleep):
+        self.cutoff, self.watched, self.ticks = None, set(), {}
+        if not book or not self.keys or self.scope != (s.key, book.get("expiry")):
+            return
+        at = s.at(minute) + GRACE_MS
+        try:
+            tokens = {t["instrument_key"] for t in book["terms"] if t["contract_key"] in self.keys}
+            require(0 < len(tokens) <= MAX_KEYS * 2, "INVALID_CHART_SCOPE")
+            await _until(at - 2500, clock, sleep)
+            self.cutoff, self.watched = at, tokens
+            before = self.stream.status()
+            if clock() >= at - 2000 or not before.get("connected") or before.get("mode") != "full":
+                return
+            queue = self.stream.subscribe(max_queue=1024, instrument_keys=tokens)
+            try:
+                await _until(at, clock, sleep)
+            finally:
+                self.stream.unsubscribe(queue)
+            after = self.stream.status()
+            if (
+                queue.dropped_count
+                or not after.get("connected")
+                or any(before.get(k) != after.get(k) for k in ("session_id", "reconnect_count", "mode"))
+            ):
+                return
+            rows = [queue.get_nowait() for _ in range(queue.qsize())]
+            rows = [r for r in rows if stamp(r.get("ingest_ts")) <= at]
+            sockets = {r.get("stream_connection") for r in rows}
+            if len(sockets) != 1 or not all(sockets):
+                return
+            # Keep only one validated tick per token until the decision commits.
+            self.ticks = {
+                key: {k: v for k, v in tick.items() if k in expiry_data.FIELDS}
+                for key, tick in expiry_data.latest(rows, tokens, at).items()
+            }
+        except Exception as exc:
+            log.warning("ASTRA %s bid window unavailable (%s)", s.symbol, type(exc).__name__)
+
+
+async def record(db, s, source, book, inputs, clock, *, local, window=None):
     """One compact sample per watched contract per minute, shared by matching IDs."""
     scope = key(s, local)
     collection = db[SHARED_JOURNAL]
@@ -65,6 +127,11 @@ async def record(db, s, source, book, inputs, clock, *, local):
             if isinstance(frame, dict) and frame.get("received_ms") == at and frame.get("expiry") == front:
                 books.update(frame.get("books", {}))
         missing = [t for t in terms if t["contract_key"] not in books]
+        if missing and window and window.scope == (s.key, front) and window.cutoff == at:
+            books.update(expiry_data._books(missing, window.ticks))
+            # A missing, interrupted or invalid watched quote is a gap. Do
+            # not substitute another version from the mutable tick archive.
+            missing = [t for t in missing if t["instrument_key"] not in window.watched]
         if missing:
             ticks = await _ticks(db, {t["instrument_key"] for t in missing}, at)
             books.update(expiry_data._books(missing, ticks))
@@ -85,7 +152,10 @@ async def record(db, s, source, book, inputs, clock, *, local):
     write = await collection.update_one(
         {"_id": scope, "head": head if old else {"$exists": False}}, change, upsert=not old
     )
-    return bool(write.modified_count or write.upserted_id)
+    committed = bool(write.modified_count or write.upserted_id)
+    if committed and window:
+        window.register(s, front, keys)
+    return committed
 
 
 def _track(s, signal, rows):
