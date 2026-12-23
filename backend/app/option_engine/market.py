@@ -102,12 +102,15 @@ async def session_book(db, s, clock):
                 {"underlying": s.symbol, "expiry_date": {"$gte": s.day, "$lt": expiry}}, {"_id": 1}
             )
             require(not earlier, "EARLIER_LISTING_PRESENT")
+        # Download time alone does not prove the dated list was usable before open.
+        validated = clock()
+        require(known <= validated < s.at(1440), "INVALID_MASTER_CLOCK")
         row = dict(
             book,
             _id=key,
             symbol=s.symbol,
             session=s.day,
-            known_ms=known,
+            known_ms=validated,
             astra_discard_after=discard_after(s, expiry),
         )
         try:

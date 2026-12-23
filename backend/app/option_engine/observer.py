@@ -373,6 +373,7 @@ async def _observe(db, s, book, clock, now, minute, *, local, source=None):
 
 
 async def _watch(db, symbol):
+    from . import daily
     from .manifest import prepare
 
     book, retry = None, 0
@@ -388,6 +389,16 @@ async def _watch(db, symbol):
             except Exception as exc:
                 reason = str(exc) if isinstance(exc, MissingEvidence) else type(exc).__name__
                 log.warning("ASTRA %s master unavailable (%s)", symbol, reason)
+                failed = now_ms()
+                if failed < s.at(OPEN) and daily.daily_enabled():
+                    # Only retry a not-yet-published list faster. Retain the
+                    # five-minute cooldown for transport errors and throttling.
+                    if reason == "STALE_MASTER":
+                        retry = now + MINUTE
+                    try:
+                        await asyncio.wait_for(daily.master_failure(db, s, exc, failed), 1)
+                    except Exception:
+                        log.warning("ASTRA %s master diagnostic unavailable", symbol)
         if book and now < s.at(OPEN):
             try:
                 result = await asyncio.wait_for(prepare(db, s, book, now_ms), 2)

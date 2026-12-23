@@ -105,11 +105,34 @@ async def _section(db, s, book, name, reader, clock, deadline):
         return _reason(exc)
 
 
+async def master_failure(db, s, exc, when):
+    """Save a safe reason until the next daily check. No HTTP body, URL or exception text."""
+    if not daily_enabled() or not s.at(START) <= when < _end(s):
+        return
+    reason = _reason(exc)
+    if getattr(getattr(exc, "response", None), "status_code", None) == 429:
+        reason = "MASTER_RATE_LIMITED"
+    elif reason == "PREP_TIMEOUT":
+        reason = "MASTER_TIMEOUT"
+    elif reason == "PREP_UNAVAILABLE":
+        reason = "MASTER_FETCH_OR_PARSE_FAILED"
+    await db[market.BOOKS].update_one(
+        {"_id": "failure:" + _key(s)},
+        {"$set": {"reason": reason, "failed_ms": when, market.PRUNE_FIELD: market.discard_after(s, s.day)}},
+        upsert=True,
+    )
+
+
 async def _prepare(db, s, reader, clock, deadline, check):
     # Reuse the observer's first-write-only catalogue. Never start a competing master download.
     book = await db[market.BOOKS].find_one({"_id": f"market-v1:{s.symbol}:{s.day}"})
     if not book:
-        check.update(master="MISSING", status="WAITING")
+        failure = await db[market.BOOKS].find_one(
+            {"_id": "failure:" + _key(s), "failed_ms": {"$gte": s.at(START), "$lte": clock()}}
+        )
+        check.update(master=failure["reason"] if failure else "MISSING", status="WAITING")
+        if failure:
+            check["master_failed_ms"] = failure["failed_ms"]
         return
     require(book.get("symbol") == s.symbol and book.get("session") == s.day
             and s.at(0) <= stamp(book.get("known_ms")) <= clock()

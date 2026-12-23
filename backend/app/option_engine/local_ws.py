@@ -260,6 +260,9 @@ async def read(cut, now, *, clock=None):
 
 async def _drain(db, stream, tracker, queue, clock):
     drops = queue.dropped_count
+    status = stream.status()
+    session = status.get("session_id"), status.get("reconnect_count")
+    connection = tracker.connection
     for cutoff in tracker.times:
         if cutoff <= clock():
             continue
@@ -278,18 +281,27 @@ async def _drain(db, stream, tracker, queue, clock):
                 while not queue.empty():
                     queue.get_nowait()
                 tick = None
-            if tick is None or clock() >= cutoff:
-                status = stream.status()
-                require(status.get("connected") and status.get("mode") == "full", "LOCAL_DISCONNECTED")
-                if tick is None and not queue.empty():
-                    tick = queue.get_nowait()
+            idle = tick is None
+            if idle and not queue.empty():
+                tick = queue.get_nowait()
             while tick is not None and stamp(tick.get("ingest_ts")) <= cutoff:
                 tracker.push(tick)
                 tick = None if queue.empty() else queue.get_nowait()
-            if clock() >= cutoff:
-                tracker.subscribed = len(
-                    tracker.keys.keys() & set(stream.status().get("instrument_keys", ()))
-                )
+            due = clock() >= cutoff
+            if idle or due or tracker.connection != connection:
+                status = stream.status()
+                require(status.get("connected") and status.get("mode") == "full", "LOCAL_DISCONNECTED")
+                current = status.get("session_id"), status.get("reconnect_count")
+                # A reconnect can finish between polls without publishing this index. Even
+                # a different queued socket may predate the latest restart. Start fresh.
+                if current != session:
+                    tracker.gap()
+                    tick = None
+                    while not queue.empty():
+                        queue.get_nowait()
+                session, connection = current, tracker.connection
+            if due:
+                tracker.subscribed = len(tracker.keys.keys() & set(status.get("instrument_keys", ())))
                 await seal(db, tracker, cutoff, clock)
                 if tick is not None:
                     tracker.push(tick)

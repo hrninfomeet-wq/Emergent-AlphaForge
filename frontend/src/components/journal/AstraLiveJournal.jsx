@@ -8,7 +8,7 @@ import { journalDay, journalTime } from "@/lib/s5JournalTime";
 import { reasonText, validSessionDate, validVenueKey } from "@/lib/s5Observation";
 import { STRATEGIES } from "@/lib/astraReplay";
 import { useAstraLive, useAstraPreferences, matchesAstra, liveJournalUrl, liveChartUrl } from "@/lib/astraLive";
-import { observationSource } from "@/lib/astraVariants";
+import { observationSource, validObservationBasis } from "@/lib/astraVariants";
 
 const SYMBOLS = ["NIFTY", "SENSEX"];
 const KINDS = { signal: "Signal", setup: "Setup", armed: "Armed", invalidated: "Invalidated" };
@@ -24,6 +24,17 @@ const reasons = {
   UNPROVEN_MASTER: "Pre-open contract list unavailable",
   CURRENT_MASTER_UNAVAILABLE: "Current contract list unavailable",
   ANCHOR_INCOMPLETE: "Dated cycle history incomplete",
+  MISSING_TIMED_DELTA: "No timestamped delta",
+  MISSING_TIMED_OI: "No timestamped open interest",
+  MISSING_STRICT_CYCLE: "Strict cycle history unavailable",
+  MISSING_DATED_BASKET: "No constituent list for this session",
+  MISSING_MEMBER_PREFIX: "Constituent minute history incomplete",
+  MISSING_FUTURES_PREFIX: "Futures minute history incomplete",
+  NO_EXPANSION: "No qualifying straddle expansion",
+  NO_RECLAIM: "No qualifying premium reclaim",
+  NO_CONFIRMED_RECLAIM: "Premium reclaim unconfirmed",
+  NO_FRESH_THETA_BREAK: "No fresh theta break",
+  NO_DIVERGENCE: "No qualifying constituent divergence",
   MISSING_LOCAL_DELTA: "No qualifying delta observation",
   MISSING_LOCAL_OI: "No qualifying open interest observation",
   MISSING_PRIOR_LOCAL_OI: "Earlier OI sample unavailable",
@@ -138,6 +149,46 @@ function Settings({ prefs, update, names }) {
   </div>;
 }
 
+function SessionDiagnostics({ symbol, session, asOf, diagnostics, current }) {
+  if (!diagnostics || journalDay(asOf) !== session) return null;
+  const inScope = ms => ms <= asOf && journalDay(ms) === session;
+  const saved = !current && inScope(diagnostics.last_sample?.as_of_ms) ? diagnostics.last_sample : null;
+  const rows = Array.isArray(diagnostics.rows) ? diagnostics.rows.filter(row =>
+    STRATEGIES.includes(row?.strategy) && validObservationBasis(row.mode, symbol, row.strategy, row.variant) &&
+    inScope(row.last_ms) && row.checks > 0 &&
+    ["checks", "signals", "data_gaps", "no_setup", "restricted", "other"].every(key => count(row[key]))) : [];
+  if (!saved && !rows.length) return null;
+  const gaps = ["strict", "local_ws_v1"]
+    .filter(mode => count(diagnostics.gaps?.[mode]) && rows.some(row => row.mode === mode))
+    .map(mode => observationSource({ mode }) + " " + diagnostics.gaps[mode]);
+  return <details aria-label={symbol + " session diagnostics"} className="rounded-md border border-border">
+    <summary className="cursor-pointer px-2 py-2 font-semibold">
+      Session diagnostics <span className="font-normal text-muted-foreground">· Through {stamp(asOf)} IST</span>
+    </summary>
+    <div className="space-y-2 border-t border-border p-2 tabular-nums">
+      {saved && <p>Last saved field sample · {stamp(saved.as_of_ms)} IST · OI {ratio(saved.oi_seen, saved.listed)}
+        {" · "}Delta {ratio(saved.delta_seen, saved.listed)} <span className="text-muted-foreground">(historical only)</span></p>}
+      {rows.length > 0 && <>
+        <p className="text-muted-foreground">Checks exclude repeated waits. Signals count distinct IDs. One S5 check can produce two.
+          {" "}Top reasons prioritize issues during strategy hours.</p>
+        {gaps.length > 0 && <p>Missing minutes between observations · {gaps.join(" · ")}</p>}
+        <ul className="divide-y divide-border">
+          {rows.map(row => <li key={[row.mode, row.strategy, row.variant].join("/")} className="space-y-0.5 py-2">
+            <div className="flex flex-wrap items-baseline gap-x-3">
+              <strong>{row.strategy} · {observationSource(row)}</strong>
+              <span>Checks {row.checks} · Signals {row.signals}</span>
+              <span className="ml-auto text-muted-foreground">Last {stamp(row.last_ms)} IST</span>
+            </div>
+            {typeof row.top_reason === "string" && row.top_reason && count(row.top_count) && row.top_count > 0 &&
+              <p title={row.top_reason}>Top reason · {reason(row.top_reason)} ({row.top_count})</p>}
+            <p className="text-muted-foreground">Data gaps {row.data_gaps} · No setup {row.no_setup} · Restricted {row.restricted} · Other {row.other}</p>
+          </li>)}
+        </ul>
+      </>}
+    </div>
+  </details>;
+}
+
 function Coverage({ symbol, feed, session }) {
   const { data, error, loading } = feed;
   if (!data || data.status !== "ENABLED" || data.symbol !== symbol || data.session !== session) return <div className="rounded-md border border-border p-3">
@@ -211,6 +262,7 @@ function Coverage({ symbol, feed, session }) {
         {Array.isArray(ready.notes) && ready.notes.filter(note => typeof note === "string").map(note =>
           <p key={note} className="text-muted-foreground">{reason(note)}</p>)}
       </>}
+      <SessionDiagnostics symbol={symbol} session={session} asOf={data.as_of_ms} diagnostics={data.diagnostics} current={c} />
       <h4 className="font-semibold">Latest decisions · IST</h4>
       {!decisions.length && <p className="text-muted-foreground">No recorded decisions.</p>}
       {decisions.map(d => <div key={d.mode + d.strategy} className="flex items-baseline gap-2 border-t border-border pt-1">

@@ -79,7 +79,7 @@ class SessionSpec:
 
     def contains(self, minute_of_day: int) -> bool:
         """True when an IST minute-of-day falls inside the tradeable session."""
-        return self.open_min <= minute_of_day < self.close_min
+        return self.expected_candles > 0 and self.open_min <= minute_of_day < self.close_min
 
     def in_cas(self, minute_of_day: int) -> bool:
         """True when an IST minute-of-day falls inside the closing auction.
@@ -130,8 +130,11 @@ def session_spec(iso_date: str, segment: str = SPOT, *, index_expiry: str | None
         cas_start, cas_end = LEGACY_CLOSE_MIN, 15 * 60 + 45
     elif iso >= CAS_EFFECTIVE_ISO:
         cas_start, cas_end = CAS_START_MIN, CAS_END_MIN
-    expected = close - start if is_trading_day(iso) else 0
-    return SessionSpec(start, close, cas_start, cas_end, expected)
+    # Keep nominal segment bounds for clock callers. A closed day has neither
+    # tradable minutes nor an auction, even when special hours are pending.
+    if not is_trading_day(iso):
+        return SessionSpec(start, close, None, None, 0)
+    return SessionSpec(start, close, cas_start, cas_end, close - start)
 
 
 def _to_time(minute_of_day: int) -> dtime:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 
 from .config import COLLECTION, SHARED_JOURNAL, local_enabled, readable
+from .diagnostics import Diagnostics
 from .local_fields import MODE
 from .readiness import readiness
 from .replay import snapshot
@@ -203,6 +204,9 @@ def _project(s, cutoff, strict, local, s5):
     from .observation_store import report
 
     events, front = _s5_events(s, s5, cutoff)
+    diagnostics = Diagnostics(s)
+    if s5:
+        diagnostics.s5_prefix(s5, cutoff)
     decisions, coverage, gaps = [], None, []
     by_id = {e["id"]: e for e in events}
     for doc, is_local in ((strict, False), (local, True)):
@@ -228,6 +232,7 @@ def _project(s, cutoff, strict, local, s5):
             result = step["result"]
             if result["decision_ms"] > cutoff:
                 break
+            diagnostics.observe(result, is_local)
             for name in result.get("view_gaps", []):
                 gaps.append(
                     dict(
@@ -267,6 +272,7 @@ def _project(s, cutoff, strict, local, s5):
         decisions=decisions,
         view_gaps=gaps,
         coverage=coverage,
+        diagnostics=diagnostics.summary(),
     )
 
 

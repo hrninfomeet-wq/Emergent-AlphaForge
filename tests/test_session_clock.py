@@ -16,6 +16,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
 
 from app.live.session_clock import describe_session  # noqa: E402
+from app.nse_calendar import YEAR_LAST_VERIFIED  # noqa: E402
 
 EOD = dtime(15, 0)
 
@@ -86,10 +87,16 @@ def test_the_ist_day_boundary_is_used_not_utc():
     assert s["ist_date"] == "2026-09-29" and s["phase"] == "pre_open"
 
 
-def test_beyond_the_verified_calendar_the_next_session_is_unknown():
+def test_next_session_crosses_into_verified_2027():
     s = describe_session(_at(2026, 12, 31, 16, 0), eod_square_ist=EOD)
+    assert s["next_event"]["date"] == "2027-01-01"
+    assert s["next_event"]["at_ms"] == int(_at(2027, 1, 1, 9, 15).timestamp() * 1000)
+
+
+def test_beyond_the_verified_calendar_the_next_session_is_unknown():
+    s = describe_session(_at(YEAR_LAST_VERIFIED, 12, 31, 16, 0), eod_square_ist=EOD)
     assert s["calendar_verified"] is True
-    assert s["next_event"] is None      # 2027 is not a verified calendar
+    assert s["next_event"] is None
 
 
 def test_the_server_anchor_is_now():

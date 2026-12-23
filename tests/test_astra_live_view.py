@@ -32,11 +32,13 @@ async def test_all_observed_ids_and_prices(database, monkeypatch, isolated, tmp_
     (event,) = [e for e in data["events"] if e["kind"] == "signal"]
     assert event["strategy"] == name and event["side"] == side
     assert event["id"] == event["signal_id"] and event["mode"] == "strict"
+    assert sum(row["signals"] for row in data["diagnostics"]["rows"] if row["strategy"] == name) == 1
     assert event["expiry"] == s.day and event["contract_key"] == event["instrument_key"] + "|" + s.day
     assert event["spot"] > event["premium"] > 0 and event["strike"] > 0
     assert event["stop"] is None if name == "S5" else 0 < event["stop"] < event["premium"]
     old = await live_view.load(database, s, event["decision_ms"] - 1)
     assert not [e for e in old["events"] if e["kind"] == "signal"]
+    assert not any(row["signals"] for row in old["diagnostics"]["rows"])
     same = await live_view.load(database, s, event["decision_ms"])
     assert same["events"] == data["events"]
     if name == "S6":
@@ -46,6 +48,9 @@ async def test_all_observed_ids_and_prices(database, monkeypatch, isolated, tmp_
         await database[SHARED_JOURNAL].delete_many({})
         prior = await live_view.load(database, s, event["decision_ms"])
         assert len(prior["events"]) == 3 and prior["events"][-1]["id"] == event["id"]
+        assert prior["diagnostics"]["rows"] == [
+            row for row in same["diagnostics"]["rows"] if row["strategy"] == "S5"
+        ]
 
 
 @pytest.mark.asyncio
@@ -60,6 +65,7 @@ async def test_local_isolated_and_exact_id(database, monkeypatch, isolated, tmp_
     (e,) = [e for e in data["events"] if e["kind"] == "signal"]
     assert e["id"].startswith(observer.identity(s, local=True) + ":")
     assert e["strategy"] == name and e["mode"] == "local_ws_v1"
+    assert [r["mode"] for r in data["diagnostics"]["rows"] if r["signals"]] == ["local_ws_v1"]
     assert e["details"]["delta_seen_ms" if name == "S1" else "oi_seen_ms"] <= e["decision_ms"]
     monkeypatch.delenv("ALPHAFORGE_ASTRA_LOCAL_WS")
     assert not [e for e in (await live_view.load(database, s, s.at(900)))["events"] if e["kind"] == "signal"]

@@ -112,7 +112,7 @@ def test_trading_days_in_range_excludes_holidays_and_weekends():
 
 def test_available_calendar_years_covers_curated_range():
     years = available_calendar_years()
-    assert years == [2024, 2025, 2026]
+    assert years == [2024, 2025, 2026, 2027]
 
 
 def test_calendar_for_year_returns_labeled_holidays():

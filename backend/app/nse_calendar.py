@@ -1,8 +1,6 @@
 """NSE / BSE Indian equity-market holiday calendar.
 
-Hand-curated list of confirmed market holidays for 2024 and 2025, plus 2026
-holidays that have been gazetted by the exchanges. NSE and BSE share the same
-trading calendar for equity / index segments.
+NSE and BSE share the curated holiday calendar for equity and index segments.
 
 Source verification (2026-05-29):
   - 2024 holidays from NSE published equity calendar
@@ -10,6 +8,11 @@ Source verification (2026-05-29):
   - 2026 holidays as published by NSE
   - Confirmed against actual gaps observed in the spot warehouse
     (those gaps map exactly onto these dates)
+
+2027 regular-session closures match all three notices dated 2026-12-22:
+  - NSE F&O https://nsearchives.nseindia.in/content/circulars/FAOP78112.pdf
+  - NSE cash https://nsearchives.nseindia.in/content/circulars/CMTR78111.pdf
+  - BSE equity and derivatives https://www.bseindia.com/downloads/UploadDocs/Notices/20261222-8/20261222-8.pdf
 
 Usage:
   from app.nse_calendar import is_market_holiday, expected_trading_days
@@ -25,7 +28,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Iterable, List, Set
 
-YEAR_LAST_VERIFIED = 2026
+YEAR_LAST_VERIFIED = 2027
 
 # Confirmed NSE/BSE equity holidays. Trading is closed on these dates.
 _HOLIDAYS_2024: Set[str] = {
@@ -82,10 +85,26 @@ _HOLIDAYS_2026: Set[str] = {
     "2026-09-14",  # Ganesh Chaturthi
     "2026-10-02",  # Mahatma Gandhi Jayanti
     "2026-10-20",  # Dussehra (Tuesday — NIFTY weekly expiry day)
-    "2026-11-08",  # Diwali Laxmi Pujan (Sunday) - Muhurat session, timing TBA
+    "2026-11-08",  # Diwali Laxmi Pujan (Sunday) - see SPECIAL_SESSION_HOURS
     "2026-11-10",  # Diwali-Balipratipada (Tuesday — NIFTY weekly expiry day)
     "2026-11-24",  # Prakash Gurpurb Sri Guru Nanak Dev (Tuesday — NIFTY weekly expiry day)
     "2026-12-25",  # Christmas
+}
+
+# All ten weekday closures. The nine weekend holidays already close by weekday.
+# Keep 29 October closed until the exchanges publish the Muhurat window, then
+# add the dated bounds to SPECIAL_SESSION_HOURS and update the pending label.
+_HOLIDAY_LABELS_2027 = {
+    "2027-01-26": "Republic Day",
+    "2027-03-10": "Id-Ul-Fitr (Ramadan Eid)",
+    "2027-03-22": "Holi",
+    "2027-03-26": "Good Friday",
+    "2027-04-14": "Dr. Baba Saheb Ambedkar Jayanti",
+    "2027-04-15": "Shri Ram Navami",
+    "2027-04-19": "Shri Mahavir Jayanti",
+    "2027-05-17": "Bakri Id",
+    "2027-06-16": "Muharram",
+    "2027-10-29": "Diwali Laxmi Pujan (Muhurat hours pending)",
 }
 
 # Exchange-driven expiry-day shifts: when the original expiry day fell on a holiday,
@@ -121,7 +140,9 @@ SPECIAL_SESSION_HOURS = {
 }
 MUHURAT_SESSIONS = {day: end - start for day, (start, end, _) in SPECIAL_SESSION_HOURS.items()}
 
-ALL_HOLIDAYS: Set[str] = (_HOLIDAYS_2024 | _HOLIDAYS_2025 | _HOLIDAYS_2026) - MUHURAT_SESSIONS.keys()
+ALL_HOLIDAYS: Set[str] = (
+    _HOLIDAYS_2024 | _HOLIDAYS_2025 | _HOLIDAYS_2026 | _HOLIDAY_LABELS_2027.keys()
+) - MUHURAT_SESSIONS.keys()
 
 # Human-readable labels for each holiday, keyed by ISO date. Used by the UI
 # holiday-calendar modal. Kept alongside the holiday sets so they stay in sync.
@@ -173,6 +194,7 @@ HOLIDAY_LABELS: dict = {
     "2026-11-10": "Diwali-Balipratipada",
     "2026-11-24": "Prakash Gurpurb Sri Guru Nanak Dev",
     "2026-12-25": "Christmas",
+    **_HOLIDAY_LABELS_2027,
 }
 
 # Human-readable labels for the special Saturday trading sessions.
@@ -188,7 +210,7 @@ def calendar_for_year(year: int) -> dict:
     Output:
       {
         "year": 2026,
-        "verified_through": 2026,
+        "verified_through": 2027,
         "holidays": [{"date": "2026-01-26", "label": "Republic Day", "weekday": "Monday"}, ...],
         "special_sessions": [{"date": "2026-02-01", "label": "...", "weekday": "Sunday"}, ...],
         "holiday_count": N,

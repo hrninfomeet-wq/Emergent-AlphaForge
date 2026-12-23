@@ -29,7 +29,9 @@ async def readiness(db, s, expiry, cutoff, coverage):
                 "session": s.day,
                 "expiry": expiry,
                 "schema": "astra-manifest-v1",
-                "known_ms": {"$gte": s.at(0), "$lte": min(cutoff, s.at(OPEN))},
+                # This is the max of two independently pinned clocks. A later
+                # basket must not hide an earlier cycle when rewinding.
+                "known_ms": {"$gte": s.at(0), "$lte": s.at(OPEN)},
             },
             {"cycle.known_ms": 1, "basket.known_ms": 1, "cycle.variant": 1, "basket.variant": 1},
         )
@@ -44,6 +46,7 @@ async def readiness(db, s, expiry, cutoff, coverage):
     counts = coverage or {}
     status = dict(
         master=master,
+        master_known_ms=stamp(book["known_ms"]) if master != "MISSING" else None,
         master_expiry=expiry if master != "MISSING" else None,
         cycle=known("cycle") and not proven["cycle"].get("variant"),
         basket=known("basket") and not proven["basket"].get("variant"),
@@ -77,7 +80,7 @@ async def readiness(db, s, expiry, cutoff, coverage):
     if master == "LATE":
         notes.append("The contract list arrived after the open. S1, S2 and S6 require a pre-open list.")
     if master == "MISSING":
-        notes.append("No matching session contract list at this time.")
+        notes.append("No matching contract list is retained for this time. A cleared cache cannot prove a missed download.")
     if not status["cycle"] and not status.get("preopen_cycle"):
         notes.append("S2 requires verified prior expiry and dated cycle history.")
     if not status["basket"] and not status.get("fixed_cash"):

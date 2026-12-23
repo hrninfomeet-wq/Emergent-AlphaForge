@@ -58,6 +58,8 @@ const scopeLink = e => scope + encodeURIComponent(e.id);
 const prepTime = Date.parse(session + "T08:55:20.129+05:30");
 const prepared = { status: "PINNED", checked_ms: prepTime, master: "READY", upstox: "SESSION_PRESENT",
   cycle: "PINNED", basket: "PINNED", cycle_keys: 10, prior_sessions: 3, member_count: 5 };
+const diagnostic = { mode: "strict", strategy: "S2", checks: 10, signals: 0, data_gaps: 4, no_setup: 1,
+  restricted: 5, other: 0, top_reason: "ANCHOR_INCOMPLETE", top_count: 3, last_ms: stamp };
 const response = symbol => ({
   refresh, error: "", loading: false,
   data: {
@@ -193,6 +195,81 @@ test("out-of-session and future prep records cannot fill the selected day's stat
   responses.SENSEX.data.readiness.daily = { ...prepared, checked_ms: stamp + 60001 };
   await mount(scopeLink(signal));
   expect(host.textContent).not.toContain("Daily prep");
+  expect(labelled("Selected live observation").textContent).toContain(localId);
+});
+
+test("session diagnostics separate strict, local and study checks from latest decisions and emitted IDs", async () => {
+  const data = responses.NIFTY.data;
+  data.diagnostics = {
+    rows: [diagnostic,
+      { ...diagnostic, strategy: "S5", checks: 1, signals: 2, data_gaps: 0, no_setup: 0, restricted: 0,
+        top_reason: null, top_count: 0, last_ms: data.as_of_ms },
+      { ...diagnostic, mode: "local_ws_v1", top_reason: "MISSING_PRIOR_LOCAL_OI" },
+      { ...diagnostic, mode: "local_ws_v1", variant: "preopen_cycle_v1", top_reason: "OI_MISSING" },
+      { ...diagnostic, mode: "local_ws_v1", strategy: "S6", variant: "daily_cash_v1", top_reason: "MISSING_MEMBER_PREFIX" }],
+    gaps: { strict: 0, local_ws_v1: 7 }, last_sample: data.coverage,
+  };
+  await mount(scopeLink(signal));
+  const details = labelled("NIFTY session diagnostics");
+  expect(details.open).toBe(false);
+  expect(labelled("SENSEX session diagnostics")).toBeNull();
+  await click(labelled("NIFTY coverage and gates"));
+  await click(details.querySelector("summary"));
+  expect(details.open).toBe(true);
+  expect(details.textContent).toContain("Missing minutes between observations · Strict 0 · Local WS 7");
+  const entries = [...details.querySelectorAll("li")].map(item => item.textContent);
+  expect(entries).toHaveLength(5);
+  for (const part of ["S2 · Strict", "Checks 10 · Signals 0", "Dated cycle history incomplete (3)",
+    "Data gaps 4 · No setup 1 · Restricted 5 · Other 0", "10:05:20.129"]) expect(entries[0]).toContain(part);
+  expect(entries[1]).toContain("S5 · Strict");
+  expect(entries[1]).toContain("Checks 1 · Signals 2");
+  expect(entries[1]).toContain("10:06:20.129");
+  expect(entries[1]).not.toContain("Top reason");
+  expect(entries[2]).toContain("S2 · Local WS");
+  expect(entries[2]).toContain("Earlier OI sample unavailable");
+  expect(entries[3]).toContain("S2 · Study · Prior days + WS");
+  expect(entries[4]).toContain("S6 · Study · Daily NSE cash");
+  expect(details.textContent).not.toContain("Last saved field sample");
+  expect(labelled("NIFTY coverage and gates").parentElement.textContent).toContain("Pre-open contract list unavailable");
+  expect(rows()).toHaveLength(3);
+  expect(prefs).toEqual(defaults);
+});
+
+test("a saved sample stays historical and never supplies current coverage or readiness", async () => {
+  const data = responses.NIFTY.data;
+  data.diagnostics = { last_sample: data.coverage, rows: [], gaps: { strict: 0, local_ws_v1: 0 } };
+  data.coverage = null;
+  data.readiness.master = "PREOPEN";
+  await mount(scopeLink(signal));
+  const summary = labelled("NIFTY coverage and gates");
+  for (const part of ["No field sample", "OI —", "Delta —", "Repeated observations unconfirmed"])
+    expect(summary.textContent).toContain(part);
+  expect(labelled("NIFTY field coverage")).toBeNull();
+  const details = labelled("NIFTY session diagnostics");
+  expect(details.textContent).toContain("Last saved field sample · 10:05:20.128 IST · OI 15/36 · Delta 12/36");
+  expect(details.textContent).not.toContain("Checks");
+});
+
+test("diagnostics reject future or wrong-day samples, invalid source labels and bad counts independently", async () => {
+  for (const [symbol, when] of [["NIFTY", stamp - 86400000], ["SENSEX", stamp + 60001]]) {
+    const data = responses[symbol].data;
+    data.diagnostics = {
+      last_sample: { ...data.coverage, as_of_ms: when },
+      rows: [null, { ...diagnostic, last_ms: when }, { ...diagnostic, mode: "unknown" },
+        { ...diagnostic, variant: "preopen_cycle_v1" }, { ...diagnostic, signals: -1 },
+        { ...diagnostic, strategy: "S7" }, { ...diagnostic, strategy: "S1", last_ms: data.as_of_ms }],
+      gaps: { strict: 3, local_ws_v1: -4 },
+    };
+    data.coverage = null;
+  }
+  await mount(scopeLink(signal));
+  for (const symbol of symbols) {
+    const details = labelled(symbol + " session diagnostics");
+    expect(details.querySelectorAll("li")).toHaveLength(1);
+    expect(details.textContent).toContain("S1 · Strict");
+    expect(details.textContent).not.toContain("Last saved field sample");
+    expect(details.textContent).not.toContain("-4");
+  }
   expect(labelled("Selected live observation").textContent).toContain(localId);
 });
 
