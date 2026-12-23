@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-23 — [Phase J market inputs](docs/astra/phase-j.md)
+
+- **Lesson.** A complete price ladder can still lack independent OI and delta timing. The 09:28:45 IST warehouse samples had 370 NIFTY and 382 SENSEX legs and no usable field clocks. This limits what those records can prove.
+- **What worked.** Check the dominant contiguous strike grid, retain all listed terms in OI ranking and resist a missing middle strike. Share one minute claim across indices, wait for S5's opening attempts and verify accepted and rejected paths with replay from MongoDB.
+- **Avoid.** Never relabel quote time as field time or a later series as the current expiry. A synthetic signal demonstrates the software path. It cannot establish real feed coverage or an edge.
+
 ## 2026-12-23 — [Phase I shared observations](docs/astra/phase-i.md)
 
 - **Lesson.** The S5 opening shortlist, selected pair and afternoon observation clock have different lifetimes. Sharing the S5 stop time would silence the expiry strategies.

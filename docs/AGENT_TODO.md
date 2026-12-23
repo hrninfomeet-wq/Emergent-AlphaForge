@@ -10,6 +10,14 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA J · Market evidence and signal validation · 23 December 2026
+
+[Phase J controls, inputs and checks](astra/phase-j.md). Backend and offline acceptance checkpoint `be65c05`. Source release only. The running application and broker sessions remain unchanged.
+
+- [x] Added opt-in shared minute reads, an expiry quote viewer, pre-open basket and cycle intake, and separate OI and delta timestamps. S5 retains priority. All current-expiry gates remain in force.
+- [x] Verified both CE and PE on both indices for every strategy in disposable MongoDB with synthetic inputs. Rejected 12 damaged cases. Checked the strike ranges against two stored chains. Both lacked field timestamps in the saved records.
+- [ ] For a later approved observation session, arrange a trusted publisher for membership, previous expiry, OI and delta times. Verify arrival, complete minute prefixes, exact opening coverage and restart replay on both exchanges, including each index's expiry. Leave unproven paths gated.
+
 ### ASTRA I · shared observation · 23 December 2026
 
 [Activation, storage and validation](astra/phase-i.md). This update supersedes the Phase H plan to retain the active later-weekly recorder. It is a source release only.
