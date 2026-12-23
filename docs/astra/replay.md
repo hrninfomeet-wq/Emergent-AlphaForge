@@ -2,7 +2,9 @@
 
 **[Phase I update](phase-i.md).** The on-demand replay remains separate from the new read-only observation view. The legacy later-weekly recorder can no longer start. Its archived observations are preserved.
 
-This is an observation and simulation feature. No service activation, account access, order submission or paper execution is required. The [A–C observer](observation.md) remains independent. The later-weekly NIFTY recorder uses its original flag and collections. Its 22 December run is evidence about collection reliability only. It cannot supply premiums for a current-expiry replay.
+This is an observation and simulation feature. No service activation, account access, order submission or paper execution is required. The [A–C observer](observation.md) remains independent. The retired later-weekly NIFTY recorder's 22 December run is evidence about collection reliability only. It cannot supply premiums for a current-expiry replay.
+
+See [P1 and offline research tools](phase-ps.md) for optional decision comparisons, the lifecycle inspector, closed-position performance and versioned profiles in Strategy Library and Signal Journal.
 
 ## In a build containing this change
 
@@ -21,7 +23,7 @@ The replay route and journal UI run only on demand. No new background worker. Do
 | Local route under `/api/option-engine/lab` | Behavior |
 | --- | --- |
 | GET `/sample` | Returns an `astra-tape-v1` illustration. |
-| POST `/replay` | Pure calculation over `tape` and optional `settings`, `as_of_ms` and `checkpoint`. Request limit 2 MiB including envelope. At most 5,000 events and one compute slot per process. Busy returns 429. No server-side session or write. |
+| POST `/replay` | Pure calculation over `tape` and optional `settings`, `as_of_ms`, `checkpoint` and `shadow`. Set `shadow` to true for the routing trace before portfolio risk. Request limit 2 MiB including envelope. At most 5,000 events and one compute slot per process. Busy returns 429. No server-side session or write. |
 | GET `/coverage` | Parameters `symbol`, `session`, optional `as_of_ms`. Bounds the cursor by the current clock. Uses the existing S5 read permission and current input collection. |
 
 Times are epoch milliseconds, interpreted on one regular IST session. Tape prices with the suffix `_paise` are integer paise. Outer spot, strike and displayed prices are in points or rupees. VIX 15.00 is 1500 in the VIX field. Use the examples for the distinct bar schemas. Do not infer missing depth, OI, trade volume or dates.

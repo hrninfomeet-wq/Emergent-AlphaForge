@@ -1,5 +1,12 @@
 # Learning Log
 
+## 2026-12-23 — ASTRA P1 and offline Q–S
+
+- Shared inputs still need independent approval. The 1.1% pre-move fixture passes S3 and fails S4 on both indices. Preserve the strategy name on each opening check and require its own current frame.
+- Commit raw observations before comparing them. Replaying 340 synthetic cuts per index with one deliberately omitted comparison retained four unmatched signals per index. Expose both counts and compare the exact signal ID at the journal cursor.
+- A delayed partial can fill below the new stop. Arm the remaining units immediately and wait for the next eligible bid. Reusing that bid twice, triggering on a stale bid or treating unresolved exits as closed would distort the research.
+- A browser check with intercepted requests verified the profile handoff, two-index replay and net after costs in the compiled client. Keep [O2 observations](docs/astra/phase-o1.md) separate from [P1 comparisons](docs/astra/phase-ps.md). Synthetic results do not measure coverage or profitability.
+
 ## 2026-12-23 — ASTRA O1 · Observation continuity
 
 - **Lesson.** A connected feed can still contain values from a previous socket. Compare the manager session and reconnect count even on silent cuts. Drop ambiguous buffered data and rebuild continuity from fresh observations.

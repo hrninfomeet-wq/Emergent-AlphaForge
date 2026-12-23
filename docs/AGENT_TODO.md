@@ -15,6 +15,12 @@
 - [x] Stage the [two dated observation studies](astra/preopen-study.md). On 23 December the isolated rehearsal matched all 15,600 selected prior minutes and exercised both signal directions for S2 and S6. Earlier full regression recorded 8,142 passes and four expected failures. Final focused run passed 625 checks. React passed 426 checks and Node passed 64. The production client compiled.
 - [ ] After renewing Upstox before 08:45 IST, confirm the actual session master, 24 December expiry, both studies and live feed before 09:15. Check S5 at 09:20:10, S1 at 09:30, S6 constituent prefixes, S2 comparison and ranking from 11:00, VIX at 13:55 and S3/S4 books from 14:00. Keep strict and research results separate.
 
+### ASTRA P1 and offline Q–S · 23 December 2026
+
+- [x] `342f9d3` adds [opt-in shadow decisions, replay lifecycle, performance and research profiles](astra/phase-ps.md). No change to the O1 installation, monitoring or pre-open inputs. Keep P1 off during O2.
+- [x] Both indices passed the 1,058 focused checks. The full backend suite passed 8,433 tests with four expected Greeks failures. React passed 485 and Node passed 64. The isolated production client compiled. The browser handoff from Strategy Library to Signal Journal reconciled the synthetic receipts and net.
+- [ ] After O2, review the actual evidence and decide when to enable prospective P1 observations. P2 tuning and multi-session performance studies need fresh independent samples. Missing live inputs cannot be inferred from a replay.
+
 ### ASTRA O1 · Observation quality · 23 December 2026
 
 - [x] `e20b0dc` adds [session diagnostics and feed recovery](astra/phase-o1.md) and the verified 2027 regular calendar. The last saved SENSEX signal predates the shared journal. Check its own receipt and expiry. Do not treat pre-open evidence failures as strategy rejections.

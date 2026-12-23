@@ -2,6 +2,12 @@
 
 All notable changes to AlphaForge Trading Lab.
 
+## Unreleased · 2026-12-23 · ASTRA P1 and offline research
+
+- Compare decisions from all six strategies by index and source in an optional [observation-only shadow journal](docs/astra/phase-ps.md). Raw signals keep their chart and journal IDs. The comparison is off by default.
+- Inspect simulated entries, trails, partials and exits on matching replay charts and in Signal Journal. A stale bid cannot trigger a simulated price stop. A partial exit can require immediate protection on the remaining units.
+- Review closed replay performance after costs and compare groups. Save and load local replay profiles through Strategy Library or Signal Journal. No live setting changes or order actions.
+
 ## 2026-12-23 · ASTRA Phase O1
 
 - Added [session diagnostics](docs/astra/phase-o1.md) to the live journal for NIFTY and SENSEX. Separate data failures, restrictions, missing setups and distinct signals. Preserve independent S5 receipts and show historical field samples with their original timestamp.
