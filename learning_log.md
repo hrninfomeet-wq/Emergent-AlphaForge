@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-23 — ASTRA daily preparation
+
+- **Lesson.** A prepared session and a confirmed intraday setup answer different questions. Retain separate evidence for each. Once temporary checks expire, show their absence without inferring a missed opening.
+- **Verified.** The [daily selector](backend/app/option_engine/daily_cycle.py) reproduced all ten dated SENSEX contracts. The [cash basket](backend/app/option_engine/daily_cash.py) matched the five saved names. The history validator checked 15,600 prior minutes offline. Simultaneous indices, late operator input, restarts and replay passed against disposable MongoDB.
+- **Avoid.** The warehouse importer can store a missing volume as zero. Require provider confirmation for those days and compare overlapping candles. Keep stored timestamps in UTC when reading BSON, including on an IST host. Preserve every manual section and its live monitoring schedule during source-only releases.
+
 ## 2026-12-23 — ASTRA pre-open history and cash constituents
 
 - **Lesson.** A completed earlier session downloaded before today's open can seed an explicitly dated AVWAP study. Its receipt time cannot prove historical intraday availability.

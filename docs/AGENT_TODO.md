@@ -15,6 +15,12 @@
 - [x] Stage the [two dated observation studies](astra/preopen-study.md). On 23 December the isolated rehearsal matched all 15,600 selected prior minutes and exercised both signal directions for S2 and S6. Earlier full regression recorded 8,142 passes and four expected failures. Final focused run passed 625 checks. React passed 426 checks and Node passed 64. The production client compiled.
 - [ ] After renewing Upstox before 08:45 IST, confirm the actual session master, 24 December expiry, both studies and live feed before 09:15. Check S5 at 09:20:10, S1 at 09:30, S6 constituent prefixes, S2 comparison and ranking from 11:00, VIX at 13:55 and S3/S4 books from 14:00. Keep strict and research results separate.
 
+### ASTRA N · Daily preparation · Source only · 23 December 2026
+
+- [x] `2190700` adds [opt-in daily preparation](astra/phase-n.md) to the existing observer for NIFTY and SENSEX. Verify dated history and membership, preserve operator sections, isolate failed dependencies and show the evidence in the journal. All new work defaults off.
+- [x] The backend suite passed 8,281 tests with four expected implied-volatility cases. After final readiness refinements the ASTRA and option-engine suites passed 756 tests. React passed 438 tests and Node passed 64. The isolated production frontend compiled.
+- [ ] Keep the 24 December SENSEX monitor and installed release on the existing inputs. In a later approved installation, check an authenticated opening for both indices. Verify current expiry, front future, S2 history, S6 membership, intraday gates and matching signal IDs when signals occur. Review the exchange calendar before the year changes.
+
 ### ASTRA L and M · Bounded timing allowance · 23 December 2026
 
 - [x] Verify both indices after a stream break. The 11:30–11:45 comparison rejected a crossed connection. At 11:55, the 11:40 baseline yielded 358 NIFTY and 267 SENSEX continuous OI pairs. Each nearest 21-strike sample had 42/42 pairs.

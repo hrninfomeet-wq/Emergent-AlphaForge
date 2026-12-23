@@ -2,6 +2,11 @@
 
 All notable changes to AlphaForge Trading Lab.
 
+## Unreleased · 2026-12-23 · ASTRA Phase N
+
+- Added [daily preparation](docs/astra/phase-n.md) for the current NIFTY and SENSEX series. The optional observer checks prior-session S2 history and S6 cash membership while preserving dated operator inputs.
+- The ASTRA journal distinguishes preparation, missing evidence, retries and fresh intraday observations. Daily cash observations retain their own label through chart markers and replay. No execution path or rollout is enabled.
+
 ## Unreleased · 2026-12-23 · ASTRA Phase I
 
 - Retired the standalone later-weekly recorder. Kept the current-expiry S5 opening checks and exact signal IDs. Shared observation normally follows the selected call and put after opening.
