@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiClient } from "./api";
+import { chartStreamBase } from "./chartStreamBase";
 import { STRATEGIES } from "./astraReplay";
 import { validObservationBasis } from "./astraVariants";
 import { journalDay } from "./s5JournalTime";
@@ -100,17 +101,101 @@ export function validLive(data, { symbol, session, as_of_ms }) {
 // One shared, read-only request per index/session/cursor for all tiles, journal and alerts.
 const feeds = new Map();
 const empty = { data: null, loading: false, error: "" };
-function listen(key, receive) {
+const tickMap = rows => rows && typeof rows === "object" && !Array.isArray(rows);
+
+// Only chart listeners need the faster channel. Never advance the journal's
+// as-of time or emit a new signal when a bid changes between HTTP reads.
+function bidChannel(params, current, feed) {
+  let source, pending, timer, frame, delayed = false;
+  const viewers = new Set();
+  const notify = () => viewers.forEach(viewer => viewer({ ...feed.state, tickFrame: frame, tickDelayed: delayed }));
+  const close = () => {
+    source?.close();
+    clearTimeout(timer);
+    source = pending = timer = null;
+  };
+  const offline = () => {
+    if (!source) return;
+    close();
+    delayed = true;
+    notify();
+  };
+  const sync = () => {
+    const { data } = feed.state;
+    if (!viewers.size || !current() || data?.status !== "ENABLED" || !tickMap(data.tick_updates) ||
+        !data.events.some(e => e.kind === "signal" && data.tick_updates[e.id]?.active !== false)) {
+      close();
+      frame = null;
+      delayed = false;
+      return;
+    }
+    if (frame?.as_of_ms <= data.as_of_ms) frame = null;
+    if (source || feed.state.error) return;
+    if (typeof EventSource !== "function" || !navigator.onLine) {
+      delayed = true;
+      return;
+    }
+    try {
+      source = new EventSource(`${chartStreamBase}/option-engine/lab/tick-stream?${new URLSearchParams(params)}`);
+    } catch {
+      delayed = true;
+      return;
+    }
+    const channel = source;
+    channel.onopen = () => {
+      if (source !== channel || !delayed) return;
+      delayed = false;
+      notify();
+    };
+    channel.onerror = () => {
+      if (source !== channel) return;
+      // EventSource retries temporary disconnects itself. A closed channel
+      // can be recreated on the next ordinary HTTP read, without a retry loop.
+      if (channel.readyState === 2) close();
+      delayed = true;
+      notify();
+    };
+    channel.onmessage = message => {
+      if (source !== channel || !current()) return;
+      let value;
+      try { value = JSON.parse(message.data); } catch { return; }
+      if (value?.symbol !== params.symbol || value.session !== params.session ||
+          journalDay(value.as_of_ms) !== params.session || value.as_of_ms > Date.now() ||
+          value.as_of_ms <= Math.max(feed.state.data.as_of_ms, frame?.as_of_ms || 0, pending?.as_of_ms || 0) ||
+          !tickMap(value.tick_updates)) return;
+      // An unrelated index can wake the shared publisher.
+      if (!frame && !pending && !delayed && !Object.keys(value.tick_updates).length) return;
+      // Full snapshots contain all intervening touches. Repaint once per
+      // burst and let a newer HTTP snapshot win if it finished in the meantime.
+      pending = value;
+      delayed = false;
+      if (!timer) timer = setTimeout(() => {
+        timer = null;
+        if (!current()) { close(); return; }
+        if (pending.as_of_ms > feed.state.data.as_of_ms) frame = pending;
+        pending = null;
+        notify();
+      }, 150);
+    };
+  };
+  return { viewers, notify, sync, close, offline };
+}
+
+function listen(key, receive, ticks) {
   let feed = feeds.get(key);
   if (!feed) {
     const params = JSON.parse(key);
     const current = () => params.as_of_ms == null && params.session === journalDay(Date.now());
     const controller = new AbortController();
     let timer, busy = false, failures = 0;
-    const listeners = new Set();
+    feed = { state: empty, listeners: new Set() };
+    const bids = bidChannel(params, current, feed);
+    feed.bids = bids;
     const publish = state => {
       feed.state = state;
-      listeners.forEach(listener => listener(state));
+      bids.sync();
+      bids.notify();
+      feed.listeners.forEach(listener => listener(state));
     };
     const refresh = async () => {
       if (busy || controller.signal.aborted) return;
@@ -122,7 +207,8 @@ function listen(key, receive) {
           params, signal: controller.signal, timeout: 8000,
         });
         if (controller.signal.aborted) return;
-        if (!validLive(data, params)) throw new Error("Invalid scope");
+        if (!validLive(data, params) || (data.status === "ENABLED" && data.as_of_ms < feed.state.data?.as_of_ms))
+          throw new Error("Invalid scope");
         failures = 0;
         publish({ data, loading: false, error: "" });
       } catch {
@@ -139,31 +225,40 @@ function listen(key, receive) {
       }
     };
     const resume = () => { if (!document.hidden && (current() || failures)) refresh(); };
-    feed = { listeners, state: empty, refresh, stop() {
+    feed.refresh = refresh;
+    feed.stop = () => {
       controller.abort();
       clearTimeout(timer);
+      bids.close();
+      window.removeEventListener("offline", bids.offline);
       window.removeEventListener("online", resume);
       document.removeEventListener("visibilitychange", resume);
-    } };
+    };
     feeds.set(key, feed);
+    window.addEventListener("offline", bids.offline);
     window.addEventListener("online", resume);
     document.addEventListener("visibilitychange", resume);
     refresh();
   }
-  feed.listeners.add(receive);
-  receive(feed.state);
+  const listeners = ticks ? feed.bids.viewers : feed.listeners;
+  listeners.add(receive);
+  if (ticks) {
+    feed.bids.sync();
+    feed.bids.notify();
+  } else receive(feed.state);
   return () => {
-    feed.listeners.delete(receive);
-    if (!feed.listeners.size) { feed.stop(); feeds.delete(key); }
+    listeners.delete(receive);
+    if (!feed.listeners.size && !feed.bids.viewers.size) { feed.stop(); feeds.delete(key); }
+    else if (ticks) feed.bids.sync();
   };
 }
 
-export function useAstraLive({ symbol, session, as_of_ms } = {}, enabled = false) {
+export function useAstraLive({ symbol, session, as_of_ms } = {}, enabled = false, ticks = false) {
   const key = enabled && symbols.includes(symbol) && validSessionDate(session)
     && (as_of_ms == null || journalDay(as_of_ms) === session)
     ? JSON.stringify({ symbol, session, as_of_ms: as_of_ms ?? undefined }) : null;
   const [value, setValue] = useState(null);
-  useEffect(() => key ? listen(key, state => setValue({ ...state, key })) : undefined, [key]);
+  useEffect(() => key ? listen(key, state => setValue({ ...state, key }), ticks) : undefined, [key, ticks]);
   const refresh = useCallback(() => feeds.get(key)?.refresh(), [key]);
   return { ...(value?.key === key ? value : { ...empty, loading: Boolean(key) }), refresh };
 }

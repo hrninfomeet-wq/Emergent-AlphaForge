@@ -13,22 +13,27 @@ from app.session_spec import OPTIONS, session_spec
 from ..config import GRACE_MS, MINUTE, OPEN, SIDES, Session
 from ..local_fields import checked, same_stream
 from ..policy import WINDOWS
-from .. import preopen_study as study, snapshot_rank
+from .. import preopen_study as study, recovery_inputs, snapshot_rank
 from ..terms import MissingEvidence, require, stamp
 from .research import _price
 
 SCHEMA = "astra-directional-1m-v1"
 
 
-def _bars(session, rows, key, minute, cut, *, spot=False):
+def _bars(session, rows, key, minute, cut, *, spot=False, recovered=False):
     """Aggregate a complete session prefix. Carry exact HLC3 numerators."""
     require(isinstance(rows, list) and len(rows) == minute - OPEN, "INCOMPLETE_PREFIX")
     volume = weighted = 0
     bars = []
     for i, row in enumerate(rows, 1):
         end = session.at(OPEN+i)
+        deadline = min(end+GRACE_MS, cut)
+        if "history_request_ms" in row:
+            require(recovered and end <= stamp(row["history_request_ms"]) <= stamp(row["received_ms"]),
+                    "INVALID_RECOVERY_CLOCK")
+            deadline = session.at(minute) - 1
         require(row["key"] == key and stamp(row["end_ms"]) == end and row["final"] is True
-                and end <= stamp(row["received_ms"]) <= min(end+GRACE_MS, cut), "INVALID_MINUTE")
+                and end <= stamp(row["received_ms"]) <= deadline, "INVALID_MINUTE")
         o, h, low, c = (row[k] for k in ("open", "high", "low", "close"))
         require(all(_price(x) for x in (o, h, low, c)) and low <= min(o, c) <= max(o, c) <= h, "INVALID_OHLC")
         if i % 5 == 1:
@@ -114,8 +119,14 @@ class _Cut:
                 and (frame["symbol"], frame["session"], frame["expiry"]) == (s.symbol, s.day, expiry)
                 and stamp(frame["end_ms"]) == self.end and self.end <= self.cut <= self.end+GRACE_MS,
                 "INVALID_CUT")
+        master = stamp(frame["master_ms"])
+        self.recovered = "recovery" in frame
+        if self.recovered:
+            require(local and frame["recovery"] and frame["recovery"] ==
+                    recovery_inputs.summary(s, master, frame["bars"], self.end), "INVALID_RECOVERY_SCOPE")
         require(frame["chain_complete"] is True and frame["volume_mode"] == "minute_delta"
-                and 0 < stamp(frame["master_ms"]) <= s.at(OPEN), "UNPROVEN_MASTER")
+                and (0 < master <= s.at(OPEN) or self.recovered and s.at(OPEN) < master < self.end),
+                "UNPROVEN_MASTER")
         self.terms, self.by_key, self.cache = {}, {}, {}
         self.step = frame["strike_step"]
         require(_price(self.step), "INVALID_STRIKE_STEP")
@@ -136,7 +147,8 @@ class _Cut:
         require(self.fid not in self.by_key and fut["expiry"] >= s.day and is_trading_day(fut["expiry"])
                 and fut["front"] is True, "INVALID_FUTURE")
         self.future = self.series(self.fid)
-        self.spot = _bars(s, frame["bars"][s.index_key], s.index_key, minute, self.cut, spot=True)
+        self.spot = _bars(s, frame["bars"][s.index_key], s.index_key, minute, self.cut,
+                          spot=True, recovered=self.recovered)
 
     def pin(self, state, old):
         # Revised past inputs must start a separate replay. Delta and OI snapshots
@@ -157,7 +169,8 @@ class _Cut:
 
     def series(self, key):
         if key not in self.cache:
-            self.cache[key] = _bars(self.s, self.frame["bars"][key], key, self.minute, self.cut)
+            self.cache[key] = _bars(self.s, self.frame["bars"][key], key, self.minute, self.cut,
+                                    recovered=self.recovered)
         return self.cache[key]
 
     def atm(self, close):
@@ -514,6 +527,7 @@ def evaluate(name, session, minute, expiry, frame, previous, *, local=False):
         if not frame:
             raise MissingEvidence("MISSING_DIRECTIONAL_FRAME")
         cut = _Cut(session, minute, expiry, frame, local=local)
+        require(name == "S1" or frame["master_ms"] <= session.at(OPEN), "MISSING_PREOPEN_CONTEXT")
         state.update(future=cut.fid, received_ms=cut.cut)
         cut.pin(state, old)
         if frame.get("position") is not None:

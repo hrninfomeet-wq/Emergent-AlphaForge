@@ -6,6 +6,7 @@ from app.session_spec import OPTIONS, session_spec
 from ..config import GRACE_MS, MINUTE, OPEN, SIDES
 from ..expiry_greeks import YEAR_SECONDS, rank
 from ..local_fields import BOOK_MARGIN_MS, GRACE, checked, same_stream
+from ..recovery_inputs import SOURCE as HISTORY_SOURCE
 from ..terms import MissingEvidence, require, stamp
 
 START = 14 * 60
@@ -327,6 +328,13 @@ def evaluate(name, session, minute, expiry, frame, previous, *, local=False):
                     and previous.get("minute") == minute - 1 and previous.get("variant") == variant,
                     "EXPIRY_SEQUENCE_GAP")
             opening = previous["opening"]
+        label = frame.get("recovery")
+        recorded = (frame["opening"] if minute == START else opening).get("recovery")
+        if label or recorded:
+            require(local and name == "S4" and label == recorded and label["source"] == HISTORY_SOURCE
+                    and s.at(OPEN) < stamp(label["received_ms"]) < s.at(FILTER)
+                    and 0 < label["minutes"] < FILTER - OPEN, "INVALID_RECOVERY_SCOPE")
+            opening = dict(opening, recovery=label)
         terms, ladder = _master(s, frame, end)
         refresh = (name == "S3" and minute <= START + 40 and minute % 10 == 0
                    and not managing)

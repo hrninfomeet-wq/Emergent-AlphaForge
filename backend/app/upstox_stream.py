@@ -890,6 +890,12 @@ class UpstoxMarketStreamManager:
             self._subscriber_keys[queue] = frozenset(instrument_keys)
         return queue
 
+    def update_subscriber_keys(self, queue: "asyncio.Queue", instrument_keys: Iterable[str]) -> None:
+        """Replace one local filter without losing pending frames or changing the socket."""
+        if queue not in self._tick_subscribers:
+            raise ValueError("Unknown feed subscriber")
+        self._subscriber_keys[queue] = frozenset(instrument_keys)
+
     def unsubscribe(self, queue: "asyncio.Queue") -> None:
         self._tick_subscribers.discard(queue)
         self._subscriber_keys.pop(queue, None)

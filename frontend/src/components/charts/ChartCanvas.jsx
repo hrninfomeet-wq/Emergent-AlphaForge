@@ -89,7 +89,10 @@ function ReceiptMarkers({ chart, series, signals, theme, onSelect, onHover, astr
       text: events.every(e => e.kind === "status" || e.kind === "trail") ? "" : (astra ? "Replay · " : "") + [...new Set(events.map(e =>
         e.kind === "target" ? "T" + e.stage + " touch" : lifecycleLabels[e.kind][0]))].join(" + "),
     } : live ? {
-    id: "astra-live:" + ids[0], ids, time, price, position: "atPriceMiddle", ...livePoint(events, theme),
+    id: "astra-live:" + ids[0], ids, time, price, position: "atPriceMiddle",
+    // A trail can move to entry on the same candle. Keep the original
+    // strategy, variant and signal count on the shared BUY marker.
+    ...livePoint(events.filter(e => !lifecycleLabels[e.kind]), theme),
   } : ({
     id: (astra ? "astra:" : "s5:") + ids.join("|"), ids, time, price, position: "atPriceMiddle", shape: astra ? "square" : "circle",
     color: chartInk(astra ? "#f2c14e" : "#c4a3ff", theme),

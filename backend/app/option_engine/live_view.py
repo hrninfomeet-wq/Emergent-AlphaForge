@@ -6,7 +6,7 @@ import asyncio
 from copy import deepcopy
 
 from .chart_levels import price_plan
-from .config import COLLECTION, SHARED_JOURNAL, chart_watch_enabled, local_enabled, readable, shadow_enabled
+from .config import COLLECTION, SHARED_JOURNAL, chart_watch_enabled, local_enabled, readable, shadow_enabled, tick_watch_enabled
 from .diagnostics import Diagnostics
 from .local_fields import MODE
 from .readiness import readiness
@@ -23,6 +23,8 @@ def _rupees(value):
 def _event(s, frame, strategy, status, term, row, kind, event_id, mode, arbitration):
     key = term["contract_key"]
     details = {}
+    if mode == MODE and frame.get("recovery"):
+        details.update(recovered_history=True, recovery=frame["recovery"])
     if strategy in ("S3", "S4"):
         price = frame["books"].get(key) or {}
         spot = _rupees(frame["spot_paise"])
@@ -289,7 +291,7 @@ def _project(s, cutoff, strict, local, s5):
     )
 
 
-async def load(db, s, cutoff):
+async def load(db, s, cutoff, *, include_ticks=True):
     from .observer import identity
 
     async def journal(local):
@@ -304,7 +306,7 @@ async def load(db, s, cutoff):
 
     docs = await asyncio.gather(journal(False), journal(True), original())
     result = await asyncio.to_thread(_project, s, cutoff, *docs)
-    if shadow_enabled():
+    if include_ticks and shadow_enabled():
         from .shadow_store import load as shadow_summary
         result["shadow"] = await shadow_summary(db, s, docs[0], docs[1], cutoff, result["events"])
     signals = [e for e in result["events"] if e["kind"] == "signal" and e.get("signal_id") == e["id"]]
@@ -318,9 +320,12 @@ async def load(db, s, cutoff):
         plan = price_plan(s, event, terms[event["contract_key"]], result["readiness"]["master_known_ms"])
         if plan:
             event["plan"] = plan
-    if signals and chart_watch_enabled():
+    if include_ticks and signals and chart_watch_enabled():
         from .chart_watch import load as load_watch
         result["chart_updates"] = await load_watch(db, s, signals, docs[:2], cutoff)
+    if include_ticks and tick_watch_enabled():
+        from . import tick_watch
+        result["tick_updates"] = await tick_watch.load(db, s, signals, cutoff)
     # The pinned pre-open master may be available before any journal minute exists.
     if not result["expiry"]:
         result["expiry"] = result["readiness"]["master_expiry"]

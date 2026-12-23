@@ -12,7 +12,7 @@ from pymongo.errors import PyMongoError
 
 from app.instruments import AUX_INSTRUMENT_KEYS
 from app.session_spec import OPTIONS, session_spec
-from . import field_clocks
+from . import field_clocks, recovery_inputs
 from .config import GRACE_MS, MINUTE, OPEN
 from .strategies.expiry import FILTER, MAX_TERMS, START, STOP
 from .terms import MissingEvidence, paise, require, stamp
@@ -172,13 +172,19 @@ async def _opening(cut):
     s, end = cut.s, cut.s.at(FILTER)
     rows = await cut.spot_bars()
     require(len(rows) == START - OPEN, "INCOMPLETE_OPENING")
+    label = None
+    if recovery_inputs.eligible(cut) and any("history_request_ms" in row for row in rows):
+        # History must already be known before the 13:55 filter. Its closing
+        # minute, VIX and the 14:00 quotes still need actual timely receipts.
+        label = recovery_inputs.summary(s, cut.master_ms, {s.index_key: rows}, end)
     for i, row in enumerate(rows, 1):
         when = s.at(OPEN + i)
         require(
             row["key"] == s.index_key
             and row["end_ms"] == when
             and row["final"] is True
-            and when <= stamp(row["received_ms"]) <= when + GRACE_MS,
+            and when <= stamp(row["received_ms"])
+            and (label and "history_request_ms" in row or stamp(row["received_ms"]) <= when + GRACE_MS),
             "INCOMPLETE_OPENING",
         )
     morning = rows[: FILTER - OPEN]
@@ -198,6 +204,7 @@ async def _opening(cut):
         pre_received_ms=rows[-1]["received_ms"],
         vix_bps=_vix(tick),
         vix_ms=tick["ts"],
+        **({"recovery": label} if label else {}),
     )
 
 
@@ -276,6 +283,10 @@ async def frames(cut, states):
             frame = "INVALID_EXPIRY_EVIDENCE"
         results.update(dict.fromkeys(active, frame))
         if "S4" in active and isinstance(frame, dict) and getattr(cut, "local", None) is not None:
+            label = (frame.get("opening") or states.get("S4", {}).get("opening") or {}).get("recovery")
+            if label:
+                frame = dict(frame, recovery=label)
+                results["S4"] = frame
             policy = cut.local["expiry"].get("summary", {}).get("timing_policy")
             if policy:
                 # The shared S3/strict frame is immutable. Only this local copy may use the allowance.

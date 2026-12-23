@@ -2,6 +2,12 @@
 
 All notable changes to AlphaForge Trading Lab.
 
+## Unreleased · 2026-12-23 · ASTRA Phase U
+
+- Follow confirmed NIFTY and SENSEX option signals on the existing live quote feed. Chart cards show bid counts, extrema, gaps and premium level touches. The original decision and the earlier minute observations remain separate.
+- Recover verified signal state after a restart. Local research can warm missing candle history after sign-in or wake, with its true receipt time. Raw bids stay in memory. Recovery history expires with the daily cache.
+- [Activation, limits and rollback](docs/astra/phase-u.md). The new switch defaults off. The approved local release enables observation only.
+
 ## Unreleased · 2026-12-23 · ASTRA chart cards
 
 - Hover a BUY marker or compact signal on the existing charts for strategy, contract, entry reference, stop, targets and trail. Click to pin the [observation or replay card](docs/astra/phase-t.md) and inspect its evidence.

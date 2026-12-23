@@ -243,6 +243,23 @@ test("T displays two targets and the trail on the option scale only and binds to
   expect(series.createPriceLine).toHaveBeenCalledTimes(5);
 });
 
+test("a tick trail at entry preserves the original local BUY marker and click ID", async () => {
+  const instrument = { kind: "option", symbol: "NIFTY", instrument_key: "NSE_FO|170", expiry: "2026-12-22",
+    option_type: "CE", strike: 25000 };
+  const event = { ...instrument, strategy: "S2", side: "CE", id: "s2", signal_id: "s2", kind: "signal",
+    mode: "local_ws_v1", variant: "preopen_cycle_v1" };
+  const point = { time: bars[3].time, price: 90 };
+  const liveSignals = [{ ...point, event }];
+  const liveLifecycle = [{ ...point, event: { kind: "trail", signal_id: event.id, id: event.id + ":tick:2" } }];
+  const onSelectLive = jest.fn();
+  await render({ instrument, liveSignals, liveLifecycle, onSelectLive });
+  expect(createSeriesMarkers.mock.lastCall[1]).toEqual([
+    expect.objectContaining({ id: "astra-live:s2", text: "S2 BUY CE · Prior days + WS", ...point }),
+  ]);
+  mockCharts[0].subscribeClick.mock.lastCall[0]({ hoveredObjectId: "astra-live:s2" });
+  expect(onSelectLive).toHaveBeenCalledWith(event.id);
+});
+
 test("simultaneous CE and PE clicks return both original IDs without choosing or trading a leg", async () => {
   const point = { time: bars[9].time, price: 109.5 };
   const onSelectS5 = jest.fn(), onOrderChange = jest.fn();

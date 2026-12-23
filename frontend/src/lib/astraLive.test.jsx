@@ -6,6 +6,7 @@ import AstraAlerts, { newSignals } from "../components/AstraAlerts";
 import { toast } from "sonner";
 
 jest.mock("./api", () => ({ apiClient: { get: jest.fn() } }));
+jest.mock("./chartStreamBase", () => ({ chartStreamBase: "/market/api" }));
 jest.mock("sonner", () => ({ toast: jest.fn() }));
 jest.mock("react-router-dom", () => ({ useNavigate: jest.fn() }), { virtual: true });
 
@@ -144,4 +145,158 @@ test("two subscribers share one live request, show failures, cancel and pin hist
     jest.useRealTimers();
     delete global.IS_REACT_ACT_ENVIRONMENT;
   }
+});
+
+describe("read-only bid stream", () => {
+  const original = window.EventSource;
+  const http = { ...data, tick_updates: {} };
+  const snapshot = delta => ({ ...query, as_of_ms: stamp + delta, tick_updates: { [id]: { samples: delta } } });
+  const streams = [];
+  let root, chart, journal;
+  function Probe({ ticks = true, scope = query }) {
+    const value = useAstraLive(scope, true, ticks);
+    if (ticks) chart = value;
+    else journal = value;
+    return null;
+  }
+  const advance = ms => act(async () => { jest.advanceTimersByTime(ms); });
+  const send = (frame, source = streams[0]) => source.onmessage({ data: JSON.stringify(frame) });
+  beforeEach(() => {
+    global.IS_REACT_ACT_ENVIRONMENT = true;
+    jest.useFakeTimers();
+    jest.setSystemTime(stamp + 1000);
+    streams.length = 0;
+    window.EventSource = jest.fn(url => {
+      const channel = { url, close: jest.fn() };
+      streams.push(channel);
+      return channel;
+    });
+    root = createRoot(document.createElement("div"));
+    apiClient.get.mockResolvedValue({ data: http });
+  });
+  afterEach(() => {
+    act(() => root.unmount());
+    jest.useRealTimers();
+    if (original === undefined) delete window.EventSource;
+    else window.EventSource = original;
+    delete global.IS_REACT_ACT_ENVIRONMENT;
+  });
+
+  test("two tiles share a connection, coalesce bursts and leave journal reads and identity alone", async () => {
+    await act(async () => root.render(<><Probe ticks={false} /><Probe /><Probe /></>));
+    expect(apiClient.get).toHaveBeenCalledTimes(1);
+    expect(streams.map(s => s.url)).toEqual(["/market/api/option-engine/lab/tick-stream?symbol=SENSEX&session=2026-12-23"]);
+    const initial = journal;
+    send(snapshot(10));
+    send(snapshot(20));
+    send(snapshot(15));
+    expect(chart.tickFrame).toBeFalsy();
+    await advance(200);
+    expect(chart.tickFrame).toEqual(snapshot(20));
+    expect(chart.data).toBe(http);
+    expect(journal).toBe(initial);
+    streams[0].onmessage({ data: "{" });
+    for (const patch of [{ symbol: "NIFTY" }, { session: "2026-12-24" }, { as_of_ms: stamp + 10000 },
+      { tick_updates: null }, { tick_updates: [] }, { as_of_ms: stamp + 19 }]) send({ ...snapshot(30), ...patch });
+    await advance(200);
+    expect(chart.tickFrame).toEqual(snapshot(20));
+    // A late HTTP response must not roll the tick view back or advance the original receipt.
+    apiClient.get.mockResolvedValueOnce({ data: { ...http, ...snapshot(19) } });
+    await act(async () => chart.refresh());
+    expect(chart.tickFrame).toEqual(snapshot(20));
+    expect(chart.data.as_of_ms).toBe(stamp + 19);
+    send(snapshot(25));
+    apiClient.get.mockResolvedValueOnce({ data: { ...http, ...snapshot(35) } });
+    await act(async () => chart.refresh());
+    await advance(200);
+    expect(chart.tickFrame).toBeFalsy();
+    expect(chart.data.tick_updates).toEqual(snapshot(35).tick_updates);
+    await act(async () => root.render(<><Probe ticks={false} /><Probe /></>));
+    expect(streams[0].close).not.toHaveBeenCalled();
+    await act(async () => root.render(<><Probe ticks={false} /></>));
+    expect(streams[0].close).toHaveBeenCalledTimes(1);
+    expect(journal.data.as_of_ms).toBe(stamp + 35);
+  });
+
+  test("disconnect keeps the last observation, HTTP retries normally and old sockets cannot publish", async () => {
+    await act(async () => root.render(<Probe />));
+    send(snapshot(10));
+    await advance(200);
+    act(() => streams[0].onerror());
+    expect(chart.tickDelayed).toBe(true);
+    expect(chart.error).toBe("");
+    expect(streams).toHaveLength(1);
+    send(snapshot(20));
+    await advance(200);
+    expect(chart.tickDelayed).toBe(false);
+    apiClient.get.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => chart.refresh());
+    expect(chart.error).toMatch(/stale/);
+    act(() => { window.dispatchEvent(new Event("offline")); });
+    expect(streams[0].close).toHaveBeenCalledTimes(1);
+    expect(chart.tickFrame).toEqual(snapshot(20));
+    await act(async () => { window.dispatchEvent(new Event("online")); });
+    expect(streams).toHaveLength(2);
+    send(snapshot(50), streams[0]);
+    send(snapshot(40), streams[1]);
+    await advance(200);
+    expect(chart.tickFrame).toEqual(snapshot(40));
+    expect(chart.tickDelayed).toBe(false);
+    expect(chart.error).toBe("");
+    send(snapshot(60), streams[1]);
+    await act(async () => root.render(<Probe scope={{ ...query, as_of_ms: stamp }} />));
+    await advance(5000);
+    expect(streams[1].close).toHaveBeenCalledTimes(1);
+    expect(chart.tickFrame).toBeFalsy();
+    expect(streams).toHaveLength(2);
+    expect(chart.data).toBe(http);
+  });
+
+  test("conserves chart connections until confirmation and releases them after tracking ends", async () => {
+    apiClient.get.mockResolvedValueOnce({ data: { ...http, events: [] } });
+    await act(async () => root.render(<Probe />));
+    expect(streams).toHaveLength(0);
+    await act(async () => chart.refresh());
+    expect(streams).toHaveLength(1);
+    apiClient.get.mockResolvedValueOnce({ data: { ...http, tick_updates: { [id]: { active: false } } } });
+    await act(async () => chart.refresh());
+    expect(streams[0].close).toHaveBeenCalled();
+  });
+
+  test("no socket for ordinary journal, disabled, old, historical or non-current session reads", async () => {
+    await act(async () => root.render(<Probe ticks={false} />));
+    apiClient.get.mockResolvedValueOnce({ data }).mockResolvedValueOnce({ data: { ...http, status: "DISABLED" } });
+    await act(async () => root.render(<Probe key="old" />));
+    await act(async () => chart.refresh());
+    await act(async () => root.render(<Probe scope={{ ...query, as_of_ms: stamp }} />));
+    jest.setSystemTime(stamp + 86400000);
+    await act(async () => root.render(<Probe />));
+    expect(streams).toHaveLength(0);
+  });
+
+  test("a closed stream waits for a valid HTTP read, and turning off tracking cancels pending deliveries", async () => {
+    await act(async () => root.render(<Probe />));
+    const initial = chart;
+    send({ ...snapshot(5), tick_updates: {} });
+    await advance(200);
+    expect(chart).toBe(initial);
+    streams[0].readyState = 2;
+    act(() => streams[0].onerror());
+    expect(streams[0].close).toHaveBeenCalledTimes(1);
+    apiClient.get.mockRejectedValueOnce(new Error("Network unavailable"));
+    await act(async () => chart.refresh());
+    expect(streams).toHaveLength(1);
+    expect(chart.tickDelayed).toBe(true);
+    await act(async () => chart.refresh());
+    expect(streams).toHaveLength(2);
+    act(() => streams[1].onopen());
+    expect(chart.tickDelayed).toBe(false);
+    send(snapshot(50), streams[1]);
+    apiClient.get.mockResolvedValueOnce({ data });
+    await act(async () => chart.refresh());
+    await advance(200);
+    expect(streams[1].close).toHaveBeenCalledTimes(1);
+    expect(chart.tickFrame).toBeNull();
+    expect(chart.data).toBe(data);
+  });
 });

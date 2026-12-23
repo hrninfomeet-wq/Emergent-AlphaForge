@@ -1,0 +1,41 @@
+# Phase U · Live bid tracking and mid-session recovery
+
+**Observation only.** The shared Upstox connection supplies bids for confirmed ASTRA signals on NIFTY and SENSEX. The laptop and backend must be awake, connected and receiving fresh quotes. Keeping a browser open is optional. A touched price is a quote observation. Execution, orders, fills, P&L and alerts are outside this feature.
+
+## What appears on the chart
+
+Reload a previously open tab and leave **ASTRA Live** enabled. Hover a BUY marker or pin the card. **Tick bids** shows the observation count, quote time, last bid, peak and low. The expanded view adds favourable and adverse moves from the reference premium. The index keeps its spot scale. The exact option chart carries premium levels, target and stop touches and the latest trail dot per candle. The original decision, journal ID, entry reference and strategy do not move.
+
+| Indicator | Interpretation |
+| --- | --- |
+| Awaiting bid | The exact decision is registered. No admitted live quote yet. |
+| Observing or Trail raised | An admissible bid was seen. After a gap, the count and reason remain visible. |
+| Bid unavailable or Stale bid | The connection, clock or book is inadequate. Outcomes during the missing period are unknown. |
+| Stop touched | A delivered bid reached or passed the active floor. Processing stops for that ID. |
+| Tracking closed | The dated derivatives session ended. An unobserved end remains a gap. |
+| Sampled bids only | The earlier [Phase T](phase-t.md) series is available separately. It cannot prove the path between samples. |
+
+A target and a stop can occur between redraws. The receiver checks each qualifying update in delivery order, even at one last-trade time. It keeps the target, subsequent trailing change and stop independently. S5 has a trail. S6's structural spot objective remains a spot condition. The watcher applies only the premium rules available from `chart_levels.price_plan` and `simulation`. It cannot infer structural exits or underlying moves from an option bid.
+
+## Activation and boundaries
+
+- `ALPHAFORGE_ASTRA_TICK_WATCH=1` opts in on top of the existing observer, live view and chart watch. It defaults off. Recovery additionally requires the local WebSocket and market-input studies. The separate shadow mode remains off for [O2](phase-o1.md).
+- `journal.append` publishes S5 only after its winning write. `observer` publishes the other strict and local confirmed receipts after commit. An armed setup, a competing write or a second read cannot create a new track. The worker validates the session, symbol, exact token, side, strike, pinned expiry, known time, price plan and tick size.
+- `tick_watch.Watch` attaches one filtered, bounded queue. Changing its filter preserves pending frames. It holds a shared, temporary quote lease across both indices within the market manager's budget and reserve. Releasing it does not cancel another viewer's instruments. This path never starts a socket, renews authentication or enables raw tick persistence.
+- The [Upstox V3 full feed](https://upstox.com/developer/api-documentation/v3/get-market-data-feed/) supplies depth and a frame clock. AlphaForge also records local receipt time. The frame clock is distinct from the last trade and does not establish the time of an exchange order. The initial snapshot, inferred clocks, invalid or crossed books, wrong contracts, pre-decision frames and stale or reversed timestamps cannot trigger a level. The existing exit quote test requires positive two-sided depth, tick alignment and at most two seconds from frame to receipt. The consumer also checks local delay. Identical repeated frame and bid pairs are ignored. Distinct bids in the same millisecond remain ordered.
+- Disconnection, reconnect, backlog loss, invalid data, more than five seconds of silence and restart produce explicit gaps. A new fresh quote can resume observations. A threshold reached during an outage cannot be ruled in or out. After a gap any later touch is the first one **observed**, with incomplete path evidence. Hard power loss can lose uncommitted observations.
+- `GET /api/option-engine/lab/signals` adds `tick_updates` keyed by original ID. `GET /api/option-engine/lab/tick-stream` accepts the current IST session and index. This read-only stream publishes the latest complete view on changes up to four times per second. The chart shares the channel, retains the ordinary HTTP refresh, validates IDs and clocks, and never creates a new decision from a quote. Historical cursors do not subscribe. No client controls tracking.
+
+## Restart and storage
+
+1. Start the app and sign into Upstox if necessary. The worker restores today's verified active IDs and checksummed bid checkpoints. It checks for missed registrations periodically. A mismatched checkpoint fails closed. It never fills a missing path from the warehouse, LTP, a broker snapshot, candles or a different expiry.
+2. `recovery.run` detects a cold start, suspend, a prolonged feed outage or a return of minute receipts. It prefers usable local evidence. It can request [Upstox intraday one-minute candles](https://upstox.com/developer/api-documentation/v3/get-intra-day-candle-data/) after the live capture window for missing closed history. It uses shared admission, one owner per slice, at most two attempts per key in a recovery pass and at most 17 keys per index. These cover spot, front future, up to five strikes on each side and existing pinned constituents. Missing, conflicting, late or incomplete prefixes stay gated.
+3. Local research can use a recovered prefix only for a **subsequent** cut, with actual request and receipt times. The card labels recovered history and replay checks its origin. Strict observations are unchanged. S1 still needs its opening context before 10:15 IST. S2 and S6 need real pre-open selections and any live fields their rules require. S3 needs its expiry sequence. S4 can recover earlier range candles before its filter but still requires timely 13:55 VIX, 14:00 pairing and subsequent continuity. S5 needs its actual opening evidence and complete shortlist. Missing confirmations cannot be recreated after the fact.
+4. The queue retains at most 8,192 pending frames in memory. The consumer drains them continuously and detaches when idle. The worker writes no per-bid files and no new warehouse tape. The existing session cache TTL clears claims and warm-up bars after the later applicable close plus 30 minutes, including on the next database start. TTL removal is asynchronous. This does not remove the warehouse, O2 inputs, broker data, unrelated ticks or signal journals.
+5. `astra_bid_observations` holds one versioned checkpoint per signal with aggregate counts, extremes, gap information, the first observation and threshold transitions. The revision fence retries the identical prefix after an uncertain acknowledgement. Urgent changes are queued for the next save, other updates are batched. Historical views before the final checkpoint show retained evidence only. The complete tick path and intermediate extrema between retained observations cannot be replayed. Storage grows with signals and level changes, not every incoming bid.
+
+## Validation and rollback
+
+The offline checks in `tests/test_astra_tick_u.py` and `tests/test_astra_recovery_u.py` cover both indices, same-millisecond reversals, dated term rejection, the S5 writer, the five shared reducers, quote ownership, crossed books, overflow, restart, late sign-in, a lost acknowledgement, closed sessions, replay and zero trade actions. A synthetic burst of 4,000 valid bids with no threshold changes leaves a single BSON record under 2,000 bytes for each fixture. This is a storage test, not a live throughput claim.
+
+For O2 keep the scheduled checks and dated SENSEX inputs intact. After an actual signal compare the original ID and contract, first fresh bid, extrema, target/trail/stop chronology and gap count on both charts. A quiet strategy cannot establish live touch coverage. Keep earlier minute samples separate. For rollback disable only the tick flag and restart the backend in a planned window, or restore the previous paired release. Preserve journal and observation collections. No data migration is required.

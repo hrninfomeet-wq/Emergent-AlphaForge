@@ -363,13 +363,13 @@ async def run_fields(db):
         await asyncio.sleep(delay)
 
 
-async def prefixes(cut, keys, start=OPEN, *, previous=None, close=None):
-    """A complete series comes from one source. No interpolation or late patching."""
+async def prefixes(cut, keys, start=OPEN, *, previous=None, close=None, sparse=False):
+    """Strict reads require a complete series. Only restart planning requests individual receipts."""
     if not market_inputs() or not keys:
         return {}
     s, stop = (previous, close) if previous else (cut.s, cut.minute)
     archive = previous is not None
-    cache_key = (SOURCE, s.day, start, stop, tuple(sorted(keys)) if archive else None)
+    cache_key = (SOURCE, s.day, start, stop, tuple(sorted(keys)) if archive else None, sparse)
     if cache_key not in cut.cache:
         query = {"_id": {"$gte": _key(s, start + 1, archive), "$lte": _key(s, stop, archive)}}
         docs = await cut.db[BOOKS].find(query).sort("_id", 1).to_list(length=stop - start + 1)
@@ -382,8 +382,11 @@ async def prefixes(cut, keys, start=OPEN, *, previous=None, close=None):
             }
             if set(expected) != set(keys):
                 return {}
-        if len(docs) == stop - start:
+        if sparse or len(docs) == stop - start:
             for m, doc in enumerate(docs, start + 1):
+                if sparse:
+                    m = doc.get("minute")
+                    require(not archive and type(m) is int and start < m <= stop, "INVALID_RECEIPT_SCOPE")
                 end = s.at(m)
                 received = stamp(doc.get("received_ms"))
                 known = stamp(doc.get("master_ms"))
@@ -399,19 +402,23 @@ async def prefixes(cut, keys, start=OPEN, *, previous=None, close=None):
                     and end <= stamp(doc.get("requested_ms")) <= received <= end + GRACE_MS
                     and isinstance(doc.get("bars"), dict)
                 ):
+                    if sparse:
+                        raise MissingEvidence("INVALID_RECEIPT_SCOPE")
                     break
                 if archive and any(doc.get("identities", {}).get(k) != expected[k] for k in keys):
                     break
                 validated.append((end, received, doc["bars"]))
         cut.cache[cache_key] = validated
     docs = cut.cache[cache_key]
-    if len(docs) != stop - start:
+    if not sparse and len(docs) != stop - start:
         return {}
     result = {}
     for key in keys:
         rows = []
         for end, received, bars in docs:
             row = bars.get(key)
+            if sparse and key not in bars:
+                continue
             if not (
                 isinstance(row, dict)
                 and row.get("key") == key
@@ -427,6 +434,8 @@ async def prefixes(cut, keys, start=OPEN, *, previous=None, close=None):
                 <= row["high"]
                 and (key == s.index_key or type(row.get("volume")) is int and 0 < row["volume"] < 10**12)
             ):
+                if sparse:
+                    raise MissingEvidence("INVALID_RECEIPT_BAR")
                 break
             rows.append(row)
         else:

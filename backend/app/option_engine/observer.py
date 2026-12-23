@@ -26,6 +26,7 @@ from .config import (
     preopen_study,
     shadow_enabled,
     shared_enabled,
+    tick_watch_enabled,
 )
 from .coordinator import now_ms
 from .kernel import arbitrate
@@ -385,6 +386,9 @@ async def _observe(db, s, book, clock, now, minute, *, local, source=None, windo
     saved = await commit(db, s, state, packet, local=local, return_step=True, **terms)
     if not saved:
         return False
+    if tick_watch_enabled():
+        from .tick_watch import confirmed
+        confirmed(db, s, saved["result"].get("view_events", []), book)
     if context is not None:
         try:
             from .shadow_store import record
@@ -419,6 +423,9 @@ async def _watch(db, symbol, stream=None):
             retry = now + 5 * MINUTE
             try:
                 book = await asyncio.wait_for(session_book(db, s, now_ms), 20)
+                if tick_watch_enabled():
+                    from .tick_watch import master
+                    master(db, s, book)
             except Exception as exc:
                 reason = str(exc) if isinstance(exc, MissingEvidence) else type(exc).__name__
                 log.warning("ASTRA %s master unavailable (%s)", symbol, reason)
@@ -481,6 +488,12 @@ async def run(db, stream=None):
         jobs.extend(local_ws.run(db, stream, symbol) for symbol in STUDIES)
     if collect_inputs():
         jobs.append(market_inputs.run(db))
+        if tick_watch_enabled() and local_enabled():
+            from . import recovery
+            jobs.append(recovery.run(db, stream))
+    if stream is not None and tick_watch_enabled():
+        from . import tick_watch
+        jobs.append(tick_watch.run(db, stream))
     if os.getenv(field_clocks.SOURCE) and os.getenv(field_clocks.DIRECTORY):
         jobs.append(market_inputs.run_fields(db))
     if stream is not None and expiry_books():

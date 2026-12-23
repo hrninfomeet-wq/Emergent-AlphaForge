@@ -15,6 +15,13 @@
 - [x] Stage the [two dated observation studies](astra/preopen-study.md). On 23 December the isolated rehearsal matched all 15,600 selected prior minutes and exercised both signal directions for S2 and S6. Earlier full regression recorded 8,142 passes and four expected failures. Final focused run passed 625 checks. React passed 426 checks and Node passed 64. The production client compiled.
 - [ ] After renewing Upstox before 08:45 IST, confirm the actual session master, 24 December expiry, both studies and live feed before 09:15. Check S5 at 09:20:10, S1 at 09:30, S6 constituent prefixes, S2 comparison and ranking from 11:00, VIX at 13:55 and S3/S4 books from 14:00. Keep strict and research results separate.
 
+### ASTRA Phase U · Bid tracking and laptop recovery · 23 December 2026
+
+- [x] [Phase U](astra/phase-u.md) tracks fresh, dated bids after confirmed journal writes. It retains compact outcomes, flags offline intervals and warms eligible local research after wake or a late sign-in. Keep the separate Phase T minute measurements and strict O2 receipts unchanged.
+- [x] Exercised NIFTY and SENSEX against synthetic feed and recovery cases, including same-millisecond reversals, lost database acknowledgements, missed openings and an overnight shutdown. Verification logs are outside the checkout in `%LOCALAPPDATA%/AlphaForge/phase-u/verification`.
+- [x] Final host run passed 8,631 tests with four expected Greeks failures. React passed 520 tests, Node passed 64, and the production client compiled. Chrome checked the compiled app on both indices and exact options with synthetic stream updates, plus a narrow viewport. Keep the local release record in `%LOCALAPPDATA%/AlphaForge/releases/20261223-astra-u/RESULTS.md`.
+- [ ] Keep the pre-open checklist above. At a genuine O2 confirmation compare the timestamp and ID on both charts and in the journal. Check **Tick bids**, price extrema, gap count and retained target or stop events. A missed feed interval stays unknown. No confirmation means that live evidence is still pending. Do not start a second recorder, force a signal or change the dated monitor.
+
 ### ASTRA Phase T · Chart signals · 23 December 2026
 
 - [x] `ef08ad6` adds [hover cards, exact option guides and optional bid observations](astra/phase-t.md). Chrome verified both indices and their options on synthetic inputs. The operator subsequently approved a paired rebuild for O2 with ASTRA Live and bid sampling enabled. Keep the dated SENSEX studies, monitor and schedule unchanged.

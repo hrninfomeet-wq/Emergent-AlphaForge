@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pymongo.errors import DuplicateKeyError
 
-from .config import COLLECTION, Session
+from .config import COLLECTION, Session, tick_watch_enabled
 from .kernel import reduce_step
 
 
@@ -26,11 +26,16 @@ async def append(db, session: Session, previous: dict | None, packet: dict) -> b
     if not previous:
         try:
             await journal.insert_one({"_id": session.key, "state": state, "steps": [step]})
-            return True
         except DuplicateKeyError:
             return False
-    update = await journal.update_one(
-        {"_id": session.key, "state.last": previous["last"], "state.done": False},
-        {"$push": {"steps": step}, "$set": {"state": state}},
-    )
-    return update.modified_count == 1
+    else:
+        update = await journal.update_one(
+            {"_id": session.key, "state.last": previous["last"], "state.done": False},
+            {"$push": {"steps": step}, "$set": {"state": state}},
+        )
+        if update.modified_count != 1:
+            return False
+    if tick_watch_enabled() and any(e["kind"] == "signal" for e in events):
+        from .tick_watch import confirmed
+        confirmed(db, session, events)
+    return True

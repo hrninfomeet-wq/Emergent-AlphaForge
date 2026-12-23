@@ -12,7 +12,7 @@ from app.chain_snapshot import CHAIN_SOURCE
 from app.nse_calendar import trading_days_in_range
 from app.session_spec import OPTIONS, session_spec
 
-from . import field_clocks, preopen_study as study, snapshot_rank
+from . import field_clocks, preopen_study as study, recovery_inputs, snapshot_rank
 from .config import GRACE_MS, MINUTE, OPEN, SIDES, Session, preopen_study
 from .evidence import opening_context, option_bar
 from .strategies.directional import SCHEMA, listed_wings, strike_grid
@@ -121,7 +121,9 @@ async def _support_bars(cut, keys):
         ):
             continue
         bars[key].append(_minute(key, end, bar, stamp(bar["available_ms"])))
-    return {**observed, **{k: rows for k, rows in bars.items() if len(rows) == cut.minute - OPEN}}
+    observed.update({k: rows for k, rows in bars.items() if len(rows) == cut.minute - OPEN})
+    observed.update(await recovery_inputs.warm(cut, [k for k in keys if k not in observed]))
+    return observed
 
 
 def _dated_legs(cut, doc, end, terms):
@@ -288,8 +290,13 @@ async def _history(cut, terms):
 
 async def _frames(cut, states):
     s = cut.s
-    require(0 < stamp(cut.master_ms) <= s.at(OPEN), "UNPROVEN_MASTER")
-    future, basket = _support(cut)
+    if recovery_inputs.eligible(cut) and s.at(OPEN) < stamp(cut.master_ms) < cut.end:
+        # A late dated catalogue can support a future S1 cut. It cannot create
+        # a pre-open basket or fix the earlier cycle history for S2 or S6.
+        future, basket = front_future(s, cut.context.get("future")), None
+    else:
+        require(0 < stamp(cut.master_ms) <= s.at(OPEN), "UNPROVEN_MASTER")
+        future, basket = _support(cut)
     terms = [dict(t, strike=_integer(t["strike"])) for t in cut.terms]
     require(terms and all(t["strike"] and _integer(t["tick_paise"]) for t in terms), "MISSING_DATED_TERMS")
     strikes = sorted({t["strike"] for t in terms})
@@ -366,6 +373,7 @@ async def _frames(cut, states):
         )
     try:
         if local is not None:
+            require(cut.master_ms <= s.at(OPEN), "MISSING_PREOPEN_CONTEXT")
             oi = dict(current=sample.get("oi"), prior=local["prior"].get("oi"))
             require(oi["current"], "MISSING_LOCAL_OI")
             require(oi["prior"], "MISSING_PRIOR_LOCAL_OI")
@@ -377,6 +385,12 @@ async def _frames(cut, states):
         result["S2"] = dict(common, cycle=cycle, oi=oi)
     except BAD_INPUT + READ_ERROR as exc:
         result["S2"] = str(exc) if isinstance(exc, MissingEvidence) else "INVALID_CYCLE_OR_OI"
+    if recovery_inputs.eligible(cut):
+        for frame in result.values():
+            if isinstance(frame, dict):
+                label = recovery_inputs.summary(s, cut.master_ms, frame["bars"], cut.end)
+                if label:
+                    frame["recovery"] = label
     return result
 
 

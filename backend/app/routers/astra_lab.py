@@ -76,6 +76,27 @@ async def simulate(request: Request):
     return await run_in_threadpool(compute, data)
 
 
+@api.get("/tick-stream")
+async def tick_stream(symbol: Literal["NIFTY", "SENSEX"], session: str):
+    """Passive view of current-session bids. No connection or subscription side effects."""
+    from fastapi.responses import StreamingResponse
+    from app.option_engine.config import tick_watch_enabled
+    from app.option_engine.tick_watch import messages
+
+    try:
+        s = Session(symbol, session)
+        if s.day != datetime.now(IST).date().isoformat():
+            raise ValueError()
+    except (ValueError, OverflowError, OSError) as exc:
+        raise HTTPException(422, "Current IST session required.") from exc
+    if not tick_watch_enabled():
+        return Response(status_code=204)
+    return StreamingResponse(
+        messages(get_db(), s), media_type="text/event-stream",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
+
+
 @api.get("/signals")
 async def signals(
     response: Response, symbol: Literal["NIFTY", "SENSEX"], session: str, as_of_ms: int | None = None

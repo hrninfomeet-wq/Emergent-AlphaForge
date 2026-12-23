@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-23 — ASTRA Phase U
+
+- Core lesson. Track the bid at the first committed confirmation and keep the decision immutable. An unchanged last-trade time can conceal multiple bid changes. A simulated target, reversal and stop with the same quote millisecond survived on both indices. The existing minute path alone cannot recover their order.
+- Confirmed approach. Filter the existing broadcast locally and lease only confirmed contracts. Test the real normalizer, queued burst, delayed acknowledgement, cancellation and restart with a disposable database. Freeze the pending write across retries so a newer bid cannot turn an uncertain acknowledgement into a duplicate or a permanent revision conflict.
+- Avoid treating an intraday download as timely opening evidence. Preserve its actual receipt and admit it only into a later eligible local evaluation. With no raw tape, historical inspection between checkpoints can show only retained prices and level changes. A later high cannot be projected into an earlier cursor.
+
 ## 2026-12-23 — Phase T alongside O2
 
 - A temporary quote viewer can see a bid that the warehouse never saves. Testing only persisted ticks misses that gap. Passing normalized full-feed frames through the existing local broadcast proved that the chart can observe the bid without adding a broker subscription or changing the other consumer.

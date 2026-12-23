@@ -11,6 +11,7 @@ import AstraReceiptChart from "./AstraReceiptChart";
 import ChartTile from "./ChartTile";
 
 jest.mock("../../lib/api", () => ({ apiClient: { get: jest.fn(), post: jest.fn() } }));
+jest.mock("../../lib/chartStreamBase", () => ({ chartStreamBase: "/api" }));
 jest.mock("./useChartData", () => instrument => ({ instrument, bars: mockBars, positions: [], warnings: [] }));
 jest.mock("./useChartAnalysis", () => ({ __esModule: true, ...jest.requireActual("./useChartAnalysis"),
   default: () => ({ strategyIds: [] }) }));
@@ -190,6 +191,166 @@ test("sampled thresholds require exact contracts, original IDs, their own candle
     { events:[{ ...point, price:114 }] }, { events:[{ ...point, bid:110 }] },
     { events:[{ ...point, quote_ms:when+1 }] }, { events:[{ ...point, decision_ms:when+1 }] }]) {
     expect(watchFor(e,{ [e.id]:{ ...update,...patch } },when).status).toBe("UNAVAILABLE");
+  }
+});
+
+const confirmed = { ...event, details: { recovered_history: true },
+  plan: { entry: 103, entry_basis: "Closed option candle", stop: 93, tick_paise: 5,
+    targets: [{ price: 115, portion_bps: 5000 }], trail: "Protect entry after a partial" } };
+const at = now - 100;
+const touch = { kind: "target", stage: 1, id: event.id + ":tick:1", price: 115, bid: 116,
+  quote_ms: at - 20, received_ms: at - 10, decision_ms: at };
+const trail = { ...touch, kind: "trail", price: 103.1, id: event.id + ":tick:2" };
+const tick = { signal_id: event.id, contract_key: event.contract_key, through_ms: at, samples: 2,
+  last_bid: 116, quote_ms: touch.quote_ms, received_ms: touch.received_ms, high_bid: 116, low_bid: 102,
+  mfe: 13, mae: 1, active: true, gaps: 0, gap_reason: null, status: "OBSERVING", events: [touch, trail] };
+const minute = { ...tick, events: [{ ...touch, id: event.id + ":watch:1" }] };
+const tickData = { ...data, as_of_ms: at, events: [confirmed], chart_updates: { [event.id]: minute },
+  tick_updates: { [event.id]: tick } };
+const projection = (patch, instrument = option, clock = now, scope = params, frame) => liveView(
+  { ...tickData, ...patch }, subject(instrument), scope, mockBars, clock, preferences(), frame);
+const viewed = view => liveModel(confirmed, true, view.updates.get(event.id));
+
+test("ticks replace minute samples per signal, preserve tied target/trail/stop order and bind the original receipt", () => {
+  const stop = { ...touch, id: event.id + ":tick:3", kind: "stop", price: 103.1, bid: 103 };
+  const stopped = { ...tick, samples: 3, last_bid: 103, active: false, status: "STOP_TOUCHED", events: [touch, trail, stop] };
+  const view = projection({ tick_updates: { [event.id]: stopped } });
+  expect(view.lifecycle.map(p => p.event.id)).toEqual([touch.id, trail.id, stop.id]);
+  expect(view.lifecycle.every(p => p.event.signal_id === event.id && p.time === start / 1000)).toBe(true);
+  expect(view.signals).toEqual([{ event: confirmed, price: event.premium, time: start / 1000 }]);
+  expect(viewed(view)).toMatchObject({ trail: 103.1, status: "Stop touched", bids: { high_bid: 116, last_bid: 103 } });
+  expect(viewed(view).note).toContain("Target touched.");
+  expect(viewed(view).note).not.toContain("Sampled");
+  expect(projection({}, index).lifecycle).toEqual([]);
+  expect(viewed(projection({}, index)).bids.low_bid).toBe(102);
+  expect(projection({}, { ...option, option_type: "PE" }).updates.size).toBe(0);
+  const older = projection({ tick_updates: {} });
+  expect(older.lifecycle.map(p => p.event.id)).toEqual([event.id + ":watch:1"]);
+  expect(viewed(older).note).toContain("Sampled bids only.");
+});
+
+test("bad tick annotations cannot replace the signal or fabricate a sample from the other source", () => {
+  for (const patch of [{ signal_id: "other" }, { contract_key: "other" }, { events: minute.events },
+    { events: [trail, trail] }, { through_ms: at + 1 }, { received_ms: at + 1 }, { quote_ms: event.decision_ms },
+    { high_bid: 115 }, { low_bid: 104 }, { mfe: 14 }, { mae: -1 }, { active: 1 }, { active: false }, { gaps: -1 },
+    { last_bid: 115.99 }, { events: [touch, { ...trail, quote_ms: touch.quote_ms - 1 }] },
+    { events: [{ ...touch, quote_ms: at }] }, { samples: 0 }, { events: [touch, { ...trail, price: 92 }] },
+    { status: "UNAVAILABLE" }]) {
+    const view = projection({ tick_updates: { [event.id]: { ...tick, ...patch } } });
+    expect(view.signals[0].event).toBe(confirmed);
+    expect(view.lifecycle).toEqual([]);
+    expect(viewed(view).status).toBe("Tracking unavailable");
+    expect(viewed(view).trail).toBeUndefined();
+    expect(viewed(view).note).not.toContain("Sampled");
+  }
+});
+
+test("multiple trail moves retain every observation and draw one trail dot per candle", () => {
+  const signal = { ...confirmed, strategy: "S5", mode: "strict", plan: { ...confirmed.plan, targets: [] } };
+  const first = { ...trail, id: event.id + ":tick:1", price: 103, bid: 150 };
+  const second = { ...trail, price: 160, bid: 200 };
+  const row = { ...tick, low_bid: 150, high_bid: 200, last_bid: 200, mfe: 97, mae: 0, events: [first, second] };
+  const view = projection({ events: [signal], tick_updates: { [event.id]: row } });
+  const model = liveModel(signal, true, view.updates.get(event.id));
+  expect(model.bids.events).toEqual([first, second]);
+  expect(model.trail).toBe(160);
+  expect(view.lifecycle.map(point => point.price)).toEqual([160]);
+});
+
+test("stream frames advance only the live bid and never cross a historical cursor or an index boundary", () => {
+  const feed = { ...tickData, as_of_ms: at - 1, chart_updates: {}, tick_updates: {} };
+  const frame = { ...params, as_of_ms: at, tick_updates: tickData.tick_updates };
+  const current = projection(feed, option, now, params, frame);
+  expect(current.through).toBe(at - 1);
+  expect(viewed(current).trail).toBe(103.1);
+  expect(projection(feed, option, now, { ...params, as_of_ms: at }, frame).updates.size).toBe(0);
+  expect(projection(feed, option, now, params, { ...frame, symbol: "NIFTY" }).updates.size).toBe(0);
+  expect(projection({}, option, now, { ...params, as_of_ms: at - 1 }).lifecycle).toEqual([]);
+  expect(viewed(projection({}, option, now + 10000, { ...params, as_of_ms: at })).status).toBe("Trail raised");
+});
+
+test("a saved tick row omitted from the active tracker cannot be replaced by a sampled bid", () => {
+  const frame = { ...params, as_of_ms: now, tick_updates: {} };
+  const saved = projection({}, option, now, params, frame);
+  expect(viewed(saved).trail).toBe(103.1);
+  expect(viewed(saved).bids.samples).toBe(2);
+  const unavailable = projection({ tick_updates: { [event.id]: { status: "UNAVAILABLE" } } }, option, now, params, frame);
+  expect(viewed(unavailable).status).toBe("Tracking unavailable");
+  expect(unavailable.lifecycle).toEqual([]);
+});
+
+test("stale, gap, closed and awaiting states distinguish the last verified bid from the current status", () => {
+  const inspect = patch => viewed(projection({ tick_updates: { [event.id]: { ...tick, ...patch } } }));
+  expect(viewed(projection({}, option, tick.received_ms + 5000)).status).toBe("Trail raised");
+  expect(viewed(projection({}, option, tick.received_ms + 5001)).status).toBe("Stale bid");
+  const gap = inspect({ status: "BID_GAP", gaps: 1, gap_reason: "QUOTE_SILENCE" });
+  expect(gap).toMatchObject({ status: "Bid unavailable", trail: 103.1, bids: { last_bid: 116 } });
+  expect(gap.note).toContain("1 bid gap. QUOTE SILENCE.");
+  expect(inspect({ status: "CLOSED", active: false }).status).toBe("Tracking closed");
+  const empty = { samples: 0, quote_ms: null, received_ms: null, last_bid: null, high_bid: null, low_bid: null,
+    mfe: null, mae: null, events: [] };
+  expect(inspect({ ...empty, status: "AWAITING_BID" }).status).toBe("Awaiting bid");
+  expect(inspect({ ...empty, status: "BID_GAP", gaps: 1, gap_reason: "INVALID_BOOK" }).status).toBe("Bid unavailable");
+});
+
+test("a pinned chart displays bid observations and recovery evidence with the original journal and chart links", async () => {
+  apiClient.get.mockResolvedValueOnce({ data: tickData });
+  const trading = { mode: "live", instant: true, requestChange: jest.fn(), prepare: jest.fn(), confirm: jest.fn() };
+  await act(async () => root.render(<ChartTile tile={{ instrument: option, timeframe: "1m", configs: [] }} index={0}
+    now={now} active trading={trading} tradingRows={[]} onData={jest.fn()} onActivate={jest.fn()} />));
+  await act(async () => host.querySelector('[aria-label="ASTRA Live"]').click());
+  await act(async () => host.querySelector("[data-live]").click());
+  const card = host.querySelector('[aria-label="ASTRA signal details"]');
+  for (const text of ["Observation only", "Recovered history", "Tick bids · 2", "Last ₹116.00", "Peak ₹116.00",
+    "Low ₹102.00", "MFE 13.00 pts", "MAE 1.00 pts", "₹103.10", "Quote 10:27:19.880 IST", "No fills assumed."])
+    expect(card.textContent).toContain(text);
+  expect(card.textContent).not.toMatch(/Sampled bids|Entry filled|Simulation only/);
+  expect([...card.querySelectorAll("a")].map(a => a.getAttribute("href"))).toEqual([
+    liveChartUrl(event, "spot"), liveJournalUrl(event)]);
+  expect(mockCanvas.mock.lastCall[0].guideModel.trail).toBe(103.1);
+  expect(apiClient.post).not.toHaveBeenCalled();
+  for (const action of [trading.requestChange, trading.prepare, trading.confirm]) expect(action).not.toHaveBeenCalled();
+});
+
+test("a pinned marker gets its trail between polls, keeps evidence on disconnect and closes with its tile", async () => {
+  const original = window.EventSource;
+  const stream = { close: jest.fn() };
+  window.EventSource = jest.fn(() => stream);
+  jest.useFakeTimers();
+  jest.setSystemTime(now);
+  try {
+    apiClient.get.mockResolvedValueOnce({ data: { ...data, events: [confirmed], tick_updates: {} } });
+    await act(async () => root.render(<ChartTile tile={{ instrument: option, timeframe: "1m", configs: [] }} index={0}
+      now={now} active trading={{}} tradingRows={[]} onData={jest.fn()} onActivate={jest.fn()} />));
+    const toggle = host.querySelector('[aria-label="ASTRA Live"]');
+    await act(async () => toggle.click());
+    await act(async () => host.querySelector("[data-live]").click());
+    const card = host.querySelector('[aria-label="ASTRA signal details"]');
+    expect(card.textContent).toContain("At signal time");
+    const frame = { ...params, as_of_ms: now + 25,
+      tick_updates: { [event.id]: { ...tick, through_ms: now + 10, last_bid: 115.5, samples: 3 } } };
+    act(() => {
+      jest.advanceTimersByTime(30);
+      stream.onmessage({ data: JSON.stringify(frame) });
+      jest.advanceTimersByTime(200);
+    });
+    expect(card.textContent).toContain("Last ₹115.50");
+    expect(card.textContent).toContain("Peak ₹116.00");
+    expect(card.textContent).toContain("Trail raised");
+    expect(mockCanvas.mock.lastCall[0].guideModel.trail).toBe(103.1);
+    expect(mockCanvas.mock.lastCall[0].liveSignals[0].event).toBe(confirmed);
+    act(() => { window.dispatchEvent(new Event("offline")); });
+    expect(card.textContent).toContain("Bid stream interrupted");
+    expect(card.textContent).toContain("Last ₹115.50");
+    await act(async () => toggle.click());
+    expect(host.querySelector('[aria-label="ASTRA signal details"]')).toBeNull();
+    expect(stream.close).toHaveBeenCalledTimes(1);
+    expect(apiClient.get).toHaveBeenCalledTimes(1);
+    expect(apiClient.post).not.toHaveBeenCalled();
+  } finally {
+    jest.useRealTimers();
+    if (original === undefined) delete window.EventSource;
+    else window.EventSource = original;
   }
 });
 

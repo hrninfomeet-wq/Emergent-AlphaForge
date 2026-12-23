@@ -16,7 +16,7 @@ export const optionMatches = (event, contract) => event.instrument_key === contr
 // useAstraLive validates scope, event shape, unique IDs, dates and venue on receipt.
 // Project only the decision's own observation. An adjacent candle, a new quote or a
 // matching strike in a different expiry cannot establish the original chart point.
-export function liveView(data, subject, scope, bars, now, prefs) {
+export function liveView(data, subject, scope, bars, now, prefs, tickFrame, tickDelayed = false) {
   const blank = message => ({ signals: [], message });
   if (!subject || !scope) return blank("Waiting for a chart time.");
   if (!data || data.symbol !== scope.symbol || data.symbol !== subject.symbol || data.session !== scope.session)
@@ -38,16 +38,38 @@ export function liveView(data, subject, scope, bars, now, prefs) {
   }
   signals.sort((a, b) => a.event.decision_ms - b.event.decision_ms);
   const through = Math.min(data.as_of_ms, cutoff);
+  // A stream frame is only bid evidence. It cannot introduce a receipt,
+  // move the observation cursor or replace a historical snapshot.
+  const streaming = scope.as_of_ms == null && tickFrame?.symbol === scope.symbol &&
+    tickFrame.session === scope.session && tickFrame.as_of_ms > data.as_of_ms &&
+    tickFrame.as_of_ms <= cutoff && tickFrame.tick_updates;
   const updates = new Map(), lifecycle = [];
-  if (data.chart_updates) {
+  if (data.chart_updates || data.tick_updates || streaming) {
     for (const { event } of signals) {
-      const update = watchFor(event, data.chart_updates, through);
+      // The stream contains active trackers. HTTP may also hold saved or
+      // unavailable rows. Never bridge missing tick evidence with a minute sample.
+      const live = streaming && Object.hasOwn(streaming, event.id);
+      const ticks = live || (data.tick_updates && Object.hasOwn(data.tick_updates, event.id));
+      const update = ticks ? watchFor(event, live ? streaming : data.tick_updates, live ? tickFrame.as_of_ms : through, true)
+        : watchFor(event, data.chart_updates, through);
       if (!update) continue;
+      if (ticks && update.active && scope.as_of_ms == null) {
+        update.delayed = tickDelayed;
+        update.stale = update.received_ms != null && now - update.received_ms > 5000;
+      }
       updates.set(event.id, update);
       if (!subject.option) continue;
+      let trailIndex;
       for (const mark of update.events) {
         const time = Math.floor(mark.decision_ms / step) * step / 1000;
-        if (times.has(time)) lifecycle.push({ time, price: mark.price, event: { ...mark, signal_id: event.id } });
+        if (!times.has(time)) continue;
+        const point = { time, price: mark.price, event: { ...mark, signal_id: event.id } };
+        // Keep all touches and the last trail dot per candle, even on a fast tape.
+        if (ticks && mark.kind === "trail") {
+          if (lifecycle[trailIndex]?.time === time) { lifecycle[trailIndex] = point; continue; }
+          trailIndex = lifecycle.length;
+        }
+        lifecycle.push(point);
       }
     }
   }
@@ -68,9 +90,11 @@ export function useLiveOverlay(subject, bars, now, replay, historyCandle) {
   const [prefs] = useAstraPreferences();
   const scope = enabled && s5Window(subject, now, replay, historyCandle);
   const expired = scope && subject.option && subject.expiry < scope.session;
-  const { data, loading, error, refresh } = useAstraLive(scope || {}, !!scope && !expired);
+  const { data, loading, error, refresh, tickFrame, tickDelayed } = useAstraLive(scope || {}, !!scope && !expired, true);
+  // The tile's clock runs once per second. A bid can arrive between renders.
+  const clock = data?.tick_updates && scope && scope.as_of_ms == null ? Date.now() : now;
   const view = expired ? { signals: [], message: "Option expired before this session." }
-    : liveView(data, subject, scope, bars, now, prefs);
+    : liveView(data, subject, scope, bars, clock, prefs, tickFrame, tickDelayed);
   const focus = hovered ?? selected;
   const choices = Array.isArray(focus) && view.signals.filter(row => focus.includes(row.event.id));
   const detail = view.signals.find(row => row.event.id === focus)?.event;

@@ -19,7 +19,7 @@ function Level({ label, value, color }) {
 function Evidence({ event: e }) {
   const trigger = e.trigger ?? e.details?.trigger;
   const facts = Object.entries(e.details || {}).filter(([key, value]) =>
-    !["premium_basis", "spot_target", "trigger"].includes(key) &&
+    !["premium_basis", "spot_target", "trigger", "recovered_history"].includes(key) &&
     (Number.isFinite(value) || typeof value === "boolean" || typeof value === "string"));
   return <details key={e.id} className="text-[11px]">
     <summary className="cursor-pointer text-blue-200">Why? {reasonText(e.reason)}</summary>
@@ -33,9 +33,32 @@ function Evidence({ event: e }) {
   </details>;
 }
 
+function BidSummary({ bids, preview }) {
+  const caution = bids.stale || bids.delayed || ["BID_GAP", "UNAVAILABLE"].includes(bids.status);
+  return <div aria-label="Tick bid observations" className="space-y-0.5 text-[11px]">
+    <div className="flex flex-wrap justify-between gap-x-2">
+      <strong className={caution ? "text-amber-200" : "text-blue-200"}>
+        Tick bids{Number.isSafeInteger(bids.samples) && " · " + bids.samples.toLocaleString("en-IN")}
+      </strong>
+      {validMs(bids.quote_ms) && <span>Quote {stamp(bids.quote_ms, true)}</span>}
+    </div>
+    {bids.samples > 0 && <>
+      <div className="flex flex-wrap justify-between gap-x-2">
+        <span>Last <b className={caution ? "text-amber-200" : "text-slate-50"}>{rupees(bids.last_bid)}</b></span>
+        <span>Peak <b className="text-emerald-300">{rupees(bids.high_bid)}</b></span>
+        <span>Low <b className="text-rose-300">{rupees(bids.low_bid)}</b></span>
+      </div>
+      {!preview && <div className="flex flex-wrap justify-between gap-x-2 text-slate-400">
+        <span title="Maximum favourable move above the entry reference">MFE {priceText(bids.mfe)} pts</span>
+        <span title="Maximum adverse move below the entry reference">MAE {priceText(bids.mae)} pts</span>
+      </div>}
+    </>}
+  </div>;
+}
+
 export default function AstraSignalCard({ model, onClose }) {
   const { event: e, replay, synthetic, option, entry, basis, stop, targets = [], trail,
-    trailRule, spotTarget, indicative, status, lastUpdate, note, links = [] } = model;
+    trailRule, spotTarget, indicative, status, lastUpdate, note, bids, links = [] } = model;
   const conflict = e.arbitration === "SIDE_CONFLICT" || e.reason === "SIDE_CONFLICT";
   const signal = e.kind === "signal" && !conflict;
   const stage = e.kind !== "signal" ? readable(e.kind) : conflict ? "Conflict" : "BUY";
@@ -68,6 +91,8 @@ export default function AstraSignalCard({ model, onClose }) {
       <span className="flex items-center gap-1"><Clock3 size={12} aria-hidden="true" />{stamp(e.decision_ms)}</span>
       <span className={replay || e.mode === "local_ws_v1" ? "text-amber-200" : "text-blue-200"}>{source}</span>
     </div>
+    {!replay && e.mode === "local_ws_v1" && e.details?.recovered_history === true &&
+      <p className="text-[11px] text-amber-200">Recovered history</p>}
     <div className="my-1.5 flex flex-wrap justify-between gap-x-2 rounded bg-[#1b2a40] px-2 py-1.5 text-[11px]">
       <span>Spot <b className={option ? "text-slate-100" : "text-blue-200"}>{points(e.spot)}</b></span>
       <span>Premium <b className={option ? "text-blue-200" : "text-slate-100"}>{rupees(e.premium)}</b></span>
@@ -90,6 +115,7 @@ export default function AstraSignalCard({ model, onClose }) {
       {trailRule && <p className="mt-0.5 text-[11px] text-slate-400">{trailRule}</p>}
     </>}
     <div className="mt-1.5 space-y-0.5 border-t border-slate-700 pt-1.5">
+      {signal && !replay && bids && <BidSummary bids={bids} preview={model.preview} />}
       <div className="flex flex-wrap justify-between gap-x-2">
         <strong className="text-slate-100">{status}</strong>
         {validMs(lastUpdate) && <span className="text-[11px]">{stamp(lastUpdate, true)}</span>}

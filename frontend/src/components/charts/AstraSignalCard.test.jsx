@@ -96,6 +96,15 @@ test("S5 names the trailing exit instead of inventing a premium target", () => {
   expect(card.textContent).toContain("BUY PE");
 });
 
+test("the recovered history label applies only to a local observation carrying explicit evidence", () => {
+  const recovered = { ...event, details: { recovered_history: true } };
+  const local = { ...recovered, mode: "local_ws_v1" };
+  expect(render({ event: local }).textContent.match(/Recovered history/gi)).toHaveLength(1);
+  expect(render({ event: recovered }).textContent).not.toMatch(/Recovered history/i);
+  expect(render({ event: local, replay: true }).textContent).not.toMatch(/Recovered history/i);
+  expect(render({ event: { ...local, details: { recovered_history: false } } }).textContent).not.toMatch(/Recovered history/i);
+});
+
 test("keeps threshold precision and resets expanded evidence when the receipt changes", () => {
   const card = render({ event: { ...event, strategy: "S5", details: { trigger: 102.075 } } });
   act(() => card.querySelector("summary").click());

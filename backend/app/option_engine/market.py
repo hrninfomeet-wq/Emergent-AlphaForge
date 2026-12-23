@@ -179,6 +179,19 @@ class MarketCut:
         if observed:
             self.cache["spot"] = observed[s.index_key]
             return self.cache["spot"]
+        try:
+            return await self._warehouse_spot()
+        except MissingEvidence:
+            from .recovery_inputs import warm
+
+            recovered = await warm(self, [s.index_key])
+            if not recovered:
+                raise
+            self.cache["spot"] = recovered[s.index_key]
+            return self.cache["spot"]
+
+    async def _warehouse_spot(self):
+        s = self.s
         query = {"instrument": s.symbol, "ts": {"$gte": s.at(OPEN), "$lt": self.end}}
         rows = await self.db.candles_1m.find(query).sort("ts", 1).to_list(length=self.minute - OPEN + 1)
         require(len(rows) == self.minute - OPEN, "INCOMPLETE_SPOT_PREFIX")
@@ -231,7 +244,12 @@ class MarketCut:
                 result[key].append(dict(bar, volume=int(row["volume"])))
             except MissingEvidence:
                 result.pop(key)
-        return {**observed, **{k: rows for k, rows in result.items() if len(rows) == n}}
+        observed.update({k: rows for k, rows in result.items() if len(rows) == n})
+        if start == OPEN:
+            from .recovery_inputs import warm
+
+            observed.update(await warm(self, [k for k in keys if k not in observed]))
+        return observed
 
     async def chain(self):
         if "chain" not in self.cache:
