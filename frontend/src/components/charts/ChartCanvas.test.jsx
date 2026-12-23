@@ -162,7 +162,8 @@ test("ASTRA and observer markers cannot select each other's receipts or change a
   createSeriesMarkers.mockReset();
 });
 
-test.each([["S6", "fixed_cash_v1", "Fixed NSE cash"], ["S2", "preopen_cycle_v1", "Prior days + WS"]])(
+test.each([["S6", "fixed_cash_v1", "Fixed NSE cash"], ["S6", "daily_cash_v1", "Daily NSE cash"],
+  ["S2", "preopen_cycle_v1", "Prior days + WS"]])(
   "%s local chart markers label the evidence source", async (strategy, variant, label) => {
     const event = { id: "local", mode: "local_ws_v1", kind: "signal", strategy, variant, side: "CE" };
     await render({ liveSignals: [{ event, time: bars[9].time, price: 109.5 }] });

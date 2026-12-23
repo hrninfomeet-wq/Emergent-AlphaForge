@@ -29,7 +29,7 @@ from .coordinator import now_ms
 from .kernel import arbitrate
 from .market import MarketCut, session_book
 from .policy import ARMS, WINDOWS, blocked, settings
-from .preopen_study import VARIANTS
+from .preopen_study import VARIANTS, valid_variant
 from .replay import snapshot
 from .strategies import directional, expiry
 from .terms import MissingEvidence, require
@@ -143,8 +143,9 @@ async def collect(db, s, minute, previous, book, now, *, local=None, source=None
         context = await _context(db, s, labels_only=bool(minute % 5))
         if context and context.get("expiry") == book["expiry"]:
             for name, part in (("S2", "cycle"), ("S6", "basket")):
-                if (context.get(part) or {}).get("variant") == VARIANTS[name]:
-                    variants[name] = VARIANTS[name]
+                value = (context.get(part) or {}).get("variant")
+                if valid_variant(name, value, s.symbol):
+                    variants[name] = value
         if variants:
             local["variants"] = variants
     names = _names(local is not None, variants)
@@ -203,7 +204,7 @@ def reduce(s, old, packet, *, local=False):
     states, statuses, signals = {}, {}, []
     variants = packet.get("variants", {})
     require(isinstance(variants, dict) and (not variants or local and all(
-        name in VARIANTS and value == VARIANTS[name] for name, value in variants.items()
+        valid_variant(name, value, s.symbol) for name, value in variants.items()
     )), "INVALID_STUDY_VARIANT")
     for name in _names(local, variants):
         frame = packet["inputs"][name]
@@ -411,10 +412,14 @@ async def run(db, stream=None):
     import os
 
     from . import field_clocks, market_inputs
-    from .config import expiry_books, market_inputs as collect_inputs
+    from .config import daily_enabled, expiry_books, market_inputs as collect_inputs
     from .maintenance import maintain
 
     jobs = [maintain(db)]
+    if daily_enabled():
+        from . import daily
+
+        jobs.append(daily.run(db))
     if stream is not None and local_enabled():
         jobs.extend(local_ws.run(db, stream, symbol) for symbol in STUDIES)
     if collect_inputs():

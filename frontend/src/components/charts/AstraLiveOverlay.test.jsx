@@ -114,7 +114,8 @@ const open = async (view = "option", mutate) => {
   mutate?.(query);
   await act(async () => root.render(<AstraReceiptChart query={query} />));
 };
-test.each([["S6", "fixed_cash_v1", "Fixed NSE cash"], ["S2", "preopen_cycle_v1", "Prior days + WS"]])(
+test.each([["S6", "fixed_cash_v1", "Fixed NSE cash"], ["S6", "daily_cash_v1", "Daily NSE cash"],
+  ["S2", "preopen_cycle_v1", "Prior days + WS"]])(
   "%s receipt charts preserve the variant and exact dated BSE option", async (strategy, variant, label) => {
     const row = { ...event, strategy, variant };
     apiClient.get.mockResolvedValueOnce({ data: { ...data, events: [row] } });

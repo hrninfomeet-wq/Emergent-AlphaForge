@@ -55,6 +55,9 @@ const change = (field, value) => act(async () => {
   field.dispatchEvent(new Event("change", { bubbles: true }));
 });
 const scopeLink = e => scope + encodeURIComponent(e.id);
+const prepTime = Date.parse(session + "T08:55:20.129+05:30");
+const prepared = { status: "PINNED", checked_ms: prepTime, master: "READY", upstox: "SESSION_PRESENT",
+  cycle: "PINNED", basket: "PINNED", cycle_keys: 10, prior_sessions: 3, member_count: 5 };
 const response = symbol => ({
   refresh, error: "", loading: false,
   data: {
@@ -120,6 +123,77 @@ test("local variants are searchable and do not make the strict cycle or basket a
   expect(labelled("Selected live observation").textContent).toContain("Study · Fixed NSE cash");
   await change(labelled("Search observations"), "prior days");
   expect(rows()).toEqual([expect.stringContaining("Study · Prior days + WS")]);
+});
+
+test("daily prep distinguishes pinned inputs from live checks and strict readiness on both indices", async () => {
+  const nifty = responses.NIFTY.data;
+  const sensex = responses.SENSEX.data;
+  Object.assign(nifty.readiness, { daily: prepared, preopen_cycle: true, fixed_cash: true, daily_cash: true });
+  const receipt = { ...signal, strategy: "S6", variant: "daily_cash_v1", id: "today", signal_id: "today" };
+  nifty.events = [receipt];
+  nifty.decisions = [receipt];
+  Object.assign(sensex, { as_of_ms: prepTime + 60000, coverage: null, decisions: [], events: [] });
+  Object.assign(sensex.readiness, { daily: { ...prepared, status: "PARTIAL", cycle: "MISSING_PRIOR_EXPIRY",
+    cycle_keys: 0, prior_sessions: 0, next_retry_ms: prepTime + 120000 }, preopen_cycle: false, fixed_cash: true, daily_cash: true });
+  await mount(scopeLink(receipt));
+  expect(labelled("Selected live observation").textContent).toContain("Study · Daily NSE cash");
+  const summary = labelled("NIFTY coverage and gates");
+  expect(summary.textContent).toContain("Daily prep · Prepared");
+  expect(summary.textContent).toContain("Checked 08:55:20.129 IST");
+  const body = labelled("NIFTY daily preparation");
+  for (const value of ["Contracts · Ready", "Upstox · Signed in at last check", "Contracts 10", "Prior sessions 3", "Members 5",
+    "require fresh live data"]) expect(body.textContent).toContain(value);
+  expect(body.querySelector("button, a")).toBeNull();
+  expect(summary.parentElement.textContent).toContain("Strict cycle missing · Strict basket missing");
+  expect(summary.parentElement.textContent).toContain("S6 · Daily NSE cash available");
+  const second = labelled("SENSEX coverage and gates");
+  expect(second.textContent).toContain("Daily prep · Partially prepared");
+  expect(second.parentElement.textContent).toContain("S6 · Daily NSE cash available");
+  expect(second.parentElement.textContent).not.toContain("Fixed NSE cash");
+  expect(second.parentElement.textContent).toContain("S2 · Prior days + WS missing");
+  expect(second.parentElement.textContent).toContain("Check the previous expiry");
+  expect(second.parentElement.textContent).toContain("Prior sessions 0");
+  expect(second.parentElement.textContent).toContain("Next retry 08:57:20.129 IST");
+});
+
+test.each([["WAITING", "Waiting"], ["PREPARING", "Preparing"], ["BLOCKED", "Blocked"], ["MISSED", "Preparation window missed"]])(
+  "%s shows the preparation state without implying that live evidence exists", async (status, label) => {
+    responses.NIFTY.data.readiness.daily = { status, checked_ms: status === "WAITING" ? null : stamp,
+      upstox: "AUTH_REQUIRED", master: "NOT_STARTED", cycle: "NOT_STARTED", basket: "NOT_STARTED",
+      cycle_keys: 0, member_count: 0, prior_sessions: 0, next_retry_ms: stamp + 30000 };
+    await mount(scopeLink(signal));
+    expect(labelled("NIFTY coverage and gates").textContent).toContain("Daily prep · " + label);
+    const prep = labelled("NIFTY daily preparation");
+    expect(prep.textContent).toContain("Upstox · Sign-in required");
+    expect(prep.textContent).toContain("S6 basket · Not started");
+    expect(prep.textContent).not.toContain("Next retry");
+    expect(labelled("SENSEX daily preparation")).toBeNull();
+  });
+
+test("missing temporary checks do not imply a missed opening", async () => {
+  responses.NIFTY.data.readiness.daily = { status: "UNAVAILABLE" };
+  await mount(scopeLink(signal));
+  const summary = labelled("NIFTY coverage and gates").parentElement.textContent;
+  expect(summary).toContain("No saved check");
+  expect(summary).not.toContain("Preparation window missed");
+  expect(summary).not.toContain("Checked ");
+});
+
+test("a partial daily record cannot relabel the existing fixed SENSEX basket", async () => {
+  Object.assign(responses.SENSEX.data.readiness, { daily: { ...prepared, status: "PARTIAL",
+    basket: "NOT_STARTED", member_count: 0 }, daily_cash: false, fixed_cash: true });
+  await mount(scopeLink(signal));
+  const text = labelled("SENSEX coverage and gates").parentElement.textContent;
+  expect(text).toContain("S6 · Fixed NSE cash available");
+  expect(text).toContain("S6 · Daily NSE cash missing");
+});
+
+test("out-of-session and future prep records cannot fill the selected day's status", async () => {
+  responses.NIFTY.data.readiness.daily = { ...prepared, checked_ms: stamp - 86400000 };
+  responses.SENSEX.data.readiness.daily = { ...prepared, checked_ms: stamp + 60001 };
+  await mount(scopeLink(signal));
+  expect(host.textContent).not.toContain("Daily prep");
+  expect(labelled("Selected live observation").textContent).toContain(localId);
 });
 
 test("identical contracts across modes retain their own ID, exact decision time, and symbol when opening charts", async () => {

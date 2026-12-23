@@ -162,13 +162,17 @@ def test_no_broker_order_paper_or_runtime_imports_in_observer():
                 assert node.module in allowed
                 if node.module == "app.shadow_market":
                     assert path.name == "market.py"
-                    assert {n.name for n in node.names} == {"MASTER", "VENUES", "_public", "_contracts"}
+                    assert {n.name for n in node.names} == {
+                        "MASTER", "VENUES", "_public", "_contracts", "_membership",
+                        "NIFTY_ARCHIVE", "NIFTY_LIST", "SENSEX_LIST", "SENSEX_CHECK",
+                    }
                 if node.module == "app.option_costs":
                     assert path.name == "simulation.py"
                     assert {n.name for n in node.names} == {"cost_config_for_exchange", "round_trip_charges"}
                 if node.module == "app.upstox_client":
                     assert {n.name for n in node.names} <= {"_authenticated_get","_base_url","normalize_option_contracts",
-                                                          "market_read_pressure","MarketRateLimit"}
+                                                          "market_read_pressure","MarketRateLimit",
+                                                          "get_connection_status"}
             if isinstance(node,ast.Import):
                 assert all(not n.name.startswith("app") for n in node.names)
             if isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute):

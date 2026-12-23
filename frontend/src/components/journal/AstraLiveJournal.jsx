@@ -37,6 +37,44 @@ const reasons = {
 const reason = value => typeof value === "string"
   ? (Object.hasOwn(reasons, value) ? reasons[value] : reasonText(value)) : "—";
 
+const prepStatuses = {
+  WAITING: "Waiting", PREPARING: "Preparing", BLOCKED: "Blocked",
+  PARTIAL: "Partially prepared", PINNED: "Prepared", MISSED: "Preparation window missed",
+  UNAVAILABLE: "No saved check",
+};
+const prepReasons = {
+  PINNED: "Pinned", READY: "Ready", NOT_STARTED: "Not started",
+  SESSION_PRESENT: "Signed in at last check", AUTH_UNAVAILABLE: "Sign-in check unavailable",
+  AUTH_REQUIRED: "Sign-in required", MISSING_PRIOR_EXPIRY: "Check the previous expiry in the contract calendar",
+};
+const prepReason = code => typeof code === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(code)
+  ? (Object.hasOwn(prepReasons, code) ? prepReasons[code] : reason(code)) : "—";
+
+function dailyPreparation(prep, session, asOf) {
+  if (typeof prep?.status !== "string" || !Object.hasOwn(prepStatuses, prep.status)) return null;
+  if (prep.checked_ms == null && ["WAITING", "UNAVAILABLE", "BLOCKED"].includes(prep.status)) return prep;
+  return Number.isSafeInteger(prep.checked_ms) && prep.checked_ms <= asOf && journalDay(prep.checked_ms) === session ? prep : null;
+}
+
+function DailyPreparation({ symbol, daily, asOf, session }) {
+  if (daily.status === "UNAVAILABLE") return <p className="text-muted-foreground">
+    No preparation check is available for this session. Temporary checks expire after the close.
+  </p>;
+  const retry = daily.next_retry_ms;
+  const scheduled = Number.isSafeInteger(retry) && retry > asOf && retry - asOf < 86400000 &&
+    journalDay(retry) === session && !["PINNED", "MISSED"].includes(daily.status);
+  return <section aria-label={symbol + " daily preparation"} className="space-y-1 rounded-md bg-muted/40 p-2">
+    <p>Contracts · {prepReason(daily.master)} <span className="ml-3">Upstox · {prepReason(daily.upstox)}</span></p>
+    <p>S2 cycle · {prepReason(daily.cycle)}
+      {count(daily.cycle_keys) && <span> · Contracts {daily.cycle_keys}</span>}
+      {count(daily.prior_sessions) && <span> · Prior sessions {daily.prior_sessions}</span>}</p>
+    <p>S6 basket · {prepReason(daily.basket)}
+      {count(daily.member_count) && <span> · Members {daily.member_count}</span>}</p>
+    {scheduled && <p className="font-mono">Next retry {stamp(retry)} IST</p>}
+    <p className="text-muted-foreground">Signals still require fresh live data and strategy checks.</p>
+  </section>;
+}
+
 function Choices({ title, options, labels, values, onChange, names }) {
   return <div role="group" aria-label={title} className="flex flex-wrap items-center gap-1">
     <span className="mr-1 text-muted-foreground">{title}</span>
@@ -108,6 +146,7 @@ function Coverage({ symbol, feed, session }) {
       : loading ? "Loading observations…" : data?.status === "DISABLED" ? "Observations disabled." : "Awaiting observations."}</span>
   </div>;
   const { coverage, readiness: ready, decisions, expiry } = data;
+  const daily = dailyPreparation(ready?.daily, session, data.as_of_ms);
   const c = coverage && journalDay(coverage.as_of_ms) === session && coverage.as_of_ms <= data.as_of_ms ? coverage : null;
   const missing = c && ["oi", "delta"].some(k => !count(c[k + "_seen"]) || c[k + "_seen"] < c.listed ||
     !count(c[k + "_ce"]) || !count(c[k + "_pe"]) || c[k + "_ce"] + c[k + "_pe"] < c.listed);
@@ -117,6 +156,12 @@ function Coverage({ symbol, feed, session }) {
       <strong className="mr-2">{symbol}</strong>
       <span className="text-muted-foreground">{expiry ? "Expiry " + expiry : "Expiry unavailable"}</span>
       {expiry && expiry === session && <span className="ml-2 rounded bg-primary/10 px-1 text-primary">0 DTE</span>}
+      {daily && <div className="mt-2 flex flex-wrap items-baseline gap-x-2">
+        <strong className={["BLOCKED", "PARTIAL", "MISSED"].includes(daily.status) ? "text-warning" : ""}>
+          Daily prep · {prepStatuses[daily.status]}
+        </strong>
+        {daily.checked_ms != null && <span className="text-muted-foreground">Checked {stamp(daily.checked_ms)} IST</span>}
+      </div>}
       {error && <span role="status" className="mt-1 block text-warning">Read failed. Showing the last verified result through {stamp(data.as_of_ms)} IST.</span>}
       {data.view_gaps?.length > 0 && <span role="status" className="mt-1 block text-warning">
         Some chart annotations are unavailable ({[...new Set(data.view_gaps.map(g => g.strategy))].join(", ")}). Check the shared decisions.
@@ -135,6 +180,7 @@ function Coverage({ symbol, feed, session }) {
       </div>
     </summary>
     <div className="space-y-2 border-t border-border p-3">
+      {daily && <DailyPreparation symbol={symbol} daily={daily} session={session} asOf={data.as_of_ms} />}
       {c && <table className="w-full text-right tabular-nums [&_th]:font-medium" aria-label={symbol + " field coverage"}>
         <thead><tr><th className="text-left">Field</th><th>CE repeated</th><th>PE repeated</th><th>Changed</th></tr></thead>
         <tbody>{[["oi","OI"],["delta","Delta"]].map(([key, title]) =>
@@ -156,7 +202,10 @@ function Coverage({ symbol, feed, session }) {
         {typeof ready.preopen_cycle === "boolean" && <p>
           S2 · Prior days + WS {availability(ready.preopen_cycle)} · Closed prior sessions, REST chain OI ranking and WebSocket changes.
         </p>}
-        {symbol === "SENSEX" && typeof ready.fixed_cash === "boolean" && <p>
+        {typeof ready.daily_cash === "boolean" && <p>
+          S6 · Daily NSE cash {availability(ready.daily_cash)} · Requires membership verified by ISIN for this session.
+        </p>}
+        {ready.daily_cash !== true && symbol === "SENSEX" && typeof ready.fixed_cash === "boolean" && <p>
           S6 · Fixed NSE cash {availability(ready.fixed_cash)} · Same-session quotes for five configured SENSEX companies matched by ISIN.
         </p>}
         {Array.isArray(ready.notes) && ready.notes.filter(note => typeof note === "string").map(note =>

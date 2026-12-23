@@ -30,15 +30,8 @@ def _integer(value):
     return 0
 
 
-def _support(cut):
-    s, ctx = cut.s, cut.context
-    require(
-        isinstance(ctx, dict)
-        and (ctx.get("symbol"), ctx.get("session"), ctx.get("expiry")) == (s.symbol, s.day, cut.expiry)
-        and 0 < stamp(ctx.get("known_ms")) <= s.at(OPEN),
-        "MISSING_PREOPEN_CONTEXT",
-    )
-    future = ctx.get("future") or {}
+def front_future(s, future):
+    future = future or {}
     token = future.get("instrument_key", "")
     require(
         future.get("symbol") == s.symbol
@@ -50,10 +43,22 @@ def _support(cut):
         and future.get("contract_key") == token + "|" + future["expiry"],
         "MISSING_FRONT_FUTURE",
     )
+    return future
+
+
+def _support(cut):
+    s, ctx = cut.s, cut.context
+    require(
+        isinstance(ctx, dict)
+        and (ctx.get("symbol"), ctx.get("session"), ctx.get("expiry")) == (s.symbol, s.day, cut.expiry)
+        and 0 < stamp(ctx.get("known_ms")) <= s.at(OPEN),
+        "MISSING_PREOPEN_CONTEXT",
+    )
+    future = front_future(s, ctx.get("future"))
     basket = ctx.get("basket")
     if isinstance(basket, dict):
         keys = basket.get("keys")
-        if (basket.get("variant") == study.CASH and getattr(cut, "local", None) is not None
+        if (basket.get("variant") in study.CASH_VARIANTS and getattr(cut, "local", None) is not None
                 and preopen_study() and basket.get("symbol") == s.symbol and basket.get("session") == s.day
                 and 0 < stamp(basket.get("known_ms")) <= stamp(ctx["known_ms"])):
             study.fixed_keys(s, basket)
@@ -233,7 +238,11 @@ async def _history(cut, terms):
     if cycle.get("schema"):
         result["provenance"] = {k: cycle.get(k) for k in
                                 ("schema", "source", "version", "published_ms", "received_ms", "keys")}
-    if len(days) == 1:
+    local_cycle = (cycle.get("variant") == study.CYCLE and getattr(cut, "local", None) is not None
+                   and preopen_study())
+    require(cycle.get("variant") != study.CYCLE or cycle.get("version") != study.DAILY_CYCLE_VERSION
+            or local_cycle, "MISSING_STRICT_CYCLE")
+    if len(days) == 1 and not local_cycle:
         return result
     keys = cycle.get("keys")
     lookup = {t["contract_key"]: t for t in terms}
@@ -244,8 +253,7 @@ async def _history(cut, terms):
         and all(key in lookup for key in keys),
         "MISSING_CYCLE_KEYS",
     )
-    if (cycle.get("variant") == study.CYCLE and getattr(cut, "local", None) is not None
-            and preopen_study()):
+    if local_cycle:
         frozen = cycle.get("frozen")
         require(isinstance(frozen, dict) and sorted(frozen) == days[:-1]
                 and all(set(series) == set(keys) for series in frozen.values()), "ANCHOR_INCOMPLETE")

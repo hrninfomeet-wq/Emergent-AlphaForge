@@ -248,7 +248,7 @@ def _s6(cut, state, old):
     basket = cut.frame["basket"]
     members = basket["keys"]
     venue = cut.s.study.segment[:3]+"_EQ|"
-    if basket.get("variant") == study.CASH:
+    if basket.get("variant") in study.CASH_VARIANTS:
         require(cut.local, "INVALID_BASKET")
         study.fixed_keys(cut.s, basket)
         require(0 < stamp(basket["membership_observed_ms"]) <= stamp(basket["published_ms"])

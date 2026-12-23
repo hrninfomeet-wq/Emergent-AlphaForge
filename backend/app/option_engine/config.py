@@ -82,6 +82,10 @@ def preopen_study() -> bool:
     return local_enabled() and market_inputs() and os.getenv("ALPHAFORGE_ASTRA_PREOPEN_STUDY") == "1"
 
 
+def daily_enabled() -> bool:
+    return preopen_study() and os.getenv("ALPHAFORGE_ASTRA_DAILY_PREP") == "1"
+
+
 def expiry_books() -> bool:
     return shared_enabled() and os.getenv("ALPHAFORGE_ASTRA_BOOKS") == "1"
 

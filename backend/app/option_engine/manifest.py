@@ -129,6 +129,26 @@ async def _cycle(db, s, book, part, root=None):
     return dict(part, anchor=days[0])
 
 
+async def pin(db, s, book, name, validated, received, known):
+    """Commit a validated section once. Manual and automatic writers share the same key."""
+    require(name in PARTS and s.at(0) <= received <= known <= s.at(OPEN), "LATE_MANIFEST")
+    _provenance(validated, received)
+    scope = dict(schema=SCHEMA, symbol=s.symbol, session=s.day, expiry=book["expiry"])
+    identity = dict(_id=f"{s.symbol}:{s.day}", **scope)
+    table = db.astra_directional_manifest
+    record = dict(validated, **scope, received_ms=received, known_ms=known)
+    try:
+        await table.update_one(
+            {**identity, name: {"$exists": False}},
+            {"$set": {name: record}, "$max": {"known_ms": known}},
+            upsert=True,
+        )
+        return "ACCEPTED"
+    except DuplicateKeyError:
+        winner = await table.find_one(identity, {name: 1})
+        return "PINNED" if winner and name in winner else "MANIFEST_CONFLICT"
+
+
 async def prepare(db, s, book, now_ms):
     """Call with the actual clock after session_book, retry missing sections until open."""
     root = os.getenv(DIRECTORY)
@@ -192,20 +212,7 @@ async def prepare(db, s, book, now_ms):
                 validated = await study.membership(db, s, part)
             else:
                 validated = _basket(s, part)
-            known = stamp(now_ms())
-            require(received <= known <= deadline, "LATE_MANIFEST")
-            record = dict(validated, **scope, received_ms=received, known_ms=known)
-            # A race on the same field loses to the unique session key. The
-            # other section may arrive independently without replacing it.
-            await table.update_one(
-                {**identity, name: {"$exists": False}},
-                {"$set": {name: record}, "$max": {"known_ms": known}},
-                upsert=True,
-            )
-            status[name] = "ACCEPTED"
-        except DuplicateKeyError:
-            winner = await table.find_one(identity)
-            status[name] = "PINNED" if winner and name in winner else "MANIFEST_CONFLICT"
+            status[name] = await pin(db, s, book, name, validated, received, stamp(now_ms()))
         except MissingEvidence as exc:
             status[name] = str(exc)
         except (KeyError, TypeError, ValueError, ArithmeticError, RecursionError):

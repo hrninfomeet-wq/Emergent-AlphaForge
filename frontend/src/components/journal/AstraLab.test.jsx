@@ -335,6 +335,22 @@ test("one read compares strict and local decisions with independent times and ID
   expect(onChange).not.toHaveBeenCalled();
 });
 
+test.each([["NIFTY", "NSE_FO"], ["SENSEX", "BSE_FO"]])("%s accepts a dated daily cash study alongside strict S6", async (symbol, venue) => {
+  await render();
+  await change(labelled("Coverage session"), session);
+  await change(labelled("Coverage index"), symbol);
+  const daily = { ...local.signals[0], strategy: "S6", contract_key: venue + "|321|" + session,
+    signal_id: "daily", variant: "daily_cash_v1", reason: "DIVERGENCE" };
+  const study = { ...local, symbol, signals: [daily], strategies: { ...local.strategies, S6: daily } };
+  apiClient.get.mockResolvedValueOnce({ data: { ...recorded, symbol, signals: [], local: study } });
+  await click("Load observations");
+  const cells = labelled("Strategy decisions").querySelectorAll("tbody tr:last-child td");
+  expect(cells[0].textContent).toContain("NO DIVERGENCE");
+  expect(cells[1].textContent).toContain("Daily NSE cash");
+  expect(labelled("Local WebSocket signals").textContent).toContain(daily.contract_key);
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
 test("SENSEX can acquire an S6 decision after the open without inventing strict decisions", async () => {
   await render();
   await change(labelled("Coverage session"), session);

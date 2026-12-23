@@ -30,7 +30,7 @@ from .config import (
 )
 from .market import BOOKS, _minute, discard_after
 from .observer import STOP, identity
-from .preopen_study import CASH, fixed_keys
+from .preopen_study import CASH_VARIANTS, fixed_keys
 from .terms import MissingEvidence, paise, require, stamp
 
 log = logging.getLogger(__name__)
@@ -115,7 +115,7 @@ async def plan(db, s, minute):
             tokens[token] = future["contract_key"]
         basket = manifest.get("basket", {})
         members = basket.get("keys", [])
-        if preopen_study() and basket.get("variant") == CASH:
+        if preopen_study() and basket.get("variant") in CASH_VARIANTS:
             for key in fixed_keys(s, basket):
                 tokens[key] = key
         if basket.get("adjusted") is True and len(members) == 5:

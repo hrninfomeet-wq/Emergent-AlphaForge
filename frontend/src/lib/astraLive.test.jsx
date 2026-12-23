@@ -18,6 +18,7 @@ const signal = { ...query, strategy: "S5", mode: "strict", kind: "signal", id, s
   instrument_key: "BSE_FO|825285" };
 const data = { ...query, status: "ENABLED", events: [signal], as_of_ms: stamp, expiry: signal.expiry, decisions: [] };
 const fixed = { ...signal, strategy: "S6", mode: "local_ws_v1", variant: "fixed_cash_v1", id: "cash", signal_id: "cash" };
+const daily = { ...fixed, variant: "daily_cash_v1", id: "daily", signal_id: "daily" };
 const prior = { ...fixed, strategy: "S2", variant: "preopen_cycle_v1", id: "prior", signal_id: "prior" };
 
 test("only SENSEX supports fixed cash, with a BSE contract even on a non-expiry session", () => {
@@ -27,12 +28,17 @@ test("only SENSEX supports fixed cash, with a BSE contract even on a non-expiry 
   expect(check(fixed)).toBe(true);
   expect(check({ ...fixed, ...contract }, nifty)).toBe(false);
   expect(check({ ...fixed, ...contract, symbol: "SENSEX" })).toBe(false);
+  expect(check(daily)).toBe(true);
+  expect(check({ ...daily, ...contract }, nifty)).toBe(true);
+  expect(check({ ...daily, symbol: "NIFTY" }, nifty)).toBe(false);
+  expect(check({ ...daily, ...contract, symbol: "SENSEX" })).toBe(false);
   expect(check({ ...prior, ...contract }, nifty)).toBe(true);
   expect(check(prior)).toBe(true);
   expect(check({ ...prior, variant: undefined })).toBe(true);
   expect(validLive({ ...data, events: [signal, fixed, prior], decisions: [fixed, prior] }, query)).toBe(true);
   for (const row of [{ ...fixed, variant: undefined }, { ...fixed, variant: null }, { ...prior, variant: "other" },
     { ...fixed, symbol: "NIFTY" },
+    { ...daily, strategy: "S2" }, { ...daily, mode: "strict" },
     { ...prior, variant: fixed.variant }, { ...fixed, variant: prior.variant }, { ...fixed, mode: "strict" },
     { ...prior, mode: "strict" }, ...["S1", "S3", "S4", "S5"].map(strategy => ({ ...prior, strategy }))]) {
     expect(validLive({ ...data, decisions: [row] }, query)).toBe(false);
@@ -48,13 +54,13 @@ test("mid-session variant arrivals announce the observation source once and reta
   const key = "alphaforge.astra.live.v1";
   localStorage.setItem(key, JSON.stringify({ alerts: true, symbols: ["SENSEX"] }));
   try {
-    apiClient.get.mockResolvedValueOnce({ data }).mockResolvedValue({ data: { ...data, events: [signal, fixed, prior] } });
+    apiClient.get.mockResolvedValueOnce({ data }).mockResolvedValue({ data: { ...data, events: [signal, fixed, prior, daily] } });
     await act(async () => root.render(<AstraAlerts />));
     expect(toast).not.toHaveBeenCalled();
     await act(async () => jest.advanceTimersByTime(5000));
     await act(async () => jest.advanceTimersByTime(5000));
-    expect(toast).toHaveBeenCalledTimes(2);
-    for (const [row, label] of [[fixed, "Fixed NSE cash"], [prior, "Prior days + WS"]]) {
+    expect(toast).toHaveBeenCalledTimes(3);
+    for (const [row, label] of [[fixed, "Fixed NSE cash"], [prior, "Prior days + WS"], [daily, "Daily NSE cash"]]) {
       expect(toast).toHaveBeenCalledWith(expect.stringContaining(row.strategy), expect.objectContaining({
         id: row.id, description: expect.stringContaining("Study · " + label + " · Observation only"),
       }));

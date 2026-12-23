@@ -11,7 +11,9 @@ from pymongo.errors import DuplicateKeyError
 from app.candle_versions import asof_candle
 from app.chain_snapshot import CHAIN_SOURCE
 from app.session_spec import OPTIONS, session_spec
-from app.shadow_market import MASTER, VENUES, _contracts, _public
+from app.shadow_market import (
+    MASTER, VENUES, NIFTY_ARCHIVE, NIFTY_LIST, SENSEX_LIST, SENSEX_CHECK, _contracts, _membership, _public,
+)
 
 from .config import GRACE_MS, IST, MINUTE, OPEN
 from .evidence import option_bar

@@ -13,15 +13,26 @@ from .config import OPEN, Session
 from .terms import paise, require, stamp
 
 CYCLE = "preopen_cycle_v1"
+DAILY_CYCLE_VERSION = "daily-cycle-v1"
 CASH = "fixed_cash_v1"
+DAILY_CASH = "daily_cash_v1"
+CASH_VARIANTS = (CASH, DAILY_CASH)
 VARIANTS = {"S2": CYCLE, "S6": CASH}
 MAX_HISTORY_BYTES = 2_500_000
+
+
+def valid_variant(name, value, symbol):
+    if name == "S6":
+        return (value == CASH and symbol == "SENSEX") or (
+            value == DAILY_CASH and symbol in ("NIFTY", "SENSEX")
+        )
+    return name == "S2" and value == CYCLE
 
 
 def fixed_keys(s, part):
     keys = part.get("keys")
     require(
-        s.symbol == "SENSEX" and part.get("variant") == CASH
+        valid_variant("S6", part.get("variant"), s.symbol)
         and isinstance(keys, list) and len(keys) == 5
         and all(isinstance(k, str) and re.fullmatch(r"NSE_EQ\|IN[A-Z0-9]{9}[0-9]", k) for k in keys)
         and len(set(keys)) == 5,

@@ -1,8 +1,8 @@
 """Causal coverage status for the research UI. Configuration is never a signal input."""
 
-from .config import OPEN, local_enabled, preopen_study
+from .config import OPEN, capturing, daily_enabled, enabled, expiry_books, local_enabled, preopen_study
 from .market import BOOKS
-from .preopen_study import CASH, CYCLE
+from .preopen_study import CASH_VARIANTS, CYCLE, DAILY_CASH
 from .terms import stamp
 
 
@@ -55,11 +55,25 @@ async def readiness(db, s, expiry, cutoff, coverage):
     notes = []
     if preopen_study():
         status["preopen_cycle"] = known("cycle") and proven["cycle"].get("variant") == CYCLE
-        status["fixed_cash"] = known("basket") and proven["basket"].get("variant") == CASH
+        status["fixed_cash"] = known("basket") and proven["basket"].get("variant") in CASH_VARIANTS
+        if daily_enabled() or (status["fixed_cash"] and proven["basket"].get("variant") == DAILY_CASH):
+            status["daily_cash"] = status["fixed_cash"] and proven["basket"].get("variant") == DAILY_CASH
         if status["preopen_cycle"]:
             notes.append("S2 study uses prior sessions, a full chain for ranking and live WS for OI changes.")
         if status["fixed_cash"]:
-            notes.append("S6 study uses five fixed NSE listings of SENSEX companies. Strict weights remain separate.")
+            notes.append(f"S6 study uses five fixed NSE listings of {s.symbol} companies. Strict weights remain separate.")
+    if daily_enabled():
+        from .daily import status as daily_status
+
+        status["daily"] = await daily_status(db, s, cutoff)
+        if not enabled():
+            notes.append("S5 observer is disabled.")
+        elif not capturing():
+            notes.append("S5 opening capture is disabled. Only recorded warehouse inputs can qualify.")
+        if expiry == s.day and not expiry_books():
+            notes.append("S3 and S4 expiry book collection is disabled. Check independent quote coverage.")
+        if status["daily"].get("master") == "MISSING_FRONT_FUTURE":
+            notes.append("S1, S2 and S6 require the dated front future.")
     if master == "LATE":
         notes.append("The contract list arrived after the open. S1, S2 and S6 require a pre-open list.")
     if master == "MISSING":

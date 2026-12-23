@@ -5,12 +5,16 @@ export const LOCAL_STRATEGIES = ["S1", "S2", "S4"];
 export function validObservationBasis(mode, symbol, strategy, variant) {
   if (mode === "strict") return variant === undefined;
   if (mode !== "local_ws_v1") return false;
-  if (strategy === "S6") return symbol === "SENSEX" && variant === "fixed_cash_v1";
+  if (strategy === "S6") {
+    if (variant === "daily_cash_v1") return symbol === "NIFTY" || symbol === "SENSEX";
+    return symbol === "SENSEX" && variant === "fixed_cash_v1";
+  }
   if (variant === undefined) return LOCAL_STRATEGIES.includes(strategy);
   return strategy === "S2" && variant === "preopen_cycle_v1";
 }
 
 export function variantLabel(variant) {
+  if (variant === "daily_cash_v1") return "Daily NSE cash";
   if (variant === "fixed_cash_v1") return "Fixed NSE cash";
   if (variant === "preopen_cycle_v1") return "Prior days + WS";
   return "";
