@@ -9,6 +9,7 @@ import { reasonText, validSessionDate, validVenueKey } from "@/lib/s5Observation
 import { STRATEGIES } from "@/lib/astraReplay";
 import { useAstraLive, useAstraPreferences, matchesAstra, liveJournalUrl, liveChartUrl } from "@/lib/astraLive";
 import { observationSource, validObservationBasis } from "@/lib/astraVariants";
+import { LiveShadow } from "./AstraShadow";
 
 const SYMBOLS = ["NIFTY", "SENSEX"];
 const KINDS = { signal: "Signal", setup: "Setup", armed: "Armed", invalidated: "Invalidated" };
@@ -263,6 +264,7 @@ function Coverage({ symbol, feed, session }) {
           <p key={note} className="text-muted-foreground">{reason(note)}</p>)}
       </>}
       <SessionDiagnostics symbol={symbol} session={session} asOf={data.as_of_ms} diagnostics={data.diagnostics} current={c} />
+      <LiveShadow data={data} />
       <h4 className="font-semibold">Latest decisions · IST</h4>
       {!decisions.length && <p className="text-muted-foreground">No recorded decisions.</p>}
       {decisions.map(d => <div key={d.mode + d.strategy} className="flex items-baseline gap-2 border-t border-border pt-1">

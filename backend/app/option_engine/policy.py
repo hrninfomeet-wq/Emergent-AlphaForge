@@ -9,6 +9,7 @@ from .terms import require
 
 VERSION = "astra-replay-v1"
 ARMS = ("S1", "S2", "S3", "S4", "S5", "S6")
+PRIORITY = ("S3", "S2", "S6", "S1", "S5", "S4")
 WINDOWS = {
     "S1": (575, 885),
     "S2": (585, 870),
@@ -52,8 +53,14 @@ def minute_of(text):
 
 def settings(patch=None, base=None):
     patch = {} if patch is None else patch
-    require(isinstance(patch, dict) and patch.keys() <= DEFAULTS.keys(), "INVALID_SETTINGS")
+    require(isinstance(patch, dict) and patch.keys() <= DEFAULTS.keys() | {"priority"}, "INVALID_SETTINGS")
     cfg = {**(base or DEFAULTS), **patch}
+    # Preserve the configuration digest of archives without an explicit ordering.
+    if "priority" in cfg:
+        order = cfg["priority"]
+        require(isinstance(order, list) and len(order) == len(ARMS)
+                and all(name in order for name in ARMS), "INVALID_PRIORITY")
+        cfg["priority"] = list(order)
     arms = cfg["enabled"]
     require(
         isinstance(arms, list) and all(a in ARMS for a in arms) and len(set(arms)) == len(arms),
@@ -192,14 +199,13 @@ def veto(name, side, minute, cfg, regime):
     return None if side == ("CE" if regime["breadth"] >= 4 else "PE") else "DIRECTION_VETO"
 
 
-def arbitrate(offers, regime):
+def arbitrate(offers, regime, priority=PRIORITY):
     """Return winner and a reason for every suppressed research observation."""
     sides = {o["side"] for o in offers}
     allowed = sides
     if len(sides) > 1:
         breadth = regime.get("breadth")
         allowed = {"CE"} if breadth in (4, 5) else {"PE"} if breadth in (0, 1, 2) else set()
-    priority = ["S3", "S2", "S6", "S1", "S5", "S4"]
     eligible = [o for o in offers if o["side"] in allowed]
     eligible.sort(key=lambda o: (priority.index(o["strategy"]), o["contract_key"]))
     winner = eligible[0] if eligible else None
@@ -208,3 +214,23 @@ def arbitrate(offers, regime):
         for o in offers
         if o is not winner
     ]
+
+
+def select(offers, minute, cfg, regime, evidence_gate, *, expiry_regime=None):
+    """One deterministic ranking policy. Data validity precedes strategy confirmation."""
+    checks = [(offer, evidence_gate(offer)) for offer in offers]
+    squeezes = [o["side"] for o, issue in checks if o["strategy"] == "S2" and not issue
+                and not veto("S2", o["side"], minute, cfg, regime)]
+    if regime and squeezes:
+        regime = dict(regime, squeeze=squeezes, flags=regime["flags"] + ["SHORT_COVERING_SQUEEZE"])
+    eligible, rejected = [], []
+    for offer, issue in checks:
+        name = offer["strategy"]
+        view = expiry_regime if name in ("S3", "S4") and expiry_regime is not None else regime
+        reason = issue or veto(name, offer["side"], minute, cfg, view)
+        if reason:
+            rejected.append((offer, reason))
+        else:
+            eligible.append(offer)
+    winner, suppressed = arbitrate(eligible, regime, cfg.get("priority", PRIORITY))
+    return regime, winner, rejected + suppressed

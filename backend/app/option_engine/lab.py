@@ -16,7 +16,7 @@ from .config import (
     SIDES,
     Session,
 )
-from .policy import ARMS, VERSION, arbitrate, classify, settings, veto
+from .policy import ARMS, PRIORITY, VERSION, classify, select, settings
 from .simulation import Portfolio, quote
 from .strategies import s5
 from .terms import MissingEvidence, contract, front, paise, require
@@ -157,7 +157,8 @@ def adapter(name):
 
 
 class Lane:
-    def __init__(self, s, raw):
+    def __init__(self, s, raw, routing=None):
+        self.routing = routing
         self.s = s
         self.expiry, self.terms = master(s, raw)
         self.known = raw["known_ms"]
@@ -313,31 +314,23 @@ class Lane:
                 term = self.terms.get(candidate["contract_key"])
                 require(term and term["side"] == candidate["side"], "OFFER_OFF_MASTER")
                 offers.append(dict(term, **candidate, strategy=name))
-        # A confirmed squeeze can admit the same direction on a simultaneous close only.
-        squeezes = [
-            o["side"]
-            for o in offers
-            if o["strategy"] == "S2"
-            and quote(books.get(o["contract_key"]), o, now, port.cfg)
-            and not veto("S2", o["side"], minute, port.cfg, regime)
-        ]
-        if regime and squeezes:
-            regime.update(
-                squeeze=squeezes,
-                flags=regime["flags"] + ["SHORT_COVERING_SQUEEZE"],
-            )
-        eligible = []
-        for o in offers:
-            reason = veto(o["strategy"], o["side"], minute, port.cfg, regime)
+        def evidence_gate(o):
             if not spot_ok:
-                reason = "STALE_SPOT"
-            elif not quote(books.get(o["contract_key"]), o, now, port.cfg):
-                reason = "BOOK_UNAVAILABLE"
-            if reason:
-                port.log(s, now, "rejected", reason, o)
-            else:
-                eligible.append(o)
-        winner, suppressed = arbitrate(eligible, regime)
+                return "STALE_SPOT"
+            if not quote(books.get(o["contract_key"]), o, now, port.cfg):
+                return "BOOK_UNAVAILABLE"
+
+        regime, winner, suppressed = select(offers, minute, port.cfg, regime, evidence_gate)
+        if self.routing is not None and offers:
+            # Trace before portfolio checks. Selection alone cannot imply a fill or a signal.
+            rejected = {id(o): reason for o, reason in suppressed}
+            self.routing.append(dict(
+                symbol=s.symbol, expiry=self.expiry, decision_ms=now, flags=regime.get("flags", []),
+                priority=list(port.cfg.get("priority", PRIORITY)),
+                decisions=[dict(strategy=o["strategy"], side=o["side"], contract_key=o["contract_key"],
+                                source_id=o.get("source_id"), reason=rejected.get(id(o), "WOULD_SELECT"))
+                           for o in offers],
+            ))
         for o, reason in suppressed:
             port.log(s, now, "rejected", reason, o)
         if winner:
@@ -377,7 +370,8 @@ class Lane:
             self.bar(row, port, now, (now - self.s.at(0)) // MINUTE, books)
 
 
-def replay(tape, patch=None, as_of_ms=None, checkpoint=None):
+def replay(tape, patch=None, as_of_ms=None, checkpoint=None, *, shadow=False):
+    require(type(shadow) is bool, "INVALID_SHADOW_SETTING")
     require(
         tape["schema"] == SCHEMA
         and type(tape.get("synthetic", False)) is bool
@@ -388,7 +382,8 @@ def replay(tape, patch=None, as_of_ms=None, checkpoint=None):
     day = tape["session"]
     cfg = settings(patch)
     port = Portfolio(cfg)
-    lanes = {sym: Lane(Session(sym, day), raw) for sym, raw in sorted(tape["masters"].items())}
+    routing = [] if shadow else None
+    lanes = {sym: Lane(Session(sym, day), raw, routing) for sym, raw in sorted(tape["masters"].items())}
     require(lanes, "NO_MASTER")
     s = next(iter(lanes.values())).s
     require(s.regular and session_spec(day, OPTIONS).close_min >= 930, "NOT_REGULAR")
@@ -447,4 +442,5 @@ def replay(tape, patch=None, as_of_ms=None, checkpoint=None):
         receipts=port.rows,
         health=[v.health for v in lanes.values()],
         summary=port.summary(),
+        **({"routing": routing} if shadow else {}),
     )

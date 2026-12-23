@@ -35,10 +35,11 @@ def compute(data):
         require(
             isinstance(body, dict)
             and "tape" in body
-            and body.keys() <= {"tape", "settings", "as_of_ms", "checkpoint"},
+            and body.keys() <= {"tape", "settings", "as_of_ms", "checkpoint", "shadow"},
             "INVALID_REPLAY",
         )
-        result = replay(body["tape"], body.get("settings"), body.get("as_of_ms"), body.get("checkpoint"))
+        result = replay(body["tape"], body.get("settings"), body.get("as_of_ms"), body.get("checkpoint"),
+                        shadow=body.get("shadow", False))
         return Response(
             json.dumps(result, allow_nan=False, separators=(",", ":")),
             media_type="application/json",

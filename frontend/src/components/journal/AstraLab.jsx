@@ -1,19 +1,21 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { ChevronDown, ChevronRight, FileJson, FlaskConical, LineChart, Play, RotateCcw, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, FileJson, FlaskConical, LineChart, Play, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { apiClient } from "@/lib/api";
 import { colorPnL, fmtNum, tsToIstDate } from "@/lib/fmt";
 import { journalTime, validMs } from "@/lib/s5JournalTime";
 import { reasonText, validSessionDate, validVenueKey } from "@/lib/s5Observation";
 import { LOCAL_STRATEGIES, validObservationBasis, variantLabel } from "@/lib/astraVariants";
 import AstraLiveJournal from "./AstraLiveJournal";
+import AstraReplaySettings, { selectClass } from "./AstraReplaySettings";
+import AstraLifecycle from "./AstraLifecycle";
+import AstraPerformance from "./AstraPerformance";
+import { ReplayRouting } from "./AstraShadow";
 
-import { KEY, MAX_BYTES, STRATEGIES, DEFAULTS, INPUTS, fits, clocks, text, count, onDay,
+import { KEY, MAX_BYTES, STRATEGIES, DEFAULTS, fits, clocks, text, count, onDay,
   validSettings, validTape, validResult, restore } from "@/lib/astraReplay";
 
-const selectClass = "rounded-md border border-input bg-background px-2 h-8 text-xs text-foreground focus-visible:ring-1 focus-visible:ring-ring";
 const rupees = n => n == null ? "—" : "₹" + fmtNum(n);
 const time = ms => journalTime(ms, true);
 const label = v => String(v).replace(/_/g, " ");
@@ -50,51 +52,6 @@ function readFile(file, signal) {
     reader.onload = () => resolve(reader.result);
     reader.readAsText(file);
   });
-}
-
-function ReplaySettings({ settings, setSettings }) {
-  const change = (key, value) => setSettings(previous => ({ ...previous, [key]: value }));
-  const windows = settings.no_entry;
-  return <>
-    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Strategies">
-      <span className="mr-1 font-medium">Strategies</span>
-      {STRATEGIES.map(id => {
-        const checked = settings.enabled.includes(id);
-        return <label key={id} className={`flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 font-mono ${checked ? "border-primary/50 bg-primary/10 text-primary" : "border-border"}`}>
-          <input type="checkbox" className="accent-primary" checked={checked}
-            onChange={() => change("enabled", checked ? settings.enabled.filter(key => key !== id) : [...settings.enabled, id])} />{id}
-        </label>;
-      })}
-    </div>
-    <details className="rounded-md border border-border">
-      <summary className="cursor-pointer p-2.5 font-medium">Risk, costs and timing
-        <span className="ml-3 font-normal text-muted-foreground">{rupees(settings.capital)} · {settings.risk_pct}% risk · {settings.max_positions} max positions</span>
-      </summary>
-      <div className="space-y-3 border-t border-border p-3">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-          {INPUTS.map(([key, name, min, max, step]) => <label key={key} className="text-muted-foreground">{name}
-            <Input className="mt-1 h-8 font-mono text-foreground md:text-xs invalid:border-destructive" type="number"
-              min={min} max={max} required step={step || "any"} title={`${min} to ${max}`}
-              value={settings[key]} onChange={e => change(key, e.target.value === "" ? "" : Number(e.target.value))} />
-          </label>)}
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <label className="flex items-center gap-2"><input type="checkbox" checked={settings.dead_zone}
-            onChange={e => change("dead_zone", e.target.checked)} />Dead zone filter</label>
-          <span className="font-medium">No entry (IST)</span>
-          {windows.map((pair, i) => <div className="flex items-center gap-1" key={i}>
-            {pair.map((value, n) => <input key={n} type="time" className={selectClass}
-              aria-label={`No entry ${i + 1} ${n ? "end" : "start"}`} value={value}
-              onChange={e => change("no_entry", windows.map((old, j) => i === j ? old.map((v, k) => n === k ? e.target.value : v) : old))} />)}
-            <Button type="button" size="icon" variant="ghost" aria-label={`Remove window ${i + 1}`}
-              onClick={() => change("no_entry", windows.filter((_, j) => i !== j))}><Trash2 /></Button>
-          </div>)}
-          <Button type="button" size="sm" variant="outline" disabled={windows.length >= 12} onClick={() => change("no_entry", [...windows, ["12:00", "12:30"]])}>Add window</Button>
-          <Button type="button" size="sm" variant="ghost" onClick={() => setSettings(DEFAULTS)}><RotateCcw />Reset settings</Button>
-        </div>
-      </div>
-    </details>
-  </>;
 }
 
 function ReplaySummary({ result }) {
@@ -456,6 +413,7 @@ export default function AstraLab() {
   const [run, setRun] = useState(initial.saved);
   const [tape, setTape] = useState(run?.tape);
   const [settings, setSettings] = useState(run?.settings || DEFAULTS);
+  const [shadow, setShadow] = useState(() => Array.isArray(run?.result.routing));
   const stamps = useMemo(() => tape ? clocks(tape) : [], [tape]);
   const [cursor, setCursor] = useState(() => run && run.result.through_ms !== stamps.at(-1) ? String(run.result.through_ms) : "");
   const [warning, setWarning] = useState(initial.warning || "");
@@ -470,6 +428,7 @@ export default function AstraLab() {
   const until = cursor ? Number(cursor) : stamps.at(-1);
   const ready = validSettings(settings);
   const current = !missing && tape && run?.tape === tape && run.result.through_ms === until &&
+    shadow === Array.isArray(run.result.routing) &&
     JSON.stringify(settings) === JSON.stringify(run.settings);
 
   function select(id) {
@@ -493,10 +452,10 @@ export default function AstraLab() {
     try {
       if (action === "run") {
         if (!tape || !ready || !stamps.includes(until)) return;
-        const body = { tape, settings, ...(cursor ? { as_of_ms: until } : {}) };
+        const body = { tape, settings, ...(shadow ? { shadow: true } : {}), ...(cursor ? { as_of_ms: until } : {}) };
         const { data } = await apiClient.post("/option-engine/lab/replay", body, { signal });
         if (signal.aborted) return;
-        if (!validResult(data, tape, until)) {
+        if (!validResult(data, tape, until) || shadow !== Array.isArray(data.routing)) {
           setError("Replay did not verify against this session and cutoff. No new results saved.");
           return;
         }
@@ -542,6 +501,7 @@ export default function AstraLab() {
   }
 
   function clear() {
+    setShadow(false);
     setRun(null);
     setTape(null);
     setSettings(DEFAULTS);
@@ -582,7 +542,11 @@ export default function AstraLab() {
         {tape && <span className="font-mono text-muted-foreground">{tape.session} IST · {tape.events.length} inputs · {stamps.length} decision times</span>}
         <Button size="sm" variant="ghost" className="ml-auto" onClick={clear}><Trash2 />Clear replay</Button>
       </div>
-      <ReplaySettings settings={settings} setSettings={setSettings} />
+      <AstraReplaySettings settings={settings} setSettings={setSettings} />
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={shadow} onChange={event => setShadow(event.target.checked)} />
+        Explain replay routing before risk checks
+      </label>
       <div className="flex flex-wrap items-end gap-3">
         <label className="space-y-1"><span className="block text-muted-foreground">Replay through (IST)</span>
           <select className={selectClass} value={cursor} onChange={e => setCursor(e.target.value)} disabled={!tape}>
@@ -609,6 +573,9 @@ export default function AstraLab() {
     </p>}
     {current && <>
       <ReplaySummary result={run.result} />
+      <ReplayRouting result={run.result} />
+      <AstraLifecycle result={run.result} />
+      <AstraPerformance result={run.result} />
       <ReplayJournal receipts={run.result.receipts} selected={selected} select={select} />
     </>}
   </section>

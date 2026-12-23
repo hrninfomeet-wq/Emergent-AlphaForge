@@ -5,7 +5,7 @@ import { DEFAULTS, KEY, restore } from "../../lib/astraReplay";
 import { instrumentIdentity } from "../../lib/chartModel";
 import { INDEX_SHORTCUTS } from "./chartPresentation";
 import { s5Subject } from "./S5Observations";
-import { astraView } from "./AstraOverlay";
+import { astraView, AstraStatus, useAstraOverlay } from "./AstraOverlay";
 import ChartTile from "./ChartTile";
 import { chartAnalysisApi } from "../../lib/chartAnalysisApi";
 
@@ -99,6 +99,56 @@ test.each(["1m", "5m"])("%s date jumps stop at the selected close even with futu
   expect(history(start / 1000).signals[0].event.id).toBe(id);
   expect(history(start / 1000 + 300).signals).toBeUndefined();
   expect(astraView(saved, subject(index, tf), mockBars, now, { mode: "picking" }).signals).toBeUndefined();
+});
+
+test.each([index, option])("replay inspector keeps both partials and only proven trail evidence on $instrument_key", async instrument => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const partial = { ...fill, kind: "partial", id: "part1", decision_ms: decision + 1000,
+    qty: 30, remaining_qty: 70, premium: 250, target: 500 };
+  const rows = [signal, { ...fill, target: 250 }, partial,
+    { ...partial, id: "wrong-series", expiry: later, target: 990 },
+    { ...partial, id: "wrong-id", signal_id: "unrelated", target: 991 },
+    { ...partial, id: "wrong-index", symbol: "SENSEX", target: 992 },
+    { ...trail, premium: 993, bid: 994, quote_ms: decision - 1, received_ms: decision + 1 },
+    { ...partial, id: "part2", decision_ms: decision + 3000, remaining_qty: 40, premium: 500, target: null },
+    { ...trail, id: "fresh", decision_ms: decision + 4000, stop: 375, bid: 510,
+      quote_ms: decision + 3900, received_ms: decision + 3950 }, exit];
+  localStorage.setItem(KEY, JSON.stringify({
+    ...saved, result: { ...result, receipts: rows },
+    tape: { ...tape, events: rows.map(({ decision_ms }) => ({ decision_ms })) },
+  }));
+  function Panel({ cutoff }) {
+    const layer = useAstraOverlay(subject(instrument, "1m"), mockBars, now, replay(cutoff));
+    return <><button onClick={() => layer.toggle(true)}>Enable</button><AstraStatus layer={layer} /></>;
+  }
+  const show = offset => act(async () => root.render(<Panel cutoff={decision + offset} />));
+  try {
+    await show(500);
+    await act(async () => host.querySelector("button").click());
+    await act(async () => {
+      const chooser = host.querySelector("select");
+      chooser.value = id;
+      chooser.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(host.textContent).toContain("Next bid target ₹250.00");
+    expect(host.textContent).not.toContain("units remaining");
+    await show(2000);
+    expect(host.textContent).toContain("30 units · 70 units remaining");
+    expect(host.textContent).toContain("Next bid target ₹500.00");
+    expect(host.textContent).toContain("Stop ₹85.00");
+    expect(host.textContent).not.toMatch(/₹99[0-4]|40 units remaining/);
+    await show(4000);
+    expect(host.textContent).toContain("Stop ₹375.00 · Bid ₹510.00");
+    expect(host.textContent).toContain("30 units · 40 units remaining");
+    const links = [...host.querySelectorAll("a")].map(a => new URL(a.href).searchParams.get("event"));
+    expect(links).toEqual([fill.id, "part1", "part2", "fresh", id]);
+    await show(499);
+    expect(host.textContent).not.toMatch(/Next bid target|units remaining|Trail/);
+  } finally {
+    await act(async () => root.unmount());
+  }
 });
 
 test("the switch is inert by default and links only visible same-contract receipts, with no orders", async () => {

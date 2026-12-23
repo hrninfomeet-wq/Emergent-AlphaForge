@@ -4,6 +4,8 @@ import { validMs } from "./s5JournalTime";
 export const KEY = "astra:replay:v1";
 export const MAX_BYTES = 2 * 1024 * 1024;
 export const STRATEGIES = ["S1", "S2", "S3", "S4", "S5", "S6"];
+// Keep priority absent from legacy settings. The replay policy uses this order when omitted.
+export const DEFAULT_PRIORITY = ["S3", "S2", "S6", "S1", "S5", "S4"];
 const KINDS = ["signal", "rejected", "fill", "partial", "exit", "unfilled", "status"];
 export const DEFAULTS = {
   enabled: ["S5"], capital: 500000, risk_pct: 1, daily_loss_pct: 3, max_positions: 2,
@@ -25,9 +27,12 @@ export const count = v => Number.isSafeInteger(v) && v >= 0;
 const clock = v => typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 export const onDay = (ms, day) => validMs(ms) && tsToIstDate(ms) === day;
 export const fits = str => str.length <= MAX_BYTES && new Blob([str]).size <= MAX_BYTES;
+const validOrder = order => Array.isArray(order) && order.length === STRATEGIES.length &&
+  STRATEGIES.every(key => order.includes(key));
 
 export function validSettings(settings) {
-  return object(settings) && Object.keys(settings).every(key => Object.hasOwn(DEFAULTS, key)) &&
+  return object(settings) && Object.keys(settings).every(key => key === "priority" || Object.hasOwn(DEFAULTS, key)) &&
+    (!Object.hasOwn(settings, "priority") || validOrder(settings.priority)) &&
     Array.isArray(settings.enabled) && settings.enabled.length > 0 &&
     settings.enabled.every(key => STRATEGIES.includes(key)) && new Set(settings.enabled).size === settings.enabled.length &&
     INPUTS.every(([key, , min, max, step]) => Number.isFinite(settings[key]) &&
@@ -54,6 +59,14 @@ export function validResult(result, tape, until) {
       !Array.isArray(result.receipts) || !Array.isArray(result.health)) return false;
   const stamps = new Set(tape.events.map(row => row.decision_ms).filter(ms => ms <= until));
   if (!stamps.has(until)) return false;
+  if (Object.hasOwn(result, "routing") && (!Array.isArray(result.routing) || !result.routing.every(cut =>
+    ["NIFTY", "SENSEX"].includes(cut?.symbol) && stamps.has(cut.decision_ms) &&
+    text(cut.expiry) && cut.expiry >= tape.session && validOrder(cut.priority) &&
+    Array.isArray(cut.flags) && cut.flags.every(text) && Array.isArray(cut.decisions) &&
+    cut.decisions.every(item => STRATEGIES.includes(item?.strategy) &&
+      ["CE", "PE"].includes(item.side) && text(item.reason) && text(item.contract_key) &&
+      item.contract_key.startsWith(cut.symbol === "SENSEX" ? "BSE_FO|" : "NSE_FO|") &&
+      item.contract_key.endsWith("|" + cut.expiry))))) return false;
   const summary = result.summary;
   if (!object(summary) || ![summary.signals, summary.rejected, summary.filled, summary.closed, summary.open].every(count) ||
       ![summary.gross, summary.charges, summary.net].every(Number.isFinite) || typeof summary.halted !== "boolean") return false;

@@ -70,10 +70,37 @@ function contextFor(result, signal, cutoff) {
     if (row.signal_id !== signal.id || row.symbol !== signal.symbol || row.strategy !== signal.strategy ||
         row.decision_ms < signal.decision_ms || row.decision_ms > cutoff || !sameContract(row, signal)) continue;
     if (contextKinds.includes(row.kind) || (row.kind === "status" && row.reason === "TRAIL_RAISED" && positive(row.stop))) {
-      latest.set(row.kind, row);
+      // S4 can have two distinct scale-outs. Keep each receipt but only the latest trail.
+      latest.set(row.kind === "partial" ? "partial:" + row.id : row.kind, row);
     }
   }
   return [...latest.values()].sort((a, b) => a.decision_ms - b.decision_ms);
+}
+
+function receiptText(row) {
+  const trail = row.kind === "status";
+  const parts = [trail ? "Trail" : row.kind, stamp(row.decision_ms)];
+  if (trail) {
+    parts.push("Stop ₹" + priceText(row.stop));
+    // A trail can be raised by structural evidence without a recent premium quote.
+    if (positive(row.bid) && Number.isSafeInteger(row.quote_ms) && Number.isSafeInteger(row.received_ms) &&
+        row.decision_ms - 2000 <= row.quote_ms && row.quote_ms <= row.received_ms &&
+        row.received_ms <= row.decision_ms) parts.push("Bid ₹" + priceText(row.bid));
+  } else if (positive(row.premium)) {
+    parts.push("₹" + priceText(row.premium));
+  } else if (positive(row.stop)) {
+    parts.push("Stop ₹" + priceText(row.stop));
+  }
+  if (row.kind === "partial") {
+    if (Number.isSafeInteger(row.qty) && row.qty > 0) parts.push(row.qty + " units");
+    if (Number.isSafeInteger(row.remaining_qty) && row.remaining_qty > 0) {
+      parts.push(row.remaining_qty + " units remaining");
+    }
+  }
+  if (["fill", "partial"].includes(row.kind) && positive(row.target)) {
+    parts.push("Next bid target ₹" + priceText(row.target));
+  }
+  return parts.join(" · ");
 }
 
 export function useAstraOverlay(subject, bars, now, replay, historyCandle) {
@@ -128,8 +155,7 @@ export function AstraStatus({ layer }) {
       {positive(detail.stop) && <span>Initial stop ₹{priceText(detail.stop)}</span>}
       <span>{readable(detail.reason)}</span>
       {context.map(row => <a key={row.id} className="underline" href={link(row.id)}>
-        {row.kind === "status" ? "Trail" : row.kind} · {stamp(row.decision_ms)}
-        {positive(row.premium ?? row.stop) && " · ₹" + priceText(row.premium ?? row.stop)}
+        {receiptText(row)}
       </a>)}
     </>}
     <a className="rounded border px-2 py-1" href={detail ? link(detail.id) : "/journal?lane=astra"}>

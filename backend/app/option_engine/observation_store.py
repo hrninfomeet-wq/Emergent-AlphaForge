@@ -79,7 +79,7 @@ def _transition(s, previous, packet, local=False):
     return state, dict(result=result, evidence=ref, checksum=digest([result, ref])), blocks
 
 
-async def commit(db, s, previous, packet, *, local=False):
+async def commit(db, s, previous, packet, *, local=False, return_step=False):
     state, step, blocks = await asyncio.to_thread(_transition, s, previous, packet, local)
     key = identity(s, local=local)
     table = db[SHARED_JOURNAL]
@@ -95,7 +95,7 @@ async def commit(db, s, previous, packet, *, local=False):
                     checkpoint=digest(state),
                 )
             )
-            return True
+            return step if return_step else True
         except DuplicateKeyError:
             return False
     changed = {
@@ -107,7 +107,9 @@ async def commit(db, s, previous, packet, *, local=False):
         {"_id": key, "state.last": previous["last"], "checkpoint": digest(previous)},
         {"$set": changed, "$push": {"steps": step}},
     )
-    return result.modified_count == 1
+    if result.modified_count != 1:
+        return False
+    return step if return_step else True
 
 
 def report(s, doc, cutoff, *, verify=False, local=False):

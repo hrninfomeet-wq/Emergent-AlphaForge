@@ -74,6 +74,10 @@ def live_view() -> bool:
     return shared_enabled() and os.getenv("ALPHAFORGE_ASTRA_LIVE_VIEW") == "1"
 
 
+def shadow_enabled() -> bool:
+    return live_view() and os.getenv("ALPHAFORGE_ASTRA_SHADOW") == "1"
+
+
 def market_inputs() -> bool:
     return shared_enabled() and os.getenv("ALPHAFORGE_ASTRA_MARKET_INPUTS") == "1"
 

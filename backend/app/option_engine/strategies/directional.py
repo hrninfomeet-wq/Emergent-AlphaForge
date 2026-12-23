@@ -190,13 +190,18 @@ def _expands(ce, pe, i):
     return ce[i]["close"]+pe[i]["close"] - ce[i]["vwap"]-pe[i]["vwap"]
 
 
-def _s1(cut, state, old):
+def pinned_straddle(cut):
     require(cut.minute >= 570, "WAIT_0930")
     # Reconstruct each pin only from spot already closed at that boundary.
     strike, anchor = cut.atm(cut.spot[2]["close"]), 570
     for i, spot in enumerate(cut.spot[3:], 4):
         if abs(spot["close"]-100*strike) > 200*cut.step:
             strike, anchor = cut.atm(spot["close"]), OPEN+5*i
+    return strike, anchor
+
+
+def _s1(cut, state, old):
+    strike, anchor = pinned_straddle(cut)
     ce, pe = cut.pair(strike)
     pair = [cut.term(strike, side)["contract_key"] for side in SIDES]
     state.update(pair=pair, anchor=anchor, strike=strike)
@@ -244,7 +249,7 @@ def _extremes(bars):
     return max(b["high"] for b in prior), min(b["low"] for b in prior)
 
 
-def _s6(cut, state, old):
+def basket_keys(cut):
     basket = cut.frame["basket"]
     members = basket["keys"]
     venue = cut.s.study.segment[:3]+"_EQ|"
@@ -261,7 +266,12 @@ def _s6(cut, state, old):
             and isinstance(basket["version"], str) and basket["version"]
             and 0 < stamp(basket["known_ms"]) <= cut.s.at(OPEN) and len(members) == len(set(members)) == 5
             and all(k.startswith(venue) and len(k) > len(venue) for k in members), "INVALID_BASKET")
-    basket_id = [basket["version"], *sorted(members)]
+    return members
+
+
+def _s6(cut, state, old):
+    members = basket_keys(cut)
+    basket_id = [cut.frame["basket"]["version"], *sorted(members)]
     high, low = _extremes(cut.spot)
     above = highs = lows = 0
     for key in members:

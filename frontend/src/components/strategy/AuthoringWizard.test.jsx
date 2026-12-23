@@ -1,11 +1,14 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import AuthoringWizard from "./AuthoringWizard";
-import { api } from "@/lib/api";
+import AstraLab from "@/components/journal/AstraLab";
+import { api, apiClient } from "@/lib/api";
 
-jest.mock("react-router-dom", () => ({ useNavigate: () => jest.fn() }), { virtual: true });
+jest.mock("react-router-dom", () => ({
+  useNavigate: () => jest.fn(), useSearchParams: () => [new URLSearchParams("lane=astra"), jest.fn()],
+}), { virtual: true });
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
-jest.mock("@/lib/api", () => ({ api: {
+jest.mock("@/lib/api", () => ({ apiClient: { get: jest.fn(), post: jest.fn() }, api: {
   getStrategyCatalog: jest.fn(), getAuthorProviders: jest.fn(), authorFromSource: jest.fn(),
   authorCompile: jest.fn(), authorInstall: jest.fn(),
 } }));
@@ -41,6 +44,59 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+  localStorage.removeItem("astra:profiles:v1");
+  window.history.replaceState({}, "", "/");
+});
+
+test("ASTRA research opens in a separate tab without sending a draft to authoring or installation", async () => {
+  await change(find("name"), "Unpublished draft");
+  const link = find("astra-profiles");
+  expect(link.getAttribute("href")).toBe("/journal?lane=astra#astra-profiles");
+  expect(link.target).toBe("_blank");
+  expect(link.rel).toContain("noopener");
+  expect(api.authorCompile).not.toHaveBeenCalled();
+  expect(api.authorInstall).not.toHaveBeenCalled();
+});
+
+test("research mode preserves drafts, excludes installation and shares an explicit profile with the journal", async () => {
+  await change(find("name"), "Spec draft");
+  await click("mode-python");
+  await change(find("py-code"), "# Python draft");
+  await click("mode-astra");
+  const panel = find("astra-settings");
+  const capital = node => node.querySelector('input[type="number"]');
+  const byLabel = name => document.querySelector(`[aria-label="${name}"]`);
+  const press = name => act(async () => [...document.querySelectorAll("button")].find(b => b.textContent === name).click());
+  expect(panel.querySelector("#astra-profiles").open).toBe(true);
+  for (const key of ["ai-source", "ai-generate-btn", "ai-converse-btn", "preview-btn", "install-btn", "overwrite-btn", "py-code", "py-install"]) {
+    expect(find(key)).toBeNull();
+  }
+  await change(capital(panel), "390000");
+  await change(byLabel("Replay profile name"), "Expiry rules");
+  await act(async () => byLabel("Move S5 higher").click());
+  await click("mode-spec");
+  expect(find("name").value).toBe("Spec draft");
+  expect(panel.disabled).toBe(true);
+  await click("mode-python");
+  expect(find("py-code").value).toBe("# Python draft");
+  await click("mode-astra");
+  expect(capital(panel).value).toBe("390000");
+  expect(byLabel("Replay profile name").value).toBe("Expiry rules");
+  await press("Save version");
+  expect(api.authorFromSource).not.toHaveBeenCalled();
+  expect(api.authorCompile).not.toHaveBeenCalled();
+  expect(api.authorInstall).not.toHaveBeenCalled();
+  const target = find("astra-profiles").getAttribute("href");
+  window.history.replaceState({}, "", target);
+  await act(async () => root.render(<AstraLab />));
+  expect(document.querySelector("#astra-profiles").open).toBe(true);
+  expect(capital(host).value).toBe("500000");
+  await change(byLabel("Saved replay version"), "0");
+  await press("Load settings");
+  expect(capital(host).value).toBe("390000");
+  expect(host.textContent).toContain("S3 › S2 › S6 › S5 › S1 › S4");
+  expect(apiClient.get).not.toHaveBeenCalled();
+  expect(apiClient.post).not.toHaveBeenCalled();
 });
 
 test("builds (A AND B) OR C, preserves flat puts and submits exactly the preview", async () => {

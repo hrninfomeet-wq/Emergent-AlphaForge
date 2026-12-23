@@ -10,6 +10,8 @@ import {
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { Plus, X } from "lucide-react";
+import AstraReplaySettings from "@/components/journal/AstraReplaySettings";
+import { DEFAULTS as REPLAY_DEFAULTS, validSettings } from "@/lib/astraReplay";
 
 const ID_RE = /^[a-z][a-z0-9_]*$/;
 
@@ -145,7 +147,9 @@ export default function AuthoringWizard({ open, onOpenChange, onInstalled }) {
   useEffect(() => { setRuleSet(null); }, [aiSource]);
 
   // Mode toggle + Full-Python state
-  const [mode, setMode] = useState("spec"); // "spec" | "python"
+  const [mode, setMode] = useState("spec"); // "spec" | "python" | "astra"
+  const [researchDraft, setResearchDraft] = useState(null);
+  const research = mode === "astra";
   const [pyCode, setPyCode] = useState("");
   const [pyNotes, setPyNotes] = useState("");
   const [pyBusy, setPyBusy] = useState(false);
@@ -458,22 +462,42 @@ export default function AuthoringWizard({ open, onOpenChange, onInstalled }) {
           </div>
         ) : (
         <>
-        {catalogError && (
+        {!research && catalogError && (
           <div className="text-[11px] text-rose-300 bg-rose-950/50 border border-rose-900 rounded-md p-2">
             Could not load the authoring catalog: {catalogError}. Dropdowns may be empty.
           </div>
         )}
 
         {/* Mode toggle */}
-        <div className="flex gap-2">
-          {[["spec", "Spec (fast)"], ["python", "Full Python (powerful)"]].map(([m, label]) => (
-            <button key={m} type="button" onClick={() => setMode(m)} data-testid={`author-mode-${m}`}
+        <div className="flex flex-wrap items-center gap-2">
+          {[["spec", "Spec (fast)"], ["python", "Full Python (powerful)"], ["astra", "ASTRA research"]].map(([m, label]) => (
+            <button key={m} type="button" onClick={() => {
+              if (m === "astra" && !researchDraft) setResearchDraft(REPLAY_DEFAULTS);
+              setMode(m);
+            }} data-testid={`author-mode-${m}`} aria-pressed={mode === m}
+              disabled={m === "astra" && (busy || aiBusy || pyBusy || conversing)}
               className={`text-xs px-3 py-1.5 rounded-md border ${mode === m ? "bg-info/15 border-info/50 text-foreground" : "bg-bg-2 border-line text-dim"}`}>
               {label}
             </button>
           ))}
+          <a href="/journal?lane=astra#astra-profiles" target="_blank" rel="noopener noreferrer"
+            data-testid="author-astra-profiles" className="ml-auto text-xs font-medium text-primary hover:underline"
+            title="Open research settings in a new tab and keep this draft here">
+            ASTRA replay profiles <span aria-hidden="true">↗</span>
+          </a>
         </div>
 
+        {/* Keep unfinished local edits across mode changes. Never mount authoring actions in research. */}
+        {researchDraft && <fieldset hidden={!research} disabled={!research} data-testid="author-astra-settings"
+          className="min-w-0 space-y-3 text-xs">
+          <legend className="sr-only">ASTRA research settings</legend>
+          <p>Save a profile here, then open ASTRA replay profiles in the journal and load that version.</p>
+          <AstraReplaySettings settings={researchDraft} setSettings={setResearchDraft} builder />
+          {!validSettings(researchDraft) && <p role="status" className="text-warning">
+            Select a strategy and check numeric settings and time windows.
+          </p>}
+        </fieldset>}
+        {!research && <>
         {/* ✨ Describe with AI */}
         <div className={sectionCls}>
           <div className="text-[10px] uppercase tracking-wider text-dim">✨ Describe with AI</div>
@@ -1069,6 +1093,7 @@ export default function AuthoringWizard({ open, onOpenChange, onInstalled }) {
             </div>
           </div>
         )}
+        </>}
         </>
         )}
 

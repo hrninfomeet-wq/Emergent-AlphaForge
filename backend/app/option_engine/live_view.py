@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
-from .config import COLLECTION, SHARED_JOURNAL, local_enabled, readable
+from .config import COLLECTION, SHARED_JOURNAL, local_enabled, readable, shadow_enabled
 from .diagnostics import Diagnostics
 from .local_fields import MODE
 from .readiness import readiness
@@ -291,6 +291,9 @@ async def load(db, s, cutoff):
 
     docs = await asyncio.gather(journal(False), journal(True), original())
     result = await asyncio.to_thread(_project, s, cutoff, *docs)
+    if shadow_enabled():
+        from .shadow_store import load as shadow_summary
+        result["shadow"] = await shadow_summary(db, s, docs[0], docs[1], cutoff, result["events"])
     result["readiness"] = await readiness(db, s, result["expiry"], cutoff, result["coverage"])
     # The pinned pre-open master may be available before any journal minute exists.
     if not result["expiry"]:

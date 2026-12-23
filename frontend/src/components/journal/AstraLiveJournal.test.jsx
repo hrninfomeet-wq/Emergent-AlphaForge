@@ -87,6 +87,34 @@ afterEach(async () => {
   jest.restoreAllMocks();
 });
 
+test.each(["verified", "future", "changed", "unavailable"])("shadow %s stays separate from the original chart and journal", async mode => {
+  responses.NIFTY.data.shadow = { version: "astra-shadow-v1", lanes: [{
+    status: mode === "unavailable" ? "UNAVAILABLE" : "VERIFIED", mode: "local_ws_v1",
+    compared_minutes: 3, raw_minutes: 4,
+    latest: { recorded_ms: stamp+1, decision_ms: stamp, expiry: session, flags: ["TREND_EXPANSION"],
+      eligibility: { S1: { CE: "REGIME_ELIGIBLE", PE: "DIRECTION_VETO" } } },
+    decisions: [{ strategy: "S1", side: mode === "changed" ? "PE" : "CE", signal_id: localId,
+      recorded_ms: stamp+(mode === "future" ? 100000 : 1), source_ms: stamp, flags: ["TREND_EXPANSION"],
+      reason: "WOULD_SELECT", contract_key: signal.contract_key }], unmatched: [],
+  }] };
+  await mount();
+  await click("Open live journal");
+  await change(host.querySelector('[type="date"]'), session);
+  expect(labelled("SENSEX shadow decisions")).toBeNull();
+  const panel = labelled("NIFTY shadow decisions");
+  await act(async () => { panel.open = true; panel.dispatchEvent(new Event("toggle")); });
+  if (mode === "verified") {
+    expect(panel.textContent).toContain("Compared 3/4 recorded minutes");
+    expect(panel.textContent).toContain("would select");
+    expect(panel.textContent).toContain("direction veto");
+    expect(new URL(panel.querySelector("a").href).searchParams.get("live")).toBe(localId);
+  } else {
+    expect(panel.textContent).not.toContain("would select");
+    expect(panel.querySelector("a")).toBeNull();
+  }
+  expect(rows()).toHaveLength(3);
+});
+
 test("journal is inert on replay entry and discloses both sides, local clock provenance and reasons on open", async () => {
   Object.assign(responses.NIFTY.data.coverage, { timing_policy: "local_grace_v1", oi_grace: 1, delta_grace: 3 });
   await mount("lane=astra&event=offline");

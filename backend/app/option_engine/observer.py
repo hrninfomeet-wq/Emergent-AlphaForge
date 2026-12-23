@@ -23,6 +23,7 @@ from .config import (
     live_view,
     local_enabled,
     preopen_study,
+    shadow_enabled,
     shared_enabled,
 )
 from .coordinator import now_ms
@@ -132,7 +133,7 @@ def _names(local, variants):
     return local_fields.NAMES + (("S6",) if "S6" in variants else ())
 
 
-async def collect(db, s, minute, previous, book, now, *, local=None, source=None, clock=None):
+async def collect(db, s, minute, previous, book, now, *, local=None, source=None, clock=None, context_out=None):
     """Keep the two data families and the independent S5 writer fault-isolated."""
     if source is None:
         source = await _source(db, s, minute, now)
@@ -190,6 +191,8 @@ async def collect(db, s, minute, previous, book, now, *, local=None, source=None
     families = [(directional_data, directions), (expiry_data, expiries)]
     groups = await asyncio.gather(*(_read(module, cut, states, names) for module, names in families if names))
     for group in groups:
+        if context_out is not None and "S6" in group:
+            context_out["frame"] = group["S6"]
         inputs.update({name: frame for name, frame in group.items() if name in active})
     return front, inputs
 
@@ -362,14 +365,26 @@ async def _observe(db, s, book, clock, now, minute, *, local, source=None):
         from .live_view import VERSION as view_version
 
         extra["view_version"] = view_version
+    context = {} if shadow_enabled() else None
     front, inputs = await collect(
-        db, s, minute, state, book, now, local=extra if local else None, source=source, clock=clock
+        db, s, minute, state, book, now, local=extra if local else None, source=source, clock=clock,
+        **({"context_out": context} if context is not None else {}),
     )
     when = clock()
     if when < now or due(s, when) != minute or not shared_enabled() or (local and not local_enabled()):
         return False
     packet = dict(minute=minute, expiry=front, decision_ms=when, inputs=inputs, **extra)
-    return await commit(db, s, state, packet, local=local)
+    if context is None:
+        return await commit(db, s, state, packet, local=local)
+    saved = await commit(db, s, state, packet, local=local, return_step=True)
+    if not saved:
+        return False
+    try:
+        from .shadow_store import record
+        await asyncio.wait_for(record(db, s, saved, inputs, book, context.get("frame"), clock, local=local), 1)
+    except Exception as exc:
+        log.warning("ASTRA %s shadow unavailable (%s)", s.symbol, type(exc).__name__)
+    return True
 
 
 async def _watch(db, symbol):

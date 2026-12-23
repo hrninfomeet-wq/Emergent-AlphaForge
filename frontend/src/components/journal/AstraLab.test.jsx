@@ -16,6 +16,7 @@ jest.mock("@/lib/api", () => ({
 jest.mock("sonner", () => ({ toast: { error: jest.fn() } }));
 
 const key = "astra:replay:v1";
+const profileKey = "astra:profiles:v1";
 const session = "2026-12-15";
 const first = Date.parse(session + "T09:30:10.125+05:30");
 const last = first + 60000;
@@ -89,7 +90,29 @@ afterEach(async () => {
   host.remove();
   window.removeEventListener("astra-replay-changed", onChange);
   jest.restoreAllMocks();
-  for (const k of [key, "signalRetentionDays", "signalRetentionLastRun"]) localStorage.removeItem(k);
+  for (const k of [key, profileKey, "signalRetentionDays", "signalRetentionLastRun"]) localStorage.removeItem(k);
+});
+
+test("routing is opt-in and never displays comparisons beyond the replay clock", async () => {
+  await render();
+  await click("Load synthetic sample");
+  const check = [...host.querySelectorAll("label")].find(l => l.textContent.includes("Explain replay routing")).querySelector("input");
+  expect(check.checked).toBe(false);
+  await act(async () => check.click());
+  const routing = [{ symbol: "NIFTY", expiry: session, decision_ms: first, flags: ["TREND_EXPANSION"],
+    priority: ["S3", "S2", "S6", "S1", "S5", "S4"], decisions: [
+      { strategy: "S5", side: "CE", reason: "WOULD_SELECT", contract_key: signal.contract_key },
+    ] }];
+  apiClient.post.mockResolvedValueOnce({ data: { ...result, routing } });
+  await click("Run replay");
+  expect(apiClient.post.mock.calls[0][1].shadow).toBe(true);
+  const panel = [...host.querySelectorAll("details")].find(d => d.textContent.includes("Replay routing"));
+  await act(async () => { panel.open = true; panel.dispatchEvent(new Event("toggle")); });
+  expect(panel.textContent).toContain("would select");
+  expect(panel.textContent).toContain("trend expansion");
+  apiClient.post.mockResolvedValueOnce({ data: { ...result, routing: [{ ...routing[0], decision_ms: last+1 }] } });
+  await click("Run replay");
+  expect(host.textContent).toContain("Replay did not verify");
 });
 
 test("opening the lane is inert, only explicit sample and replay actions use the lab, and save and clear notify charts", async () => {
@@ -167,6 +190,35 @@ test("journal import restores the cutoff and settings but cannot supply its own 
   expect(apiClient.post.mock.calls[0][1]).toEqual({ tape, settings: overrides, as_of_ms: first });
   expect(button("Export journal")).toBeTruthy();
   expect(host.textContent).not.toContain("999999");
+});
+
+test("an explicitly loaded profile reaches the replay policy only after Run replay", async () => {
+  const inputs = { ...settings, enabled: ["S2", "S5"], priority: ["S5", "S2", "S6", "S1", "S3", "S4"] };
+  localStorage.setItem(profileKey, JSON.stringify([{ name: "Expiry", version: 1, settings: inputs }]));
+  await render();
+  await change(labelled("Saved replay version"), "0");
+  await click("Load settings");
+  expect(apiClient.get).not.toHaveBeenCalled();
+  expect(button("Run replay").disabled).toBe(true);
+  await click("Load synthetic sample");
+  expect(apiClient.post).not.toHaveBeenCalled();
+  await click("Run replay");
+  expect(apiClient.post).toHaveBeenCalledTimes(1);
+  expect(apiClient.post.mock.calls[0].slice(0, 2)).toEqual(["/option-engine/lab/replay", { tape, settings: inputs }]);
+  expect(JSON.parse(localStorage.getItem(key)).settings).toEqual(inputs);
+  expect(api.purgeSignals).not.toHaveBeenCalled();
+});
+
+test("invalid archived priority cannot replace an existing replay or its legacy settings", async () => {
+  localStorage.setItem(key, JSON.stringify(saved));
+  await render();
+  await openFile(JSON.stringify({ schema: "astra-journal-v1", tape, as_of_ms: first,
+    settings: { ...settings, priority: ["S5", "S5", "S1", "S2", "S3", "S4"] } }));
+  expect(host.textContent).toContain("Invalid journal settings");
+  expect(apiClient.post).not.toHaveBeenCalled();
+  expect(JSON.parse(localStorage.getItem(key))).toEqual(saved);
+  await click("Run replay");
+  expect(apiClient.post.mock.calls[0][1]).toEqual({ tape, settings });
 });
 
 test("a missing linked ID never displays another replay's receipts", async () => {

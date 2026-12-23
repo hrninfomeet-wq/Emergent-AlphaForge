@@ -50,6 +50,32 @@ def stop(o, price):
     return max(o["structure"], (price * FLOORS[o["strategy"]] + 100 * tick - 1) // (100 * tick) * tick)
 
 
+def premium_target(p):
+    """Next bid threshold in paise and share of original size in basis points."""
+    name, entry, sold = p["strategy"], p["entry"], p["sold"]
+    if name in ("S1", "S2") and not sold:
+        unit = 10 * p["tick_paise"]
+        rise = (12 if name == "S1" else 15) * (entry - p["floor"])
+        return entry + (rise + unit - 1) // unit * p["tick_paise"], 5000
+    if name == "S3" and not sold:
+        return 2 * entry, 4000
+    if name == "S4" and sold < 2:
+        return (6 if sold else 3) * entry, 3300
+    # S5 uses trailing protection. S6 waits for a structural signal.
+    return None, 0
+
+
+def target_fields(p):
+    level, _ = premium_target(p)
+    return {"target": level / 100} if level else {}
+
+
+def fresh_bid(p, now):
+    if p["bid_ms"] and now - 2000 <= p["bid_ms"] <= now:
+        return dict(bid=p["bid"] / 100, quote_ms=p["bid_ms"], received_ms=p["received_ms"])
+    return {}
+
+
 class Portfolio:
     def __init__(self, cfg):
         self.cfg = cfg
@@ -121,6 +147,9 @@ class Portfolio:
             loss += max(p["reserved"] if reserve else 0, marked)
         return loss
 
+    def marked(self, now):
+        return all("entry" not in leg or fresh_bid(leg, now) for leg in self.legs.values())
+
     def size(self, s, now, o, book, vix):
         cfg = self.cfg
         if self.halted:
@@ -133,7 +162,7 @@ class Portfolio:
             return "EXPOSURE_LIMIT"
         if now < self.cooldown.get(s.symbol, 0):
             return "COOLDOWN"
-        if any("entry" in p and now - p["bid_ms"] > 2000 for p in self.legs.values()):
+        if not self.marked(now):
             return "UNMARKED_RISK"
         tick, lot = o["tick_paise"], o["lot_size"]
         limit = book["ask_paise"] + (cfg["slippage_ticks"] + 2) * tick
@@ -210,10 +239,16 @@ class Portfolio:
             self.used.add((s.symbol, o["strategy"], o["side"]))
 
     def intent(self, p, now, reason, portion=10000):
-        if "intent" in p and (portion < 10000 or p["intent"][2] == 10000):
+        if "intent" in p and (portion < 10000 or p["intent"][2] == p["qty"]):
             return
-        p["intent"] = (now, reason, portion)
-        self.log(p["session"], now, "status", reason + "_PENDING", p, stop=p["stop"] / 100)
+        qty = p["qty"] if portion == 10000 else p["initial"] * portion // 10000 // p["lot_size"] * p["lot_size"]
+        if not qty:
+            p["no_fraction"] = True
+            self.log(p["session"], now, "status", "WHOLE_LOT_ONLY", p, **fresh_bid(p, now))
+            return
+        p["intent"] = (now, reason, qty)
+        self.log(p["session"], now, "status", reason + "_PENDING", p, stop=p["stop"] / 100,
+                 qty=qty, **fresh_bid(p, now))
 
     def clock(self, now):
         self.halted |= self.loss() >= self.cap
@@ -275,6 +310,11 @@ class Portfolio:
                 or price <= stop(p, price)
             ):
                 return True
+            # Another index can lose its mark during this entry's latency.
+            if not self.marked(now):
+                self.log(s, now, "unfilled", "UNMARKED_RISK", p)
+                del self.legs[s.symbol]
+                return True
             floor = stop(p, price)
             p.update(entry=price, filled_ms=now, floor=floor, stop=floor, peak=bid, trough=bid)
             self.log(
@@ -287,55 +327,40 @@ class Portfolio:
                 stop=floor / 100,
                 qty=p["qty"],
                 quote_ms=qt,
+                received_ms=q["received_ms"],
+                **target_fields(p),
             )
-        p.update(bid=bid, bid_ms=qt, peak=max(p["peak"], bid), trough=min(p["trough"], bid))
+        p.update(bid=bid, bid_ms=qt, received_ms=q["received_ms"],
+                 peak=max(p["peak"], bid), trough=min(p["trough"], bid))
         self.clock(now)
         self.protect(p, now)
         if "intent" in p:
-            at, reason, portion = p["intent"]
-            if qt >= at + cfg["delay_ms"]:
-                qty = (
-                    p["qty"]
-                    if portion == 10000
-                    else p["initial"] * portion // 10000 // p["lot_size"] * p["lot_size"]
-                )
-                if not qty:
-                    del p["intent"]
-                    p["no_fraction"] = True
-                    self.log(s, now, "status", "WHOLE_LOT_ONLY", p)
-                elif q["bid_qty"] >= qty and bid > slip:
-                    self.sell(p, now, bid - slip, qty, reason)
+            at, reason, qty = p["intent"]
+            if qt >= at + cfg["delay_ms"] and q["bid_qty"] >= qty and bid > slip:
+                self.sell(p, now, bid - slip, qty, reason)
         return True
 
     def protect(self, p, now, hint=None):
         hint = hint or {}
         name, bid, entry, peak = p["strategy"], p["bid"], p["entry"], p["peak"]
         trail = max(p["stop"], hint.get("trail_paise", 0))
-        part = hint.get("partial_bps", 0)
+        evidence = fresh_bid(p, now)
+        target, portion = premium_target(p)
+        part = portion if target and evidence and bid >= target else 0
+        if name == "S6":
+            part = hint.get("partial_bps", 0)
         if name == "S5" and peak * 10 >= 14 * entry:
             trail = max(trail, entry, peak * 80 // 100 if peak * 10 >= 18 * entry else 0)
-        elif (
-            name in ("S1", "S2")
-            and not p["sold"]
-            and 10 * (bid - entry) >= (12 if name == "S1" else 15) * (entry - p["floor"])
-        ):
-            part = 5000
-        elif name == "S3":
-            if not p["sold"] and bid >= 2 * entry:
-                part = 4000
-            if peak * 2 > 5 * entry:
-                trail = max(trail, peak * 80 // 100)
-        elif name == "S4":
-            if p["sold"] >= 2:
-                trail = max(trail, peak * 75 // 100)
-            elif bid >= (6 if p["sold"] else 3) * entry:
-                part = 3300
+        elif name == "S3" and peak * 2 > 5 * entry:
+            trail = max(trail, peak * 80 // 100)
+        elif name == "S4" and p["sold"] >= 2:
+            trail = max(trail, peak * 75 // 100)
         tick = p["tick_paise"]
         trail = (trail + tick - 1) // tick * tick
         if trail > p["stop"]:
             p["stop"] = trail
-            self.log(p["session"], now, "status", "TRAIL_RAISED", p, stop=trail / 100)
-        if hint.get("exit_reason") or bid <= p["stop"]:
+            self.log(p["session"], now, "status", "TRAIL_RAISED", p, stop=trail / 100, **evidence)
+        if hint.get("exit_reason") or (evidence and bid <= p["stop"]):
             self.intent(p, now, hint.get("exit_reason") or "STOP")
         elif part and not p.get("no_fraction"):
             self.intent(p, now, "TARGET", part)
@@ -366,11 +391,18 @@ class Portfolio:
             charges=fees / 100,
             net=(gross - fees) / 100,
             quote_ms=p["bid_ms"],
+            received_ms=p["received_ms"],
+            remaining_qty=p["qty"],
             mfe=max(0, p["peak"] - p["entry"]) / 100,
             mae=min(0, p["trough"] - p["entry"]) / 100,
             held_ms=now - p["filled_ms"],
             stop=p["stop"] / 100,
+            **(target_fields(p) if p["qty"] else {}),
         )
+        # A delayed partial can fill below its newly tightened stop. Arm the
+        # remainder now, but never use this same bid to also close it.
+        if p["qty"] and p["bid"] <= p["stop"]:
+            self.intent(p, now, "STOP")
 
     def summary(self):
         def count(kind):
