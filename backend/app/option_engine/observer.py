@@ -7,6 +7,7 @@ import logging
 from datetime import datetime
 
 from . import directional_data, expiry_data, local_fields, local_ws
+from .capture import _until
 from .config import (
     COLLECTION,
     END,
@@ -342,7 +343,7 @@ async def _watch(db, symbol):
             minute += 1
         if minute >= STOP:
             book = None
-        await asyncio.sleep(max(0.05, (s.at(minute) + _wake(minute) - now) / 1000))
+        await _until(max(now + 50, s.at(minute) + _wake(minute)), now_ms, asyncio.sleep)
 
 
 async def run(db, stream=None):

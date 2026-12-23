@@ -60,8 +60,10 @@ class MarketData:
 
 
 async def _until(target, clock, sleep):
-    if (left := target - clock()) > 0:
-        await sleep(left / 1000)
+    # asyncio timers use a monotonic clock. A timer may return a few ms before
+    # the wall-clock cut inside a VM. Never let an early wake select the prior slot.
+    while (left := target - clock()) > 0:
+        await sleep(max(0.010, left / 1000))
 
 
 async def _prepare(db, s, reader, clock, sleep):
@@ -326,4 +328,4 @@ async def watch(db, symbol):
             wake = s.at(REFERENCE) + FIRST_READ_MS
         else:
             wake = now + MINUTE - ((now - FIRST_READ_MS) % MINUTE)
-        await asyncio.sleep(max(.05, min(MINUTE, wake - now) / 1000))
+        await _until(now + max(50, min(MINUTE, wake - now)), now_ms, asyncio.sleep)

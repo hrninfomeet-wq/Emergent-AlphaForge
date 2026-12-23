@@ -24,6 +24,12 @@ The existing Upstox manager stamps each decoded frame with `ingest_ts` before br
 
 The viewer consumes the existing full stream. An intraday master first seen after the open allows passive timing checks only for S1 and S2. With a pre-open master the viewer can reserve the nearest 41 strikes, or the ladder if a matching pre-open cycle is present. Viewer batches are limited to 200 tokens, with 200 slots reserved below the existing 1,500-token ceiling. Without capacity the worker uses existing subscriptions. The S4 viewer and shared minute input batch remain independently bounded. Missing evidence suppresses the affected setup. No change to the execution subscriber or its persistent tape ownership.
 
+## Minute boundary correction
+
+An intraday preflight on the previous installation found 65 of 76 NIFTY and 55 of 75 SENSEX recorded minutes marked `DECISION_TOO_LATE`. All 120 late decisions fell between 69,995 and 70,021 milliseconds after their labeled minute. A timer returning just before the next ten-second boundary could select the previous minute, and the subsequent database read could cross the boundary.
+
+Eleven offline checks reproduced early wakes in the existing schedule. Capture, S5, the shared observer and quote-window waits now recheck the target against wall time before proceeding. This changes the wake behavior only. It does not extend the evidence deadline, fill historical gaps, change the trigger or overwrite any recorded skip. The impacted regression run passed all 198 tests. Check the first new S5 minute and the strict and local journal clocks after switching.
+
 ## Checks and release
 
 - The new acceptance matrix covers both indices, CE and PE, the three strategies and both evidence directions in 24 synthetic cases. It checks strict-only and local-only outcomes, duplicate calls, ID scope, replay and immutable prefixes. Additional cases cover reconnects, drops, delayed seals, arrival ties, stale values, matching expiry books, missing strict state, cursor reads, TTL and lease cleanup.

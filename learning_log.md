@@ -1,5 +1,10 @@
 # Learning Log
 
+## 2026-12-23 — ASTRA minute clocks
+
+- A monotonic sleep can finish a few milliseconds before its wall-clock deadline. Observations clustered near 70 seconds after the minute gave the clue. Simulating a five-millisecond early wake reproduced the previous-slot read on both indices.
+- Recheck the absolute target after sleeping. Keep the deadline and the old receipts unchanged. Never solve an early wake by broadening the admission window or replaying the missed decision as live.
+
 ## 2026-12-23 — [Phase K local WebSocket evidence](docs/astra/phase-k.md)
 
 - **Lesson.** A new field observation may repeat the old value. Track last seen, first seen in this run and last observed change independently. Preserve provider evidence as a separate control.

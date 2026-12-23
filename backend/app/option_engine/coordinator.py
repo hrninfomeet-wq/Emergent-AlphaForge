@@ -7,6 +7,7 @@ import time
 from datetime import datetime
 
 from . import evidence
+from .capture import _until
 from .config import (END, GRACE_MS, IST, MINUTE, REFERENCE, STUDIES, Session, audit_enabled,
                      capturing, enabled, shared_enabled)
 from .kernel import AUDIT
@@ -126,7 +127,7 @@ async def _watch(db, symbol):
         delay = MINUTE - (now - GRACE_MS) % MINUTE
         if now < s.at(END):
             delay = min(delay, s.at(END) - now)
-        await asyncio.sleep(max(0.05, delay / 1000))
+        await _until(now + max(50, delay), now_ms, asyncio.sleep)
 
 
 async def run(db):
