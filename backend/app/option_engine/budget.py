@@ -16,18 +16,19 @@ WRITE_MARGIN_MS = 350
 
 
 @asynccontextmanager
-async def admission(db, deadline, clock, sleep):
+async def admission(db, deadline, clock, sleep, *, allowed=None):
     """Never queue work past its own cut. A lost owner costs a bounded gap."""
     from app.upstox_client import MarketRateLimit, market_read_pressure
 
     collection = db[CAPTURES]
+    allowed = allowed or capturing
     owner = uuid4().hex
     stop = deadline - WRITE_MARGIN_MS
     while True:
         now = clock()
         busy, cooldown = market_read_pressure()
         require(not cooldown, "RATE_LIMITED")
-        require(capturing() and now < stop, "MARKET_BUSY" if busy else "BUDGET_EXHAUSTED")
+        require(allowed() and now < stop, "MARKET_BUSY" if busy else "BUDGET_EXHAUSTED")
         if busy:
             await sleep(min(100, stop - now) / 1000)
             continue
@@ -49,7 +50,7 @@ async def admission(db, deadline, clock, sleep):
     release = start + SPACING_MS
     limited = False
     try:
-        require(start < stop and start - now < 1000 and capturing(), "BUDGET_EXHAUSTED")
+        require(start < stop and start - now < 1000 and allowed(), "BUDGET_EXHAUSTED")
         busy, cooldown = market_read_pressure()
         require(not cooldown, "RATE_LIMITED")
         require(not busy, "MARKET_BUSY")

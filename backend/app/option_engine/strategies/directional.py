@@ -66,6 +66,21 @@ def _fingerprint(value):
     return sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
 
 
+def strike_grid(strikes):
+    """Keep the full OI universe. Only isolated distant wings may have wider spacing."""
+    require(len(strikes) >= 3, "INCOMPLETE_LADDER")
+    gaps = [b - a for a, b in zip(strikes, strikes[1:])]
+    step = min(gaps)
+    first = gaps.index(step)
+    last = len(gaps) - gaps[::-1].index(step)
+    require(step > 0 and last - first > len(gaps) // 2
+            and ((first == 0 and last == len(gaps)) or (first >= 2 and last <= len(gaps) - 2))
+            and all(g == step for g in gaps[first:last])
+            and all(g >= 3 * step and g % step == 0 for g in gaps[:first] + gaps[last:]),
+            "INCOMPLETE_LADDER")
+    return step, strikes[first], strikes[last]
+
+
 class _Cut:
     def __init__(self, s, minute, expiry, frame):
         self.s, self.minute, self.expiry, self.frame = s, minute, expiry, frame
@@ -87,8 +102,11 @@ class _Cut:
                     and (k, side) not in self.terms, "AMBIGUOUS_TERM")
             self.terms[k, side] = self.by_key[key] = t
         self.strikes = sorted({k for k, _ in self.terms})
-        require(len(self.strikes) >= 3 and len(self.strikes)*2 == len(self.terms)
-                and all(b-a == self.step for a, b in zip(self.strikes, self.strikes[1:])), "INCOMPLETE_LADDER")
+        grid = strike_grid(self.strikes)
+        require(len(self.strikes)*2 == len(self.terms) and grid[0] == self.step
+                and (grid[1:] == (self.strikes[0], self.strikes[-1])
+                     or frame.get("listed_grid_v1") == list(grid)), "INCOMPLETE_LADDER")
+        self.lower, self.upper = grid[1:]
         fut = frame["future"]
         self.fid = _identity(s, fut, fut["expiry"])
         require(self.fid not in self.by_key and fut["expiry"] >= s.day and is_trading_day(fut["expiry"])
@@ -119,7 +137,7 @@ class _Cut:
         return self.cache[key]
 
     def atm(self, close):
-        require(100*self.strikes[0] <= close <= 100*self.strikes[-1], "OUTSIDE_LADDER")
+        require(100*self.lower <= close <= 100*self.upper, "OUTSIDE_LADDER")
         return min(self.strikes, key=lambda k: (abs(100*k-close), k))
 
     def term(self, strike, side):

@@ -160,7 +160,13 @@ class MarketCut:
     async def spot_bars(self):
         if "spot" in self.cache:
             return self.cache["spot"]
+        from .market_inputs import prefixes
+
         s = self.s
+        observed = await prefixes(self, [s.index_key])
+        if observed:
+            self.cache["spot"] = observed[s.index_key]
+            return self.cache["spot"]
         query = {"instrument": s.symbol, "ts": {"$gte": s.at(OPEN), "$lt": self.end}}
         rows = await self.db.candles_1m.find(query).sort("ts", 1).to_list(length=self.minute - OPEN + 1)
         require(len(rows) == self.minute - OPEN, "INCOMPLETE_SPOT_PREFIX")
@@ -189,6 +195,12 @@ class MarketCut:
             OPEN <= start < self.minute and len(keys) <= 16 and set(keys) <= terms.keys(),
             "WRONG_OPTION_SCOPE",
         )
+        from .market_inputs import prefixes
+
+        observed = await prefixes(self, keys, start)
+        keys = [key for key in keys if key not in observed]
+        if not keys:
+            return observed
         n = self.minute - start
         result = {k: [] for k in keys}
         query = {"contract_key": {"$in": list(keys)}, "ts": {"$gte": self.s.at(start), "$lt": self.end}}
@@ -207,7 +219,7 @@ class MarketCut:
                 result[key].append(dict(bar, volume=int(row["volume"])))
             except MissingEvidence:
                 result.pop(key)
-        return {k: rows for k, rows in result.items() if len(rows) == n}
+        return {**observed, **{k: rows for k, rows in result.items() if len(rows) == n}}
 
     async def chain(self):
         if "chain" not in self.cache:

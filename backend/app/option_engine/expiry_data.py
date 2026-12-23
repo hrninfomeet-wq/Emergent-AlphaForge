@@ -12,6 +12,7 @@ from pymongo.errors import PyMongoError
 
 from app.instruments import AUX_INSTRUMENT_KEYS
 from app.session_spec import OPTIONS, session_spec
+from . import field_clocks
 from .config import GRACE_MS, MINUTE, OPEN
 from .strategies.expiry import FILTER, MAX_TERMS, START, STOP
 from .terms import MissingEvidence, paise, require, stamp
@@ -43,6 +44,12 @@ FIELDS = {
 
 async def _ticks(cut, keys, now):
     """Newest received observation per token. Reject ties and old provider frames."""
+    from .quote_window import cached
+
+    observed, watched = await cached(cut, keys, now)
+    keys = keys - watched
+    if not keys:
+        return observed
     window = {"$gte": now - 5000, "$lte": now}
     query = {
         "instrument_key": {"$in": sorted(keys)},
@@ -52,6 +59,10 @@ async def _ticks(cut, keys, now):
     }
     rows = await cut.db.ticks.find(query, FIELDS).to_list(length=MAX_TERMS + 1)
     require(len(rows) <= MAX_TERMS, "EXPIRY_TICK_OVERFLOW")
+    return {**observed, **latest(rows, keys, now)}
+
+
+def latest(rows, keys, now):
     latest, receipts, provider = {}, {}, {}
     for row in rows:
         token = row["instrument_key"]
@@ -105,7 +116,7 @@ def _books(terms, ticks):
         ):
             continue
         # Neither the quote clock nor the local receipt proves an OI update.
-        # Today's feed has open_interest but no oi_ms, so S4 fails UNVERIFIED_OI.
+        # A separate, timed OI pair can supplement this after the book is pinned.
         books[key] = dict(
             contract_key=key,
             quote_ms=stamp(tick["received_ts"]),
@@ -118,6 +129,43 @@ def _books(terms, ticks):
             oi_ms=stamp(tick.get("oi_ms")) or None,
         )
     return books
+
+
+async def _supplement_oi(cut, frame, pair):
+    """S4 only. Never refresh a quote, mix providers across a pair or change S3."""
+    _, supplied = await field_clocks.read(cut, cut.end)
+    keys = {t["contract_key"] for t in pair.values()}
+    books = frame["books"]
+    if not supplied or len(keys) != 2 or not keys <= books.keys():
+        return frame
+    native = {
+        key
+        for key in keys
+        if books[key]["oi"]
+        and cut.now - 4 * MINUTE <= stamp(books[key]["oi_ms"]) <= books[key]["received_ms"]
+    }
+    conflicts = {key for key in native & supplied.keys() if books[key]["oi"] != supplied[key]["value"]}
+    if conflicts:
+        # Keep observing the premium history. The existing UNVERIFIED_OI gate
+        # blocks this cut and the journal records the conflicting evidence.
+        changed = {
+            k: dict(books[k], oi_ms=None, native_oi_ms=books[k]["oi_ms"], conflicting_oi=supplied[k])
+            for k in conflicts
+        }
+    elif native == keys or not keys <= supplied.keys():
+        return frame
+    else:
+        changed = {
+            k: dict(
+                books[k],
+                oi=supplied[k]["value"],
+                oi_ms=supplied[k]["updated_ms"],
+                oi_source=supplied[k]["source"],
+                oi_received_ms=supplied[k]["received_ms"],
+            )
+            for k in keys
+        }
+    return dict(frame, books={**books, **changed})
 
 
 async def _opening(cut):
@@ -227,4 +275,6 @@ async def frames(cut, states):
         except (KeyError, TypeError, ValueError, ArithmeticError, AttributeError, IndexError):
             frame = "INVALID_EXPIRY_EVIDENCE"
         results.update(dict.fromkeys(active, frame))
+        if "S4" in active and cut.minute > START and isinstance(frame, dict):
+            results["S4"] = await _supplement_oi(cut, frame, states["S4"]["pair"])
     return results

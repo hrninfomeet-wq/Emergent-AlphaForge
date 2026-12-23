@@ -276,6 +276,8 @@ async def observe_once(db, s, book, clock=now_ms):
 
 
 async def _watch(db, symbol):
+    from .manifest import prepare
+
     book, retry = None, 0
     while shared_enabled():
         now = now_ms()
@@ -288,6 +290,13 @@ async def _watch(db, symbol):
                 book = await asyncio.wait_for(session_book(db, s, now_ms), 20)
             except Exception as exc:
                 log.warning("ASTRA %s master unavailable (%s)", symbol, type(exc).__name__)
+        if book and now < s.at(OPEN):
+            try:
+                result = await asyncio.wait_for(prepare(db, s, book, now_ms), 2)
+                if any(v not in {"OFF", "PINNED"} for v in result.values()):
+                    log.info("ASTRA %s pre-open %s", symbol, result)
+            except Exception as exc:
+                log.warning("ASTRA %s pre-open evidence unavailable (%s)", symbol, type(exc).__name__)
         try:
             await asyncio.wait_for(observe_once(db, s, book), 12)
         except Exception as exc:
@@ -301,7 +310,20 @@ async def _watch(db, symbol):
         await asyncio.sleep(max(0.05, (s.at(minute) + _wake(minute) - now) / 1000))
 
 
-async def run(db):
+async def run(db, stream=None):
+    import os
+
+    from . import field_clocks, market_inputs
+    from .config import expiry_books, market_inputs as collect_inputs
     from .maintenance import maintain
 
-    await asyncio.gather(maintain(db), *(_watch(db, symbol) for symbol in STUDIES))
+    jobs = [maintain(db)]
+    if collect_inputs():
+        jobs.append(market_inputs.run(db))
+    if os.getenv(field_clocks.SOURCE) and os.getenv(field_clocks.DIRECTORY):
+        jobs.append(market_inputs.run_fields(db))
+    if stream is not None and expiry_books():
+        from .quote_window import run_quotes
+
+        jobs.extend(run_quotes(db, stream, symbol) for symbol in STUDIES)
+    await asyncio.gather(*jobs, *(_watch(db, symbol) for symbol in STUDIES))

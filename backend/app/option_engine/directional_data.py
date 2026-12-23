@@ -12,9 +12,10 @@ from app.chain_snapshot import CHAIN_SOURCE
 from app.nse_calendar import trading_days_in_range
 from app.session_spec import OPTIONS, session_spec
 
+from . import field_clocks
 from .config import GRACE_MS, MINUTE, OPEN, SIDES, Session
 from .evidence import opening_context, option_bar
-from .strategies.directional import SCHEMA
+from .strategies.directional import SCHEMA, strike_grid
 from .terms import MissingEvidence, paise, require, stamp
 
 NAMES = ("S1", "S2", "S6")
@@ -80,6 +81,12 @@ def _minute(key, end, row, received):
 
 async def _support_bars(cut, keys):
     """One indexed read for the dated front future and optional cash constituents."""
+    from .market_inputs import prefixes
+
+    observed = await prefixes(cut, keys)
+    keys = [key for key in keys if key not in observed]
+    if not keys:
+        return observed
     start = cut.s.at(OPEN)
     query = {"instrument": {"$in": keys}, "ts": {"$gte": start, "$lt": cut.end}}
     limit = len(keys) * (cut.minute - OPEN)
@@ -104,7 +111,7 @@ async def _support_bars(cut, keys):
         ):
             continue
         bars[key].append(_minute(key, end, bar, stamp(bar["available_ms"])))
-    return {k: rows for k, rows in bars.items() if len(rows) == cut.minute - OPEN}
+    return {**observed, **{k: rows for k, rows in bars.items() if len(rows) == cut.minute - OPEN}}
 
 
 def _dated_legs(cut, doc, end, terms):
@@ -157,7 +164,15 @@ def _dated_legs(cut, doc, end, terms):
     return deltas, oi
 
 
-async def _prior_oi(cut, terms):
+def _check_fields(native, supplied, field, reason):
+    # Never assign another provider's clock to a native value. Disagreeing
+    # timed values block their own family even when either alone is usable.
+    require(all(native[k][field] == supplied[k][field] for k in native.keys() & supplied.keys()), reason)
+
+
+async def _paired_oi(cut, terms, current, supplied):
+    require(current or supplied, "MISSING_TIMED_OI")
+    _check_fields(current, supplied, "value", "CONFLICTING_TIMED_OI")
     end = cut.end - 15 * MINUTE
     query = dict(
         instrument=cut.s.symbol,
@@ -170,14 +185,25 @@ async def _prior_oi(cut, terms):
         received_at_ms={"$lte": end + GRACE_MS},
     )
     doc = await cut.db.chain_snapshots.find_one(query, sort=[("received_at_ms", -1), ("_id", -1)])
-    require(doc, "MISSING_PRIOR_OI")
-    prior = _dated_legs(cut, doc, end, terms)[1]
+    prior = _dated_legs(cut, doc, end, terms)[1] if doc else {}
+    _, earlier = await field_clocks.read(cut, end)
+    _check_fields(prior, earlier, "value", "CONFLICTING_TIMED_OI")
+    # Current OI, its ranking and the 15-minute comparison stay on one
+    # provider. An absent leg still fails the evaluator's full ranking gate.
+    covers_both = current.keys() <= supplied.keys() and prior.keys() <= earlier.keys()
+    richer = len(supplied) > len(current) or len(earlier) > len(prior)
+    if supplied and earlier and (not current or not prior or (covers_both and richer)):
+        return dict(current=supplied, prior=earlier)
+    require(doc or earlier, "MISSING_PRIOR_OI")
     require(prior, "MISSING_TIMED_PRIOR_OI")
-    return prior
+    require(current, "OI_SOURCE_MISMATCH")
+    return dict(current=current, prior=prior)
 
 
 async def _history(cut, terms):
     """Keep a fixed, bounded history manifest even when intraday ATM moves."""
+    from .market_inputs import prefixes
+
     cycle = cut.context.get("cycle") or {}
     require(
         cycle.get("expiry") == cut.expiry
@@ -199,6 +225,9 @@ async def _history(cut, terms):
         anchor=days[0],
         history=history,
     )
+    if cycle.get("schema"):
+        result["provenance"] = {k: cycle.get(k) for k in
+                                ("schema", "source", "version", "published_ms", "received_ms", "keys")}
     if len(days) == 1:
         return result
     keys = cycle.get("keys")
@@ -220,6 +249,10 @@ async def _history(cut, terms):
             "ANCHOR_INCOMPLETE",
         )
         close = spec.close_min
+        observed = await prefixes(cut, keys, previous=s, close=close)
+        if len(observed) == len(keys):
+            history[day] = observed
+            continue
         query = {"contract_key": {"$in": keys}, "ts": {"$gte": s.at(OPEN), "$lt": s.at(close)}}
         limit = len(keys) * (close - OPEN)
         rows = await cut.db.options_1m.find(query).sort("ts", 1).to_list(length=limit + 1)
@@ -241,18 +274,14 @@ async def _frames(cut, states):
     terms = [dict(t, strike=_integer(t["strike"])) for t in cut.terms]
     require(terms and all(t["strike"] and _integer(t["tick_paise"]) for t in terms), "MISSING_DATED_TERMS")
     strikes = sorted({t["strike"] for t in terms})
-    require(len(strikes) >= 3, "INCOMPLETE_LADDER")
-    step = strikes[1] - strikes[0]
-    # Match the evaluator's exact ladder contract before choosing a bounded group.
-    require(
-        len(terms) == 2 * len(strikes) and all(b - a == step for a, b in zip(strikes, strikes[1:])),
-        "INCOMPLETE_LADDER",
-    )
+    step, lower, upper = strike_grid(strikes)
+    require(len(terms) == 2 * len(strikes), "INCOMPLETE_LADDER")
     fid = future["contract_key"]
     members = basket["keys"] if basket else []
     support = await _support_bars(cut, [fid, *members])
     require(fid in support, "MISSING_FUTURES_PREFIX")
     spot = await cut.spot_bars()
+    require(100 * lower <= spot[-1]["close"] <= 100 * upper, "OUTSIDE_LADDER")
     atm = min(strikes, key=lambda k: (abs(100 * k - spot[-1]["close"]), k))
     # S1 repins beyond two strike intervals. S6 can hold an earlier arm.
     armed = ((states.get("S6") or {}).get("arm") or {}).get("strike")
@@ -270,6 +299,7 @@ async def _frames(cut, states):
         chain_complete=True,
         terms=terms,
         strike_step=step,
+        listed_grid_v1=[step, lower, upper],
         volume_mode="minute_delta",
         bars={**bars, s.index_key: spot, fid: support[fid]},
     )
@@ -280,12 +310,20 @@ async def _frames(cut, states):
             if all(k in support for k in members)
             else "MISSING_MEMBER_PREFIX"
         )
+    additional, supplied = await field_clocks.read(cut, cut.end)
     try:
         deltas, current = _dated_legs(cut, await cut.chain(), cut.end, terms)
     except BAD_INPUT + READ_ERROR as exc:
         reason = str(exc) if isinstance(exc, MissingEvidence) else "INVALID_DIRECTIONAL_CHAIN"
-        return dict(result, S1=reason, S2=reason)
+        if reason != "NO_DATED_CHAIN" or not (additional or supplied):
+            return dict(result, S1=reason, S2=reason)
+        deltas, current = {}, {}
     result["S1"] = "MISSING_TIMED_DELTA"
+    try:
+        _check_fields(deltas, additional, "delta_bps", "CONFLICTING_TIMED_DELTA")
+        deltas = {**additional, **deltas}
+    except MissingEvidence as exc:
+        result["S1"], deltas = str(exc), {}
     if deltas:
         try:
             prior_close = paise((await opening_context(cut.db, s))["prior_close"])
@@ -298,11 +336,8 @@ async def _frames(cut, states):
             else "OPEN_OR_PRIOR_CLOSE_MISSING"
         )
     try:
-        require(current, "MISSING_TIMED_OI")
-        prior_oi = await _prior_oi(cut, terms)
-        result["S2"] = dict(
-            common, cycle=await _history(cut, terms), oi=dict(current=current, prior=prior_oi)
-        )
+        oi = await _paired_oi(cut, terms, current, supplied)
+        result["S2"] = dict(common, cycle=await _history(cut, terms), oi=oi)
     except BAD_INPUT + READ_ERROR as exc:
         result["S2"] = str(exc) if isinstance(exc, MissingEvidence) else "INVALID_CYCLE_OR_OI"
     return result

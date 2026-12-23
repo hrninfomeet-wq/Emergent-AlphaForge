@@ -313,7 +313,9 @@ async def startup() -> None:
     from app.option_engine.config import enabled as observe_s5, shared_enabled
     if shared_enabled():
         from app.option_engine.observer import run as run_observations
-        app.state.astra_observer = asyncio.create_task(run_observations(db), name="astra-observations")
+        app.state.astra_observer = asyncio.create_task(
+            run_observations(db, upstox_stream_manager), name="astra-observations"
+        )
     if observe_s5():
         from app.option_engine.coordinator import run as run_current_observer
         app.state.current_observer = asyncio.create_task(run_current_observer(db), name="s5-current-observer")

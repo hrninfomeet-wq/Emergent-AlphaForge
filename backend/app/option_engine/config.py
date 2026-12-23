@@ -58,6 +58,14 @@ def shared_enabled() -> bool:
     return os.getenv(SHARED_FLAG) == "1"
 
 
+def market_inputs() -> bool:
+    return shared_enabled() and os.getenv("ALPHAFORGE_ASTRA_MARKET_INPUTS") == "1"
+
+
+def expiry_books() -> bool:
+    return shared_enabled() and os.getenv("ALPHAFORGE_ASTRA_BOOKS") == "1"
+
+
 def pair_only() -> bool:
     # Frozen once at discovery. Existing standalone research stays reproducible.
     return shared_enabled() and os.getenv("ALPHAFORGE_S5_FULL_STRIP") != "1"
