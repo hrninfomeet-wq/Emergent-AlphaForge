@@ -62,6 +62,14 @@ def local_enabled() -> bool:
     return shared_enabled() and os.getenv("ALPHAFORGE_ASTRA_LOCAL_WS") == "1"
 
 
+def broad_coverage() -> bool:
+    return local_enabled() and os.getenv("ALPHAFORGE_ASTRA_COVERAGE") == "1"
+
+
+def live_view() -> bool:
+    return shared_enabled() and os.getenv("ALPHAFORGE_ASTRA_LIVE_VIEW") == "1"
+
+
 def market_inputs() -> bool:
     return shared_enabled() and os.getenv("ALPHAFORGE_ASTRA_MARKET_INPUTS") == "1"
 

@@ -1,0 +1,78 @@
+"""Causal coverage status for the research UI. Configuration is never a signal input."""
+
+from .config import OPEN, local_enabled
+from .market import BOOKS
+from .terms import stamp
+
+
+async def readiness(db, s, expiry, cutoff, coverage):
+    book = await db[BOOKS].find_one(
+        {
+            "_id": f"market-v1:{s.symbol}:{s.day}",
+            "symbol": s.symbol,
+            "session": s.day,
+            "known_ms": {"$gte": s.at(0), "$lte": cutoff},
+        },
+        {"expiry": 1, "known_ms": 1},
+    )
+    if book and (not expiry or expiry == book["expiry"]):
+        master = "PREOPEN" if stamp(book["known_ms"]) <= s.at(OPEN) else "LATE"
+        expiry = book["expiry"]
+    else:
+        master = "MISSING"
+    proven = (
+        await db.astra_directional_manifest.find_one(
+            {
+                "_id": f"{s.symbol}:{s.day}",
+                "symbol": s.symbol,
+                "session": s.day,
+                "expiry": expiry,
+                "schema": "astra-manifest-v1",
+                "known_ms": {"$gte": s.at(0), "$lte": min(cutoff, s.at(OPEN))},
+            },
+            {"cycle.known_ms": 1, "basket.known_ms": 1},
+        )
+        if expiry and master == "PREOPEN"
+        else None
+    )
+
+    def known(field):
+        value = (proven or {}).get(field, {})
+        return s.at(0) <= stamp(value.get("known_ms")) <= min(cutoff, s.at(OPEN))
+
+    counts = coverage or {}
+    status = dict(
+        master=master,
+        cycle=known("cycle"),
+        basket=known("basket"),
+        expiry_day=expiry == s.day,
+        local=local_enabled(),
+        oi_pairs=counts.get("oi_pairs", 0),
+        subscribed=counts.get("subscribed", 0),
+    )
+    notes = []
+    if master == "LATE":
+        notes.append("The contract list arrived after the open. S1, S2 and S6 require a pre-open list.")
+    if master == "MISSING":
+        notes.append("No matching session contract list at this time.")
+    if not status["cycle"]:
+        notes.append("S2 requires verified prior expiry and dated cycle history.")
+    if not status["basket"]:
+        notes.append("S6 requires five adjusted constituents verified before the open.")
+    if not status["expiry_day"]:
+        notes.append("S3 and S4 require the current contract to expire today.")
+    elif cutoff < s.at(840):
+        notes.append("S3 and S4 start at 14:00 IST and require the 13:55 VIX observation.")
+    if not coverage:
+        notes.append("No sealed local field sample at this time.")
+    else:
+        if status["subscribed"] < counts["listed"]:
+            notes.append("The feed covers part of the listed contracts. Existing consumers keep priority.")
+        for side in ("ce", "pe"):
+            if counts.get("oi_" + side, 0) < counts.get("listed_" + side, 0):
+                notes.append(
+                    "Incomplete " + side.upper() + " OI ranking. Missing contracts cannot be treated as zero."
+                )
+        if not counts.get("oi_pairs") and cutoff < s.at(870):
+            notes.append("No uninterrupted 15-minute OI comparison at this cut.")
+    return dict(status, notes=notes)

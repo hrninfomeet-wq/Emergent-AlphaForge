@@ -8,7 +8,7 @@ from datetime import datetime
 
 from pymongo.errors import DuplicateKeyError
 
-from .config import GRACE_MS, IST, MINUTE, OPEN, Session, local_enabled
+from .config import GRACE_MS, IST, MINUTE, OPEN, Session, broad_coverage, local_enabled
 from .coordinator import now_ms
 from .local_fields import AGE, MAX_LAG, MODE, VERSION, numeric
 from .market import BOOKS, MAX_TERMS, discard_after
@@ -49,6 +49,8 @@ class Tracker:
             "INVALID_LOCAL_MASTER",
         )
         self.keys = {}
+        self.sides = {}
+        self.subscribed = 0
         for t in book["terms"]:
             token, key = t["instrument_key"], t["contract_key"]
             require(
@@ -61,12 +63,14 @@ class Tracker:
                 "INVALID_LOCAL_CONTRACT",
             )
             self.keys[token] = key
+            self.sides[key] = t["side"]
         self.gap()
 
     def gap(self):
         self.connection = None
         self.last = {}
         self.fields = {name: {} for name in AGE}
+        self.oi_runs = {}
 
     def _clear(self, key):
         for rows in self.fields.values():
@@ -138,7 +142,9 @@ class Tracker:
             )
 
     def snapshot(self, cutoff):
-        summary = dict(as_of_ms=cutoff, listed=len(self.keys), continuous=False)
+        summary = dict(as_of_ms=cutoff, listed=len(self.keys), continuous=False, subscribed=self.subscribed)
+        for side in ("CE", "PE"):
+            summary["listed_" + side.lower()] = sum(v == side for v in self.sides.values())
         sample = {}
         for name, records in self.fields.items():
             rows = {
@@ -150,6 +156,9 @@ class Tracker:
             summary["last_" + name + "_seen_ms"] = max((r["seen_ms"] for r in rows.values()), default=None)
             summary["last_" + name + "_change_ms"] = max(changes, default=None)
             sample[name] = {k: v for k, v in rows.items() if v["feed_continuous"]}
+            for side in ("CE", "PE"):
+                # Count distinct, repeated field publications separately from first sightings.
+                summary[name + "_" + side.lower()] = sum(self.sides[k] == side for k in sample[name])
             summary["continuous"] |= bool(sample[name])
         return dict(summary=summary, **sample)
 
@@ -169,6 +178,15 @@ async def seal(db, tracker, cutoff, clock=now_ms):
     ):
         return False
     tracker.sealed = cutoff
+    sample = tracker.snapshot(cutoff)
+    runs = None
+    if cutoff % MINUTE == 0:
+        # Keep just the continuity identifiers, never a second price/OI tape.
+        runs = {
+            k: (v["connection"], v["stream_connected_ms"], v["first_ms"]) for k, v in sample["oi"].items()
+        }
+        earlier = tracker.oi_runs.get(cutoff - 15 * MINUTE, {})
+        sample["summary"]["oi_pairs"] = sum(earlier.get(k) == v for k, v in runs.items())
     try:
         await db[BOOKS].insert_one(
             dict(
@@ -181,9 +199,12 @@ async def seal(db, tracker, cutoff, clock=now_ms):
                 cutoff=cutoff,
                 sealed_ms=now,
                 astra_discard_after=discard_after(s, tracker.expiry),
-                **tracker.snapshot(cutoff),
+                **sample,
             )
         )
+        if runs is not None:
+            tracker.oi_runs = {t: v for t, v in tracker.oi_runs.items() if t > cutoff - 15 * MINUTE}
+            tracker.oi_runs[cutoff] = runs
         return True
     except DuplicateKeyError:
         return False
@@ -255,6 +276,9 @@ async def _drain(db, stream, tracker, queue, clock):
                 tracker.push(tick)
                 tick = None if queue.empty() else queue.get_nowait()
             if clock() >= cutoff:
+                tracker.subscribed = len(
+                    tracker.keys.keys() & set(stream.status().get("instrument_keys", ()))
+                )
                 await seal(db, tracker, cutoff, clock)
                 if tick is not None:
                     tracker.push(tick)
@@ -266,10 +290,12 @@ async def _drain(db, stream, tracker, queue, clock):
 
 
 async def _wanted(db, tracker, now):
-    """Tap all delivered terms. Rent the full ladder only for a pre-open S2 cycle."""
+    """Scope temporary subscriptions independently of signal eligibility."""
     from .market_inputs import anchor, nearest
 
     s = tracker.s
+    if broad_coverage():
+        return set(tracker.keys)
     if tracker.known > s.at(OPEN) or now >= s.at(WINDOWS["S1"][1]):
         # Mid-session startup cannot reconstruct the open. S4 already owns its book viewer.
         return set()
@@ -306,6 +332,23 @@ async def watch(db, stream, tracker, clock=now_ms):
         return
     leases = []
     try:
+        # Reserve capacity for regular consumers. Prefer the active strikes
+        # under pressure, keeping every listed term in the ranking denominator.
+        existing = set(status["instrument_keys"])
+        remaining = max(0, LIMIT - RESERVE - len(existing))
+        if broad_coverage() and len(keys - existing) > remaining:
+            from .market_inputs import anchor
+
+            spot = await anchor(db, tracker.s, clock())
+            if spot:
+                by_distance = sorted(
+                    tracker.book["terms"],
+                    key=lambda t: (abs(t["strike_paise"] - spot), t["strike_paise"], t["side"]),
+                )
+                pending = [t["instrument_key"] for t in by_distance if t["instrument_key"] not in existing]
+                keys = set(pending[:remaining]) | (keys & existing)
+            else:
+                keys &= existing
         if len(set(status["instrument_keys"]) | keys) <= LIMIT - RESERVE:
             ordered = sorted(keys)
             for pos in range(0, len(ordered), BATCH):
@@ -313,6 +356,7 @@ async def watch(db, stream, tracker, clock=now_ms):
                 if len(set(stream.status()["instrument_keys"]) | set(batch)) > LIMIT - RESERVE:
                     break
                 leases.append(await asyncio.wait_for(stream.acquire_quote_batch(batch), 3))
+        tracker.subscribed = len(tracker.keys.keys() & set(stream.status().get("instrument_keys", ())))
         # This filter is process-local. It also sees independently owned chart and expiry viewers.
         queue = stream.subscribe(max_queue=8192, instrument_keys=set(tracker.keys))
         try:
