@@ -143,6 +143,10 @@ function Coverage({ symbol, feed, session }) {
           </tr>)}</tbody>
       </table>}
       <p className="text-muted-foreground">Totals count fresh local sightings. The side columns require repeated readings on one connection. An unchanged field can be fresh. Exchange update times remain unknown.</p>
+      {c?.timing_policy === "local_grace_v1" && <p>
+        Local timing allowance · Up to 5 extra seconds for OI and delta age, 2 for feed lag and 1 for S4 quotes.
+        {" "}Readings outside the original age or lag limit · OI {c.oi_grace ?? "—"} · Delta {c.delta_grace ?? "—"}.
+      </p>}
       {ready && <>
         <p>{count(ready.subscribed) && <span>{ready.subscribed} subscribed · </span>}
           {count(ready.oi_pairs) && <span>{ready.oi_pairs} OI pairs over 15 min · </span>}

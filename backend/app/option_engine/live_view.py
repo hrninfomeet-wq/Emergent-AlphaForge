@@ -58,6 +58,12 @@ def _event(s, frame, strategy, status, term, row, kind, event_id, mode, arbitrat
                 details[k] = row[k]
         if strategy == "S6":
             details["spot_target"] = _rupees((row.get("thesis") or row.get("arm") or {}).get("target"))
+    if mode == MODE:
+        policy = (field or {}).get("timing_policy") or frame.get("timing_policy")
+        if policy:
+            details["timing_policy"] = policy
+            if field and field.get("timestamp_source") == MODE:
+                details[field["field"] + "_lag_milliseconds"] = field["seen_ms"] - field["frame_ms"]
     if mode == MODE and field and field.get("timestamp_source") == MODE:
         name = field["field"]
         details.update(

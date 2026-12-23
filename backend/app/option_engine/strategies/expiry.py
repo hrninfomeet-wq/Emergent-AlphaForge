@@ -5,7 +5,7 @@ from app.session_spec import OPTIONS, session_spec
 
 from ..config import GRACE_MS, MINUTE, OPEN, SIDES
 from ..expiry_greeks import YEAR_SECONDS, rank
-from ..local_fields import checked, same_stream
+from ..local_fields import BOOK_MARGIN_MS, GRACE, checked, same_stream
 from ..terms import MissingEvidence, require, stamp
 
 START = 14 * 60
@@ -68,7 +68,7 @@ def _master(s, frame, end):
     return keys, ladder
 
 
-def _book(term, row, cut):
+def _book(term, row, cut, max_age=1000):
     require(row and row.get("contract_key", term["contract_key"]) == term["contract_key"],
             "MISSING_OR_MISMATCHED_BOOK")
     bid, ask = row["bid_paise"], row["ask_paise"]
@@ -76,12 +76,12 @@ def _book(term, row, cut):
             and bid <= ask and bid % term["tick_paise"] == ask % term["tick_paise"] == 0
             and min(row["bid_qty"], row["ask_qty"]) >= term["lot_size"]
             and (ask - bid) * 200 <= (ask + bid) * 3, "UNUSABLE_BOOK")
-    require(cut - 1000 <= stamp(row["quote_ms"]) <= stamp(row["received_ms"]) <= cut,
+    require(cut - max_age <= stamp(row["quote_ms"]) <= stamp(row["received_ms"]) <= cut,
             "STALE_BOOK")
     return row
 
 
-def _scan(name, s, frame, keys, cut):
+def _scan(name, s, frame, keys, cut, max_age=1000):
     spot = frame["spot_paise"]
     lower, upper = BANDS[s.symbol][name]
     selected = {}
@@ -91,7 +91,7 @@ def _scan(name, s, frame, keys, cut):
         for term in sorted(options, key=lambda t: abs(t["strike_paise"] - spot)):
             row = frame["books"].get(term["contract_key"])
             require(row, "INCOMPLETE_SCAN")
-            book = _book(term, row, cut)
+            book = _book(term, row, cut, max_age)
             if 2 * lower <= book["bid_paise"] + book["ask_paise"] <= 2 * upper:
                 selected[side] = term
                 break
@@ -219,7 +219,7 @@ def _s3(s, frame, old, state):
                 candidate=candidate, swing_stop_paise=swing)
 
 
-def _s4(s, frame, ladder, old, state, *, local=False):
+def _s4(s, frame, ladder, old, state, *, local=False, max_age=1000):
     cut = frame["received_ms"]
     spot = frame["spot_paise"]
     strike = min({k for _, k in ladder}, key=lambda k: (abs(k - spot), k))
@@ -227,7 +227,7 @@ def _s4(s, frame, ladder, old, state, *, local=False):
     atm, legs, times, observations = {}, {}, {}, {}
     for side, term in state["pair"].items():
         atm_term = ladder[side, strike]
-        atm[side] = atm_term, _book(atm_term, frame["books"].get(atm_term["contract_key"]), cut)
+        atm[side] = atm_term, _book(atm_term, frame["books"].get(atm_term["contract_key"]), cut, max_age)
         book = frame["books"][term["contract_key"]]
         if local:
             key = term["contract_key"]
@@ -243,7 +243,7 @@ def _s4(s, frame, ladder, old, state, *, local=False):
         legs[side] = term, book
     if local:
         same_stream(observations["CE"], observations["PE"])
-    require(abs(times["CE"] - times["PE"]) <= 1000, "OI_CLOCK_SKEW")
+    require(abs(times["CE"] - times["PE"]) <= max_age, "OI_CLOCK_SKEW")
     # This lane requires same-day expiry. A generic derivatives session may
     # run longer than the expiring contract and overstate the time left.
     expiry_ms = s.at(session_spec(s.day, OPTIONS, index_expiry=s.day).close_min)
@@ -298,6 +298,11 @@ def evaluate(name, session, minute, expiry, frame, previous, *, local=False):
     state = {}
     try:
         managing = isinstance(frame, dict) and frame.get("position") is not None
+        max_age = 1000
+        if local and name == "S4" and not managing and isinstance(frame, dict):
+            require(frame.get("timing_policy") in (None, GRACE), "UNKNOWN_LOCAL_TIMING")
+            if frame.get("timing_policy") == GRACE:
+                max_age += BOOK_MARGIN_MS
         require(name in STOP and type(minute) is int
                 and START <= minute < (918 if managing else STOP[name]), "WINDOW_BLOCKED")
         require(s.regular and expiry == s.day, "NOT_EXPIRY_DAY")
@@ -328,7 +333,7 @@ def evaluate(name, session, minute, expiry, frame, previous, *, local=False):
         if minute != START:
             for term in previous["pair"].values():
                 require(terms.get(term["contract_key"]) == term, "PINNED_TERM_CHANGED")
-        pair = (_scan(name, s, frame, terms, cut) if minute == START or refresh else previous["pair"])
+        pair = (_scan(name, s, frame, terms, cut, max_age) if minute == START or refresh else previous["pair"])
         base = dict(name=name, scope=s.key, minute=minute, variant=variant, opening=opening, pair=pair)
         if minute == START or pair != previous["pair"]:
             return dict(base, reason="PAIR_PINNED", history={side: {} for side in SIDES})
@@ -341,10 +346,10 @@ def evaluate(name, session, minute, expiry, frame, previous, *, local=False):
             return _position(frame, previous, state)
         require(frame["vix_bps"] <= 1550, "VIX_VETO")
         for term in pair.values():
-            _book(term, frame["books"].get(term["contract_key"]), cut)
+            _book(term, frame["books"].get(term["contract_key"]), cut, max_age)
         if name == "S3":
             return _s3(s, frame, previous, state)
-        return _s4(s, frame, ladder, previous, state, local=local)
+        return _s4(s, frame, ladder, previous, state, local=local, max_age=max_age)
     except MissingEvidence as exc:
         return dict(state, reason=str(exc))
     except (AttributeError, KeyError, TypeError, ValueError, ArithmeticError):

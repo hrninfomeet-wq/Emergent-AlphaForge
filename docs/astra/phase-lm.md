@@ -36,4 +36,23 @@ Phase L passed 131 focused checks. The full isolated backend rerun recorded 8,10
 
 Use [coverage tests](../../tests/test_astra_coverage_l.py), [receipt tests](../../tests/test_astra_live_view.py) and [shared client tests](../../frontend/src/lib/astraLive.test.jsx) to reproduce boundary and failure cases. Fixtures demonstrate reproducible decisions. They do not establish tomorrow's opening coverage or profitability.
 
-For rollout, build the reviewed remote main revision in a clean source directory. Compare immutable S5 prefixes, both app fingerprints, stream restoration, market timings, shared replay, chart links and companion identities. Keep local installation evidence outside the repository. To withdraw broader subscriptions or the UI, disable the corresponding switch. The prior K3 pair is the rollback target. Never rewrite journal evidence or roll back the database to change an application image.
+For rollout, build the reviewed remote main revision in a clean source directory. Compare immutable S5 prefixes, both app fingerprints, stream restoration, market timings, shared replay, chart links and companion identities. Keep local installation evidence outside the repository. To withdraw broader subscriptions or the UI, disable the corresponding switch. The prior K3 pair is the original L/M rollback target. For the timing follow-up, the previous L/M pair is dded8ca. Never rewrite journal evidence or roll back the database to change an application image.
+
+## Local timing allowance
+
+The opt-in `ALPHAFORGE_ASTRA_TIMING_GRACE=1` switch requires shared and local observations. The current release enables it for observation only. Each local sample and corresponding field carries `local_grace_v1`. Replay reads the recorded policy. The previous limits still apply to saved observations without the tag. No new field timestamp is inferred. This change leaves the strict control, S3, S5, S6 and the no-entry windows unchanged.
+
+| Local check | Original limit | With allowance |
+|---|---|---|
+| Delta age at the cut | 60 seconds | 65 seconds |
+| OI age at the cut | 240 seconds | 245 seconds |
+| Provider frame to local receipt | 5 seconds | 7 seconds |
+| S4 option quote age and CE/PE receipt skew | 1 second | 2 seconds |
+
+These are starting limits for research. The live journal shows counts of repeated fields outside the original age or lag limit. A receipt after the cut stays excluded. A feed break, inconsistent dated contract, mismatched OI/book publication, absent side, unknown policy, invalid price or insufficient depth still fails its check. S4 retains the identical field/quote timestamp and OI value requirements on each leg. No local observation authorizes a trade. A clock allowance cannot fix a late morning contract list or an incomplete S2 ranking.
+
+At 11:30 IST on 23 December, the first deployment subscribed to all 376 NIFTY and 382 SENSEX contracts. The respective repeated OI counts were 360 and 267. Delta counts were 360 and 264. Both fields were available on the nearest 42 contracts per index. The recorded chain at 11:29:45 showed zero OI for 14 of the 16 missing NIFTY readings and all 115 missing SENSEX readings. The other two NIFTY calls had positive OI with zero reported volume. This independent diagnostic did not supply any strategy input.
+
+The stream stopped and started at 11:37. The 11:30–11:45 comparison returned zero pairs, as required. Rechecking the four saved samples from 11:40 through 11:55 confirmed uninterrupted OI for 358 NIFTY and 267 SENSEX contracts, including all 42 nearest contracts per index. This evidence predates activation of the timing allowance.
+
+[Boundary tests](../../tests/test_astra_timing_grace.py) cover accepted and rejected time limits, old receipts, independent controls, reconnects, full signal IDs and replay. Both indices generated delayed S1 and S2 fixture signals at 6.5 seconds of lag and S4 observations on two-second quotes. The final full backend run passed 8,118 tests with four expected failures and 32 warnings. A focused run passed 155 tests. Frontend verification passed 414 React and 64 Node checks plus the production build. These are software checks. Strategy profitability remains unproven.

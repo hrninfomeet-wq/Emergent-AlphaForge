@@ -8,9 +8,9 @@ from datetime import datetime
 
 from pymongo.errors import DuplicateKeyError
 
-from .config import GRACE_MS, IST, MINUTE, OPEN, Session, broad_coverage, local_enabled
+from .config import GRACE_MS, IST, MINUTE, OPEN, Session, broad_coverage, local_enabled, timing_grace
 from .coordinator import now_ms
-from .local_fields import AGE, MAX_LAG, MODE, VERSION, numeric
+from .local_fields import AGE, GRACE, MAX_LAG, MODE, VERSION, limits, numeric
 from .market import BOOKS, MAX_TERMS, discard_after
 from .policy import WINDOWS
 from .terms import require, stamp
@@ -35,6 +35,8 @@ class Tracker:
 
     def __init__(self, s, book):
         self.s, self.expiry, self.known = s, book["expiry"], stamp(book["known_ms"])
+        self.policy = GRACE if timing_grace() else None
+        self.ages, self.lag = limits(self.policy)
         self.book = book
         self.start = max(s.at(OPEN), self.known)
         self.times = boundaries(s, self.expiry)
@@ -101,7 +103,7 @@ class Tracker:
             or tick.get("inferred_clock")
             or tick.get("contract_key", key) != key
             or tick.get("expiry_date", self.expiry) != self.expiry
-            or not seen - MAX_LAG <= frame <= seen
+            or not seen - self.lag <= frame <= seen
         ):
             self._clear(key)
             return
@@ -125,7 +127,7 @@ class Tracker:
             if value is None:
                 rows.pop(key, None)
                 continue
-            if old and seen - old["seen_ms"] > AGE[field]:
+            if old and seen - old["seen_ms"] > self.ages[field]:
                 old = None
             rows[key] = dict(
                 field=field,
@@ -140,15 +142,19 @@ class Tracker:
                 changed_ms=(seen if old["value"] != value else old["changed_ms"]) if old else None,
                 feed_continuous=bool(old),
             )
+            if self.policy:
+                rows[key]["timing_policy"] = self.policy
 
     def snapshot(self, cutoff):
         summary = dict(as_of_ms=cutoff, listed=len(self.keys), continuous=False, subscribed=self.subscribed)
+        if self.policy:
+            summary["timing_policy"] = self.policy
         for side in ("CE", "PE"):
             summary["listed_" + side.lower()] = sum(v == side for v in self.sides.values())
         sample = {}
         for name, records in self.fields.items():
             rows = {
-                key: row for key, row in records.items() if cutoff - AGE[name] <= row["seen_ms"] <= cutoff
+                key: row for key, row in records.items() if cutoff - self.ages[name] <= row["seen_ms"] <= cutoff
             }
             changes = [row["changed_ms"] for row in rows.values() if row["changed_ms"] is not None]
             summary[name + "_seen"] = len(rows)
@@ -156,6 +162,11 @@ class Tracker:
             summary["last_" + name + "_seen_ms"] = max((r["seen_ms"] for r in rows.values()), default=None)
             summary["last_" + name + "_change_ms"] = max(changes, default=None)
             sample[name] = {k: v for k, v in rows.items() if v["feed_continuous"]}
+            if self.policy:
+                summary[name + "_grace"] = sum(
+                    cutoff - v["seen_ms"] > AGE[name] or v["seen_ms"] - v["frame_ms"] > MAX_LAG
+                    for v in sample[name].values()
+                )
             for side in ("CE", "PE"):
                 # Count distinct, repeated field publications separately from first sightings.
                 summary[name + "_" + side.lower()] = sum(self.sides[k] == side for k in sample[name])

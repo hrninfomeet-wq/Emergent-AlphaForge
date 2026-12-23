@@ -275,6 +275,12 @@ async def frames(cut, states):
         except (KeyError, TypeError, ValueError, ArithmeticError, AttributeError, IndexError):
             frame = "INVALID_EXPIRY_EVIDENCE"
         results.update(dict.fromkeys(active, frame))
+        if "S4" in active and isinstance(frame, dict) and getattr(cut, "local", None) is not None:
+            policy = cut.local["expiry"].get("summary", {}).get("timing_policy")
+            if policy:
+                # The shared S3/strict frame is immutable. Only this local copy may use the allowance.
+                frame = dict(frame, timing_policy=policy)
+                results["S4"] = frame
         if "S4" in active and cut.minute > START and isinstance(frame, dict):
             pair = states["S4"]["pair"]
             if getattr(cut, "local", None) is not None:

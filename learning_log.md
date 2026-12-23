@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-23 — ASTRA receipt age and feed continuity
+
+- **Lesson.** Small publication delays and a broken stream require different responses. A fresh field on each endpoint alone cannot prove a continuous fifteen-minute comparison.
+- **What worked.** Compare frozen field identities at all four five-minute cuts. The 11:37 feed stop/start invalidated the first window. The next full window confirmed 358 NIFTY and 267 SENSEX pairs. A bounded, recorded timing allowance admitted delayed fixture signals and preserved older replay rules.
+- **Avoid.** Do not reuse a prior connection, infer a zero from silence or replace missing field clocks with chain snapshots. An earlier stored chain showed zero OI for 115 missing SENSEX records. That explains why searching for more subscriptions alone is insufficient.
+
 ## 2026-12-23 — [ASTRA field coverage and immutable chart links](docs/astra/phase-lm.md)
 
 - **Lesson.** Subscription, field receipt, repeat observation, change and a continuous 15-minute pair measure different things. Show the full dated denominator and preserve strict field clocks separately.

@@ -83,6 +83,7 @@ afterEach(async () => {
 });
 
 test("journal is inert on replay entry and discloses both sides, local clock provenance and reasons on open", async () => {
+  Object.assign(responses.NIFTY.data.coverage, { timing_policy: "local_grace_v1", oi_grace: 1, delta_grace: 3 });
   await mount("lane=astra&event=offline");
   expect(useAstraLive).not.toHaveBeenCalled();
   await click("Open live journal");
@@ -91,6 +92,8 @@ test("journal is inert on replay entry and discloses both sides, local clock pro
   const table = labelled("NIFTY field coverage");
   for (const part of ["8/17", "7/19", "3/17", "9/19"]) expect(table.textContent).toContain(part);
   expect(host.textContent).toContain("5 OI pairs");
+  expect(host.textContent).toContain("Local timing allowance");
+  expect(host.textContent).toContain("OI 1 · Delta 3");
   expect(host.textContent).toContain("Pre-open contract list unavailable");
   expect(host.textContent).toContain("Exchange update times remain unknown");
   await click("Refresh");

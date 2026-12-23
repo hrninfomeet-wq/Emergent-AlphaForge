@@ -10,6 +10,12 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA L and M · Bounded timing allowance · 23 December 2026
+
+- [x] Verify both indices after a stream break. The 11:30–11:45 comparison rejected a crossed connection. At 11:55, the 11:40 baseline yielded 358 NIFTY and 267 SENSEX continuous OI pairs. Each nearest 21-strike sample had 42/42 pairs.
+- [x] Give the local WebSocket observation path a versioned timing allowance. Keep strict timing, dated scope, live and paper execution settings unchanged. See [timing limits and replay checks](astra/phase-lm.md#local-timing-allowance).
+- [ ] Verify the next opening with a valid Upstox session. Review counts of additional fields, S4 quotes and gated decisions. Incomplete OI ranking, missing cycle history or missing adjusted constituents remain separate issues.
+
 ### ASTRA L and M · Current-expiry coverage and live journal · 23 December 2026
 
 [Scope, validation and next-session checklist](astra/phase-lm.md) · `b4970e5` and `004f915`. Observation only. This supersedes the earlier Phase J release plan.

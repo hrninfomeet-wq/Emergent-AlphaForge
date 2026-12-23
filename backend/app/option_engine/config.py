@@ -66,6 +66,10 @@ def broad_coverage() -> bool:
     return local_enabled() and os.getenv("ALPHAFORGE_ASTRA_COVERAGE") == "1"
 
 
+def timing_grace() -> bool:
+    return local_enabled() and os.getenv("ALPHAFORGE_ASTRA_TIMING_GRACE") == "1"
+
+
 def live_view() -> bool:
     return shared_enabled() and os.getenv("ALPHAFORGE_ASTRA_LIVE_VIEW") == "1"
 
