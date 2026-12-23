@@ -7,7 +7,7 @@ import logging
 from collections import Counter
 from datetime import datetime
 
-from pymongo.errors import DuplicateKeyError
+from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from .budget import admission
 from .capture import MarketData, _until, now_ms
@@ -23,6 +23,7 @@ from .config import (
     STUDIES,
     Session,
     capturing,
+    local_enabled,
     market_inputs,
     shared_enabled,
 )
@@ -124,6 +125,35 @@ async def plan(db, s, minute):
             states = (saved or {}).get("state", {}).get("states", {})
             for arm in ("S3", "S4"):
                 needed.update(t["contract_key"] for t in states.get(arm, {}).get("pair", {}).values())
+            if local_enabled():
+                # Local S4 can keep a different pair following a strict data gap.
+                # Its optional keys may never displace a strict or S5 input.
+                try:
+                    saved = await asyncio.wait_for(
+                        db[SHARED_JOURNAL].find_one(
+                            {
+                                "_id": identity(s, local=True),
+                                "state.expiry": expiry,
+                                "state.last": minute - 1,
+                            },
+                            {"state.states.S4.pair": 1},
+                        ),
+                        0.25,
+                    )
+                    if saved:
+                        pair = saved["state"]["states"]["S4"]["pair"]
+                        extra = {pair[side]["contract_key"] for side in ("CE", "PE")}
+                        if (
+                            len(extra) == 2
+                            and extra <= options.keys()
+                            and len(needed | extra) + len(tokens) <= MAX_BATCH // 2
+                            and all(
+                                options[pair[side]["contract_key"]]["side"] == side for side in ("CE", "PE")
+                            )
+                        ):
+                            needed.update(extra)
+                except (KeyError, TypeError, AttributeError, TimeoutError, OSError, PyMongoError):
+                    pass
     if not tokens and not needed:
         return None
     for key in sorted(needed):

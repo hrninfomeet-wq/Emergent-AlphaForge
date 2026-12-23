@@ -135,6 +135,7 @@ class MarketCut:
 
     def __init__(self, db, s, minute, book, context=None):
         self.db, self.s, self.minute = db, s, minute
+        self.local = None  # Explicit opt-in. Strict cuts never consult receipt-time evidence.
         self.end, self.now = s.at(minute), s.at(minute) + GRACE_MS
         self.terms, self.expiry, self.master_ms = book["terms"], book["expiry"], stamp(book["known_ms"])
         self.cache = {}

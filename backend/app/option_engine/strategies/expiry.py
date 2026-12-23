@@ -5,6 +5,7 @@ from app.session_spec import OPTIONS, session_spec
 
 from ..config import GRACE_MS, MINUTE, OPEN, SIDES
 from ..expiry_greeks import YEAR_SECONDS, rank
+from ..local_fields import checked, same_stream
 from ..terms import MissingEvidence, require, stamp
 
 START = 14 * 60
@@ -218,20 +219,31 @@ def _s3(s, frame, old, state):
                 candidate=candidate, swing_stop_paise=swing)
 
 
-def _s4(s, frame, ladder, old, state):
+def _s4(s, frame, ladder, old, state, *, local=False):
     cut = frame["received_ms"]
     spot = frame["spot_paise"]
     strike = min({k for _, k in ladder}, key=lambda k: (abs(k - spot), k))
     require(all((side, strike) in ladder for side in SIDES), "UNPAIRED_ATM")
-    atm, legs = {}, {}
+    atm, legs, times, observations = {}, {}, {}, {}
     for side, term in state["pair"].items():
         atm_term = ladder[side, strike]
         atm[side] = atm_term, _book(atm_term, frame["books"].get(atm_term["contract_key"]), cut)
         book = frame["books"][term["contract_key"]]
-        require(_positive(book["oi"]) and cut - 240000 <= stamp(book["oi_ms"]) <= book["received_ms"],
-                "UNVERIFIED_OI")
+        if local:
+            key = term["contract_key"]
+            row = checked(s, key, "oi", frame.get("local_oi", {}).get(key), cut)
+            require(row["value"] == book["oi"] and row["seen_ms"] == book["received_ms"]
+                    and row["frame_ms"] == book["quote_ms"],
+                    "LOCAL_OI_BOOK_MISMATCH")
+            times[side], observations[side] = row["seen_ms"], row
+        else:
+            require(_positive(book["oi"]) and cut - 240000 <= stamp(book["oi_ms"]) <= book["received_ms"],
+                    "UNVERIFIED_OI")
+            times[side] = book["oi_ms"]
         legs[side] = term, book
-    require(abs(legs["CE"][1]["oi_ms"] - legs["PE"][1]["oi_ms"]) <= 1000, "OI_CLOCK_SKEW")
+    if local:
+        same_stream(observations["CE"], observations["PE"])
+    require(abs(times["CE"] - times["PE"]) <= 1000, "OI_CLOCK_SKEW")
     # This lane requires same-day expiry. A generic derivatives session may
     # run longer than the expiring contract and overstate the time left.
     expiry_ms = s.at(session_spec(s.day, OPTIONS, index_expiry=s.day).close_min)
@@ -280,7 +292,7 @@ def _position(frame, old, state):
     return dict(state, reason="POSITION_OPEN")
 
 
-def evaluate(name, session, minute, expiry, frame, previous):
+def evaluate(name, session, minute, expiry, frame, previous, *, local=False):
     """Reduce one expiry observation. Never mutate the caller's history or carry a trigger."""
     s = session
     state = {}
@@ -332,7 +344,7 @@ def evaluate(name, session, minute, expiry, frame, previous):
             _book(term, frame["books"].get(term["contract_key"]), cut)
         if name == "S3":
             return _s3(s, frame, previous, state)
-        return _s4(s, frame, ladder, previous, state)
+        return _s4(s, frame, ladder, previous, state, local=local)
     except MissingEvidence as exc:
         return dict(state, reason=str(exc))
     except (AttributeError, KeyError, TypeError, ValueError, ArithmeticError):

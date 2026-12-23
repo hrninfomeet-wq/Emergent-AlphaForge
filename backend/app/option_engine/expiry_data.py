@@ -276,5 +276,12 @@ async def frames(cut, states):
             frame = "INVALID_EXPIRY_EVIDENCE"
         results.update(dict.fromkeys(active, frame))
         if "S4" in active and cut.minute > START and isinstance(frame, dict):
-            results["S4"] = await _supplement_oi(cut, frame, states["S4"]["pair"])
+            pair = states["S4"]["pair"]
+            if getattr(cut, "local", None) is not None:
+                rows = cut.local["expiry"].get("oi", {})
+                results["S4"] = dict(frame, local_oi={
+                    t["contract_key"]: rows.get(t["contract_key"]) for t in pair.values()
+                })
+            else:
+                results["S4"] = await _supplement_oi(cut, frame, pair)
     return results

@@ -310,20 +310,27 @@ async def _frames(cut, states):
             if all(k in support for k in members)
             else "MISSING_MEMBER_PREFIX"
         )
-    additional, supplied = await field_clocks.read(cut, cut.end)
-    try:
-        deltas, current = _dated_legs(cut, await cut.chain(), cut.end, terms)
-    except BAD_INPUT + READ_ERROR as exc:
-        reason = str(exc) if isinstance(exc, MissingEvidence) else "INVALID_DIRECTIONAL_CHAIN"
-        if reason != "NO_DATED_CHAIN" or not (additional or supplied):
-            return dict(result, S1=reason, S2=reason)
-        deltas, current = {}, {}
-    result["S1"] = "MISSING_TIMED_DELTA"
-    try:
-        _check_fields(deltas, additional, "delta_bps", "CONFLICTING_TIMED_DELTA")
-        deltas = {**additional, **deltas}
-    except MissingEvidence as exc:
-        result["S1"], deltas = str(exc), {}
+    local = getattr(cut, "local", None)
+    if local is not None:
+        # Only ATM and one listed ITM leg are eligible. Preserve the exact decimal delta.
+        sample = local["current"]
+        deltas = {k: dict(local_delta=row) for k, row in sample.get("delta", {}).items() if k in needed}
+        result["S1"] = "MISSING_LOCAL_DELTA"
+    else:
+        additional, supplied = await field_clocks.read(cut, cut.end)
+        try:
+            deltas, current = _dated_legs(cut, await cut.chain(), cut.end, terms)
+        except BAD_INPUT + READ_ERROR as exc:
+            reason = str(exc) if isinstance(exc, MissingEvidence) else "INVALID_DIRECTIONAL_CHAIN"
+            if reason != "NO_DATED_CHAIN" or not (additional or supplied):
+                return dict(result, S1=reason, S2=reason)
+            deltas, current = {}, {}
+        result["S1"] = "MISSING_TIMED_DELTA"
+        try:
+            _check_fields(deltas, additional, "delta_bps", "CONFLICTING_TIMED_DELTA")
+            deltas = {**additional, **deltas}
+        except MissingEvidence as exc:
+            result["S1"], deltas = str(exc), {}
     if deltas:
         try:
             prior_close = paise((await opening_context(cut.db, s))["prior_close"])
@@ -336,7 +343,12 @@ async def _frames(cut, states):
             else "OPEN_OR_PRIOR_CLOSE_MISSING"
         )
     try:
-        oi = await _paired_oi(cut, terms, current, supplied)
+        if local is not None:
+            oi = dict(current=sample.get("oi"), prior=local["prior"].get("oi"))
+            require(oi["current"], "MISSING_LOCAL_OI")
+            require(oi["prior"], "MISSING_PRIOR_LOCAL_OI")
+        else:
+            oi = await _paired_oi(cut, terms, current, supplied)
         result["S2"] = dict(common, cycle=await _history(cut, terms), oi=oi)
     except BAD_INPUT + READ_ERROR as exc:
         result["S2"] = str(exc) if isinstance(exc, MissingEvidence) else "INVALID_CYCLE_OR_OI"

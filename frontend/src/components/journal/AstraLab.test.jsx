@@ -289,6 +289,112 @@ const recorded = {
     side: "CE", reason: "STRADDLE_EXPANSION" }],
 };
 
+const local = {
+  mode: "local_ws_v1", symbol: "NIFTY", session, expiry: session, through_ms: last, status: "OBSERVED",
+  strategies: {
+    S1: { decision_ms: last, reason: "STRADDLE_EXPANSION" },
+    S2: { decision_ms: first, reason: "OI_FALLING" },
+    S4: { decision_ms: last, reason: "DELTA_STALE" },
+  },
+  signals: [{ ...recorded.signals[0], signal_id: "local-1", decision_ms: last }],
+  evidence: { as_of_ms: last, listed: 8, oi_seen: 6, delta_seen: 4, oi_changed: 3, delta_changed: 0,
+    last_oi_seen_ms: last - 1, last_oi_change_ms: first, last_delta_seen_ms: first + 1,
+    last_delta_change_ms: null, continuous: true },
+};
+
+test("one read compares strict and local decisions with independent times and IDs and no replay side effects", async () => {
+  localStorage.setItem(key, JSON.stringify(saved));
+  await render(id);
+  await change(labelled("Coverage session"), session);
+  apiClient.get.mockResolvedValueOnce({ data: { ...recorded, local } });
+  await click("Load observations");
+  expect(apiClient.get).toHaveBeenCalledTimes(1);
+  const table = labelled("Strategy decisions");
+  const heads = [...table.querySelectorAll("thead th")].map(el => el.textContent);
+  expect(heads).toEqual(["Strategy", "Strict decision (IST)", "Local WebSocket decision (IST)"]);
+  const rows = [...table.querySelectorAll("tbody tr")];
+  expect(rows[1].cells[1].textContent).toContain("OI STALE");
+  expect(rows[1].cells[2].textContent).toContain("09:30:10.125");
+  const decisions = ["STRADDLE EXPANSION", "OI FALLING", "Strict only", "DELTA STALE", "Strict only", "Strict only"];
+  decisions.forEach((v, i) => expect(rows[i].cells[2].textContent).toContain(v));
+  const evidence = labelled("Local WebSocket evidence").textContent;
+  for (const message of ["Exchange update times remain unknown", "Repeated observations on at least one field", "Seen 6/8", "Changed 3/8",
+    "Last seen 09:31:10.124", "Last change 09:30:10.125", "Seen 4/8", "Last seen 09:30:10.126", "Last change —"]) {
+    expect(evidence).toContain(message);
+  }
+  expect(labelled("Recorded signals").textContent).toContain("observed-1");
+  expect(labelled("Recorded signals").textContent).not.toContain("local-1");
+  expect(labelled("Local WebSocket signals").textContent).toContain("local-1");
+  expect(labelled("Local WebSocket signals").textContent).not.toContain("observed-1");
+  expect(labelled("Replay receipt").textContent).toContain(id);
+  await change(labelled("Coverage index"), "SENSEX");
+  expect(labelled("Local WebSocket evidence")).toBeNull();
+  expect(labelled("Local WebSocket signals")).toBeNull();
+  expect(apiClient.post).not.toHaveBeenCalled();
+  expect(JSON.parse(localStorage.getItem(key))).toEqual(saved);
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+test("SENSEX local results show a feed gap, empty and older reports clear prior data", async () => {
+  await render();
+  await change(labelled("Coverage session"), session);
+  await change(labelled("Coverage index"), "SENSEX");
+  const symbol = "SENSEX";
+  const strict = { ...recorded, symbol, signals: [] };
+  const contract_key = "BSE_FO|321|" + session;
+  const gap = { ...local, symbol, signals: [{ ...local.signals[0], contract_key }],
+    evidence: { ...local.evidence, continuous: false } };
+  apiClient.get.mockResolvedValueOnce({ data: { ...strict, local: gap } })
+    .mockResolvedValueOnce({ data: { ...strict, local: { mode: local.mode, symbol, session, status: "EMPTY" } } })
+    .mockResolvedValueOnce({ data: strict });
+  await click("Load observations");
+  expect(labelled("Local WebSocket signals").textContent).toContain(contract_key);
+  expect(labelled("Local WebSocket evidence").textContent).toContain("Feed continuity unconfirmed");
+  await click("Load observations");
+  expect(host.textContent).toContain("No local WebSocket decisions");
+  expect(labelled("Local WebSocket signals")).toBeNull();
+  expect(labelled("Local WebSocket evidence")).toBeNull();
+  await click("Load observations");
+  expect(labelled("Strategy decisions").querySelectorAll("thead th")).toHaveLength(2);
+  expect(host.textContent).not.toContain("WebSocket");
+  expect(apiClient.get).toHaveBeenCalledTimes(3);
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+test("missing field times and empty strict mode never borrow local decisions or clocks", async () => {
+  await render();
+  await change(labelled("Coverage session"), session);
+  apiClient.get.mockResolvedValueOnce({ data: { symbol: recorded.symbol, session, status: "EMPTY",
+    local: { ...local, evidence: null } } });
+  await click("Load observations");
+  expect(host.textContent).toContain("No strategy decisions recorded in strict mode");
+  expect(labelled("Strategy decisions").querySelectorAll("tbody tr")).toHaveLength(3);
+  expect(labelled("Local WebSocket evidence").textContent).toContain("Field timing unavailable");
+  expect(labelled("Local WebSocket signals").textContent).toContain("local-1");
+  expect(labelled("Recorded signals")).toBeNull();
+  await change(labelled("Coverage session"), "2026-12-16");
+  expect(labelled("Local WebSocket signals")).toBeNull();
+  expect(labelled("Strategy decisions")).toBeNull();
+});
+
+test.each([
+  { mode: "strict" }, { symbol: "SENSEX" }, { session: "2026-12-16" }, { expiry: "2026-12-22", signals: [] },
+  { strategies: { ...local.strategies, S2: null } }, { signals: recorded.signals },
+  { signals: [{ ...local.signals[0], strategy: "S6" }] }, { signals: [{ ...local.signals[0], decision_ms: last + 1 }] },
+  { evidence: { ...local.evidence, last_oi_change_ms: last } }, { evidence: { ...local.evidence, as_of_ms: last + 1 } },
+  { evidence: { ...local.evidence, oi_seen: 10 } },
+])("invalid local data cannot mask or alter the strict report %#", async patch => {
+  await render();
+  await change(labelled("Coverage session"), session);
+  apiClient.get.mockResolvedValueOnce({ data: { ...recorded, local: { ...local, ...patch } } });
+  await click("Load observations");
+  expect(host.textContent).toContain("Local WebSocket observations failed validation");
+  expect(labelled("Local WebSocket signals")).toBeNull();
+  expect(labelled("Local WebSocket evidence")).toBeNull();
+  expect(labelled("Recorded signals").textContent).toContain("observed-1");
+  expect(labelled("Strategy decisions").textContent).toContain("MISSING GREEKS");
+});
+
 test("six observed decisions and exact signal IDs stay separate from S5 coverage and simulated receipts", async () => {
   localStorage.setItem(key, JSON.stringify(saved));
   await render(id);
@@ -332,9 +438,10 @@ test("changing session cancels a pending observation request without overwriting
   expect(apiClient.get.mock.calls[0][1].signal.aborted).toBe(true);
   apiClient.get.mockResolvedValueOnce({ data: { symbol: "NIFTY", session: "2026-12-16", status: "EMPTY" } });
   await click("Load observations");
-  await act(async () => { finish({ data: recorded }); });
+  await act(async () => { finish({ data: { ...recorded, local } }); });
   expect(host.textContent).toContain("No strategy decisions recorded");
   expect(labelled("Recorded signals")).toBeNull();
+  expect(labelled("Local WebSocket evidence")).toBeNull();
   apiClient.get.mockResolvedValueOnce({ data: { status: "DISABLED" } });
   await click("Load observations");
   expect(host.textContent).toContain("observations are disabled");

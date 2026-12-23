@@ -252,7 +252,9 @@ const strategyNames = {
   S4: "Theta seller trap", S5: "50% premium breakout", S6: "Heavyweight divergence",
 };
 
-function validObservations(data, symbol, session) {
+const localStrategies = ["S1", "S2", "S4"];
+
+function validObservations(data, symbol, session, names = STRATEGIES) {
   if (data?.symbol !== symbol || data.session !== session) return false;
   if (["EMPTY", "UNAVAILABLE"].includes(data.status)) return true;
   if (data.status !== "OBSERVED" || !onDay(data.through_ms, session) ||
@@ -262,50 +264,106 @@ function validObservations(data, symbol, session) {
   const contract = row => text(row.signal_id) && ["CE", "PE"].includes(row.side) && text(row.contract_key) &&
     data.expiry != null && row.contract_key.endsWith("|" + data.expiry) &&
     validVenueKey(symbol, row.contract_key.slice(0, -data.expiry.length - 1));
-  return STRATEGIES.every(name => {
+  return names.every(name => {
     const row = data.strategies?.[name];
     return decision(row) && (row.signal_id == null || contract(row));
-  }) && data.signals.every(row => decision(row) && STRATEGIES.includes(row.strategy) && contract(row)) &&
+  }) && data.signals.every(row => decision(row) && names.includes(row.strategy) && contract(row)) &&
     new Set(data.signals.map(row => row.signal_id)).size === data.signals.length;
+}
+
+function validLocalReport({ local, symbol, session, expiry, signals, status }) {
+  if (local?.mode !== "local_ws_v1" || !validObservations(local, symbol, session, localStrategies)) return false;
+  if (local.status !== "OBSERVED") return true;
+  if (expiry && local.expiry !== expiry) return false;
+  const strictIds = new Set(status === "OBSERVED" ? signals.map(row => row.signal_id) : []);
+  if (local.signals.some(row => strictIds.has(row.signal_id))) return false;
+  const e = local.evidence;
+  if (e == null) return true;
+  if (!onDay(e.as_of_ms, session) || e.as_of_ms > local.through_ms || typeof e.continuous !== "boolean" ||
+      !count(e.listed)) return false;
+  return ["oi", "delta"].every(field => {
+    const seen = e[field + "_seen"], changed = e[field + "_changed"];
+    const latest = e["last_" + field + "_seen_ms"], change = e["last_" + field + "_change_ms"];
+    return count(seen) && count(changed) && changed <= seen && seen <= e.listed &&
+      (latest == null || (seen > 0 && onDay(latest, session) && latest <= e.as_of_ms)) &&
+      (change == null || (changed > 0 && onDay(change, session) && change <= (latest ?? e.as_of_ms)));
+  });
+}
+
+function LocalEvidence({ evidence: e }) {
+  return <section aria-label="Local WebSocket evidence" className="space-y-1 rounded-md bg-muted/50 p-2">
+    <p><strong>Local WebSocket research</strong> · Observation only. Times show when AlphaForge received a field or saw it change.
+      {" "}Exchange update times remain unknown.</p>
+    {!e ? <p>Field timing unavailable.</p> : <>
+      <p>As of {time(e.as_of_ms)} IST · {e.continuous ? "Repeated observations on at least one field. Coverage varies by contract." : "Feed continuity unconfirmed. Local timing requires a continuous connection."}</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {["oi", "delta"].map(field => <div key={field}>
+          <strong>{field === "oi" ? "Open interest" : "Delta"}</strong>
+          <div className="tabular-nums">Seen {e[field + "_seen"]}/{e.listed} · Last seen {time(e["last_" + field + "_seen_ms"])}</div>
+          <div className="tabular-nums">Changed {e[field + "_changed"]}/{e.listed} · Last change {time(e["last_" + field + "_change_ms"])}</div>
+        </div>)}
+      </div>
+    </>}
+  </section>;
+}
+
+function DecisionCell({ name, row }) {
+  if (!row) return <td className="text-muted-foreground">Strict only</td>;
+  return <td title={row.reason}>
+    <span className="mr-2 whitespace-nowrap font-mono text-muted-foreground">{time(row.decision_ms)}</span>{" "}
+    {name === "S5" ? reasonText(row.reason) : label(row.reason)}
+    {row.signal_id && <span className="ml-2 break-all font-mono text-primary">{row.side} · {row.contract_key}</span>}
+  </td>;
+}
+
+function ObservationSignals({ data, local = false }) {
+  if (!data?.signals.length) return null;
+  return <details className="rounded-md border border-border">
+    <summary className="cursor-pointer p-2 font-medium">{local ? "Local WebSocket" : "Strict"} signals and IDs ({data.signals.length})</summary>
+    <ul aria-label={local ? "Local WebSocket signals" : "Recorded signals"} className="max-h-56 divide-y divide-border overflow-auto">
+      {[...data.signals].sort((a, b) => b.decision_ms - a.decision_ms).map(row => <li key={row.signal_id} className="p-2">
+        <span className="font-mono">{time(row.decision_ms)} IST · {row.strategy} {row.side} · {row.contract_key}</span>
+        <span className="ml-2" title={row.reason}>{row.strategy === "S5" ? reasonText(row.reason) : label(row.reason)}</span>
+        <div className="break-all font-mono text-muted-foreground">{row.signal_id}</div>
+      </li>)}
+    </ul>
+  </details>;
 }
 
 function ObservationReport({ data }) {
   if (data.status === "DISABLED") return <p role="status">Recorded strategy observations are disabled.</p>;
-  if (data.status === "EMPTY") return <p role="status">No strategy decisions recorded for this session.</p>;
-  if (data.status === "UNAVAILABLE") return <p role="alert">Strategy observations are unavailable. Try again.</p>;
+  const strict = data.status === "OBSERVED" ? data : null;
+  const localReport = validLocalReport(data) ? data.local : null;
+  const local = localReport?.status === "OBSERVED" ? localReport : null;
+  const expiry = strict?.expiry ?? local?.expiry;
   return <section aria-label="Recorded strategy observations" className="space-y-2 rounded-md border border-border p-2">
-    <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-1">
-      <strong>{data.symbol} · {data.session} · Through {time(data.through_ms)} IST</strong>
-      <span>{data.expiry ? "Expiry " + data.expiry : "Expiry unavailable"}</span>
-      <span>{data.signals.length} recorded {data.signals.length === 1 ? "signal" : "signals"}</span>
-    </div>
-    <div className="overflow-x-auto">
+    {data.status === "EMPTY" && <p role="status">No strategy decisions recorded in strict mode for this session.</p>}
+    {data.status === "UNAVAILABLE" && <p role="alert">Strategy observations are unavailable in strict mode. Try again.</p>}
+    {(strict || local) && <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <strong>{data.symbol} · {data.session} · {expiry ? "Expiry " + expiry : "Expiry unavailable"}</strong>
+      {strict && <span>Strict through {time(strict.through_ms)} IST · Signals {strict.signals.length}</span>}
+      {local && <span>Local through {time(local.through_ms)} IST · Signals {local.signals.length}</span>}
+    </div>}
+    {data.local != null && !localReport && <p role="alert">Local WebSocket observations failed validation and were hidden.</p>}
+    {localReport?.status === "EMPTY" && <p role="status">No local WebSocket decisions recorded for this session.</p>}
+    {localReport?.status === "UNAVAILABLE" && <p role="alert">Local WebSocket observations are unavailable.</p>}
+    {local && <LocalEvidence evidence={local.evidence} />}
+    {(strict || local) && <div className="overflow-x-auto">
       <table aria-label="Strategy decisions" className="w-full text-left [&_th]:p-2 [&_td]:p-2">
         <thead className="bg-muted text-muted-foreground"><tr>
-          <th scope="col">Strategy</th><th scope="col">Latest (IST)</th><th scope="col">Decision or reason</th>
+          <th scope="col">Strategy</th>
+          {strict && <th scope="col">Strict decision (IST)</th>}
+          {local && <th scope="col">Local WebSocket decision (IST)</th>}
         </tr></thead>
-        <tbody>{STRATEGIES.map(name => {
-          const row = data.strategies[name];
-          return <tr key={name} className="border-t border-border">
-            <th scope="row" className="font-medium"><span className="font-mono text-primary">{name}</span> {strategyNames[name]}</th>
-            <td className="whitespace-nowrap font-mono">{time(row.decision_ms)}</td>
-            <td title={row.reason}>{name === "S5" ? reasonText(row.reason) : label(row.reason)}
-              {row.signal_id && <span className="ml-2 font-mono text-primary">{row.side} · {row.contract_key}</span>}
-            </td>
-          </tr>;
-        })}</tbody>
+        <tbody>{(strict ? STRATEGIES : localStrategies).map(name => <tr key={name} className="border-t border-border">
+          <th scope="row" className="font-medium"><span className="font-mono text-primary">{name}</span> {strategyNames[name]}</th>
+          {strict && <DecisionCell name={name} row={strict.strategies[name]} />}
+          {local && <DecisionCell name={name} row={localStrategies.includes(name) && local.strategies[name]} />}
+        </tr>)}</tbody>
       </table>
-    </div>
-    {!!data.signals.length && <details className="rounded-md border border-border">
-      <summary className="cursor-pointer p-2 font-medium">Recorded signals and IDs</summary>
-      <ul aria-label="Recorded signals" className="max-h-56 divide-y divide-border overflow-auto">
-        {[...data.signals].sort((a, b) => b.decision_ms - a.decision_ms).map(row => <li key={row.signal_id} className="p-2">
-          <span className="font-mono">{time(row.decision_ms)} IST · {row.strategy} {row.side} · {row.contract_key}</span>
-          <span className="ml-2" title={row.reason}>{row.strategy === "S5" ? reasonText(row.reason) : label(row.reason)}</span>
-          <div className="break-all font-mono text-muted-foreground">{row.signal_id}</div>
-        </li>)}
-      </ul>
-    </details>}
+    </div>}
+    <ObservationSignals data={strict} />
+    <ObservationSignals data={local} local />
   </section>;
 }
 

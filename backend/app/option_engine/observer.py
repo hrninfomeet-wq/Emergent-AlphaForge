@@ -6,7 +6,7 @@ import asyncio
 import logging
 from datetime import datetime
 
-from . import directional_data, expiry_data
+from . import directional_data, expiry_data, local_fields, local_ws
 from .config import (
     COLLECTION,
     END,
@@ -19,6 +19,7 @@ from .config import (
     STUDIES,
     Session,
     enabled,
+    local_enabled,
     shared_enabled,
 )
 from .coordinator import now_ms
@@ -44,8 +45,8 @@ def _wake(minute):
 OBSERVATION = settings({"enabled": list(ARMS)})
 
 
-def identity(s):
-    return f"{VERSION}:{s.symbol}:{s.day}"
+def identity(s, *, local=False):
+    return f"{local_fields.VERSION if local else VERSION}:{s.symbol}:{s.day}"
 
 
 def due(s, now):
@@ -103,22 +104,28 @@ async def _read(family, cut, states, names):
         return dict.fromkeys(names, "MARKET_READ_FAILED")
 
 
-async def collect(db, s, minute, previous, book, now):
-    """Keep the two data families and the independent S5 writer fault-isolated."""
+async def _source(db, s, minute, now):
     try:
-        source = await asyncio.wait_for(_s5(db, s, minute, now), 2)
+        return await asyncio.wait_for(_s5(db, s, minute, now), 2)
     except Exception:
-        source = "S5_READ_UNAVAILABLE"
-    inputs = {"S5": source}
+        return "S5_READ_UNAVAILABLE"
+
+
+async def collect(db, s, minute, previous, book, now, *, local=None, source=None, clock=None):
+    """Keep the two data families and the independent S5 writer fault-isolated."""
+    if source is None:
+        source = await _source(db, s, minute, now)
+    names = ARMS if local is None else local_fields.NAMES
+    inputs = {"S5": source} if local is None else {}
     pinned = previous.get("expiry")
     current = book and book["expiry"]
     observed = source.get("expiry") if isinstance(source, dict) else None
     conflict = len({value for value in (pinned, current, observed) if value}) > 1
     if conflict:
-        return pinned, dict.fromkeys(ARMS, "CURRENT_EXPIRY_CONFLICT")
+        return pinned, dict.fromkeys(names, "CURRENT_EXPIRY_CONFLICT")
     front = pinned or current or observed
     active = []
-    for name in ARMS:
+    for name in names:
         if name == "S5":
             continue
         start, stop = WINDOWS[name]
@@ -149,6 +156,10 @@ async def collect(db, s, minute, previous, book, now):
     except (KeyError, ValueError, TypeError):
         return front, {**inputs, **dict.fromkeys(active, "UNPROVEN_MASTER")}
     states = previous.get("states", {})
+    if local is not None:
+        cut.local = await asyncio.wait_for(local_ws.read(cut, now, clock=clock), 2)
+        sample = cut.local["expiry"] if expiries else cut.local["current"]
+        local["evidence"] = sample.get("summary")
     families = [(directional_data, directions), (expiry_data, expiries)]
     groups = await asyncio.gather(*(_read(module, cut, states, names) for module, names in families if names))
     for group in groups:
@@ -156,14 +167,15 @@ async def collect(db, s, minute, previous, book, now):
     return front, inputs
 
 
-def reduce(s, old, packet):
+def reduce(s, old, packet, *, local=False):
     """Pure transition. An absent input can gate its own family only."""
+    require(packet.get("mode") == (local_fields.MODE if local else None), "INVALID_OBSERVATION_SCOPE")
     minute, clock = packet["minute"], packet["decision_ms"]
     require(due(s, clock) == minute and old.get("last", -1) < minute, "INVALID_OBSERVATION_CLOCK")
     front = packet["expiry"]
     require(not old.get("expiry") or old["expiry"] == front, "PINNED_EXPIRY_CHANGED")
     states, statuses, signals = {}, {}, []
-    for name in ARMS:
+    for name in (local_fields.NAMES if local else ARMS):
         frame = packet["inputs"][name]
         prior = old.get("states", {}).get(name, {})
         status = statuses[name] = dict(decision_ms=clock)
@@ -189,7 +201,7 @@ def reduce(s, old, packet):
                 if prior and old.get("last") != minute - 1:
                     prior = {}
                 module = expiry if name in expiry.STOP else directional
-                state = module.evaluate(name, s, minute, front, frame, prior)
+                state = module.evaluate(name, s, minute, front, frame, prior, local=local)
                 status["reason"] = state["reason"]
                 states[name] = state
                 if not state.get("candidate"):
@@ -208,7 +220,7 @@ def reduce(s, old, packet):
                 candidate = state["candidate"]
                 offers = [
                     dict(
-                        signal_id=f"{identity(s)}:{minute}:{name}:{candidate['side']}",
+                        signal_id=f"{identity(s, local=local)}:{minute}:{name}:{candidate['side']}",
                         reason=state["reason"],
                         **candidate,
                     )
@@ -253,26 +265,49 @@ def reduce(s, old, packet):
         arbitration=decision["reason"],
         gap=bool(old and old["last"] != minute - 1),
     )
+    if local:
+        receipt.update(mode=local_fields.MODE, evidence=packet.get("evidence"))
     return dict(last=minute, states=states, statuses=statuses, expiry=front), receipt
 
 
 async def observe_once(db, s, book, clock=now_ms):
-    from .observation_store import commit, digest
-
     now = clock()
     minute = due(s, now)
     if minute is None or not shared_enabled():
         return False
-    previous = await db[SHARED_JOURNAL].find_one({"_id": identity(s)}, {"state": 1, "checkpoint": 1})
+    if not local_enabled():
+        return await _observe(db, s, book, clock, now, minute, local=False)
+    source = await _source(db, s, minute, now)
+    outcomes = await asyncio.gather(
+        *(_observe(db, s, book, clock, now, minute, local=local, source=source) for local in (False, True)),
+        return_exceptions=True,
+    )
+    if isinstance(outcomes[1], BaseException):
+        log.warning("ASTRA %s local observation interrupted (%s)", s.key, type(outcomes[1]).__name__)
+    if isinstance(outcomes[0], BaseException):
+        raise outcomes[0]
+    return outcomes[0] or outcomes[1] is True
+
+
+async def _observe(db, s, book, clock, now, minute, *, local, source=None):
+    from .observation_store import commit, digest
+
+    previous = await db[SHARED_JOURNAL].find_one(
+        {"_id": identity(s, local=local)}, {"state": 1, "checkpoint": 1}
+    )
     state = previous["state"] if previous else {}
     require(not previous or previous["checkpoint"] == digest(state), "CHECKPOINT_DIVERGED")
     if state.get("last", -1) >= minute:
         return False
-    front, inputs = await collect(db, s, minute, state, book, now)
+    extra = dict(mode=local_fields.MODE) if local else {}
+    front, inputs = await collect(
+        db, s, minute, state, book, now, local=extra if local else None, source=source, clock=clock
+    )
     when = clock()
-    if when < now or due(s, when) != minute or not shared_enabled():
+    if when < now or due(s, when) != minute or not shared_enabled() or (local and not local_enabled()):
         return False
-    return await commit(db, s, state, dict(minute=minute, expiry=front, decision_ms=when, inputs=inputs))
+    packet = dict(minute=minute, expiry=front, decision_ms=when, inputs=inputs, **extra)
+    return await commit(db, s, state, packet, local=local)
 
 
 async def _watch(db, symbol):
@@ -318,6 +353,8 @@ async def run(db, stream=None):
     from .maintenance import maintain
 
     jobs = [maintain(db)]
+    if stream is not None and local_enabled():
+        jobs.extend(local_ws.run(db, stream, symbol) for symbol in STUDIES)
     if collect_inputs():
         jobs.append(market_inputs.run(db))
     if os.getenv(field_clocks.SOURCE) and os.getenv(field_clocks.DIRECTORY):

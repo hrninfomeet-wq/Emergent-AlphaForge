@@ -11,6 +11,7 @@ from math import ceil
 from app.nse_calendar import is_trading_day, trading_days_in_range
 from app.session_spec import OPTIONS, session_spec
 from ..config import GRACE_MS, MINUTE, OPEN, SIDES, Session
+from ..local_fields import checked, same_stream
 from ..policy import WINDOWS
 from ..terms import MissingEvidence, require, stamp
 from .research import _price
@@ -82,7 +83,8 @@ def strike_grid(strikes):
 
 
 class _Cut:
-    def __init__(self, s, minute, expiry, frame):
+    def __init__(self, s, minute, expiry, frame, *, local=False):
+        self.local = local
         self.s, self.minute, self.expiry, self.frame = s, minute, expiry, frame
         self.end, self.cut = s.at(minute), stamp(frame["received_ms"])
         require(s.regular and OPEN < minute <= 910 and expiry >= s.day and is_trading_day(expiry)
@@ -196,11 +198,16 @@ def _s1(cut, state, old):
         atm = cut.atm(cut.spot[-1]["close"])
         for k in (atm, atm-sign*cut.step):
             term = cut.term(k, side)
-            require(type(term.get("delta_bps")) is int and
-                    cut.end-MINUTE <= stamp(term.get("delta_ms")) <= cut.end and
-                    stamp(term["delta_ms"]) <= stamp(term.get("delta_received_ms")) <= cut.cut,
-                    "DELTA_UNAVAILABLE")
-            if 5000 <= sign*term["delta_bps"] <= 6000:
+            if cut.local:
+                delta = checked(cut.s, term["contract_key"], "delta", term.get("local_delta"), cut.end)
+                in_band = 0.50 <= sign*delta["value"] <= 0.60
+            else:
+                require(type(term.get("delta_bps")) is int and
+                        cut.end-MINUTE <= stamp(term.get("delta_ms")) <= cut.end and
+                        stamp(term["delta_ms"]) <= stamp(term.get("delta_received_ms")) <= cut.cut,
+                        "DELTA_UNAVAILABLE")
+                in_band = 5000 <= sign*term["delta_bps"] <= 6000
+            if in_band:
                 state["eligible"] = side
                 if old.get("eligible") == side and old.get("pair") == pair:
                     return dict(state, reason="ALREADY_CONFIRMED")
@@ -303,11 +310,18 @@ def _reclaim(cut, key, days, tick):
 
 
 def _oi(cut, key, prior=False):
-    """OI timing is provider update time and arrival time, never receipt age alone."""
+    """Keep provider time and independently versioned receipt-time research separate."""
     rows = cut.frame.get("oi", {}).get("prior" if prior else "current", {})
     row = rows.get(key)
     end = cut.end - (15*MINUTE if prior else 0)
     require(row and row.get("contract_key") == key and _price(row.get("value")), "OI_MISSING")
+    if cut.local:
+        checked(cut.s, key, "oi", row, end)
+        if prior:
+            current = cut.frame["oi"]["current"][key]
+            same_stream(current, row)
+            require(current["first_ms"] == row["first_ms"], "LOCAL_FEED_GAP")
+        return row["value"]
     updated, received = stamp(row.get("updated_ms")), stamp(row.get("received_ms"))
     require(end-4*MINUTE <= updated <= end and updated <= received <= min(cut.cut, end+GRACE_MS), "OI_STALE")
     return row["value"]
@@ -420,7 +434,7 @@ def _manage(cut, state, position):
     return state
 
 
-def evaluate(name, session, minute, expiry, frame, previous):
+def evaluate(name, session, minute, expiry, frame, previous, *, local=False):
     """Return a fresh JSON transition. Never repeat an instruction on skipped boundaries."""
     scope = [name, session.symbol, session.day, expiry]
     prior = previous.get("scope") if isinstance(previous, dict) else None
@@ -442,7 +456,7 @@ def evaluate(name, session, minute, expiry, frame, previous):
             return dict(old, reason="AWAITING_5M")
         if not frame:
             raise MissingEvidence("MISSING_DIRECTIONAL_FRAME")
-        cut = _Cut(session, minute, expiry, frame)
+        cut = _Cut(session, minute, expiry, frame, local=local)
         state.update(future=cut.fid, received_ms=cut.cut)
         cut.pin(state, old)
         if frame.get("position") is not None:

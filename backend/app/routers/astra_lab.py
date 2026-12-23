@@ -81,6 +81,7 @@ async def observations(
 ):
     from app.option_engine.observer import identity
     from app.option_engine.observation_store import report
+    from app.option_engine.config import local_enabled
     response.headers["Cache-Control"] = "no-store"
     try:
         s = Session(symbol, session)
@@ -93,11 +94,20 @@ async def observations(
     cutoff = min(as_of_ms or s.at(1440), int(datetime.now(IST).timestamp() * 1000))
     try:
         doc = await get_db()[SHARED_JOURNAL].find_one({"_id": identity(s)}, {"steps": 1, "version": 1})
-        return report(s, doc, cutoff)
+        result = report(s, doc, cutoff)
     except PyMongoError as exc:
         raise HTTPException(503, "Observation store unavailable.") from exc
     except (KeyError, ValueError, TypeError, AttributeError, OverflowError) as exc:
         raise HTTPException(409, "Observation receipt check failed.") from exc
+    if local_enabled():
+        try:
+            local = await get_db()[SHARED_JOURNAL].find_one(
+                {"_id": identity(s, local=True)}, {"steps": 1, "version": 1}
+            )
+            result["local"] = report(s, local, cutoff, local=True)
+        except (PyMongoError, KeyError, ValueError, TypeError, AttributeError, OverflowError):
+            result["local"] = dict(report(s, None, cutoff, local=True), status="UNAVAILABLE")
+    return result
 
 
 @api.get("/coverage")

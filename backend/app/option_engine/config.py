@@ -58,6 +58,10 @@ def shared_enabled() -> bool:
     return os.getenv(SHARED_FLAG) == "1"
 
 
+def local_enabled() -> bool:
+    return shared_enabled() and os.getenv("ALPHAFORGE_ASTRA_LOCAL_WS") == "1"
+
+
 def market_inputs() -> bool:
     return shared_enabled() and os.getenv("ALPHAFORGE_ASTRA_MARKET_INPUTS") == "1"
 

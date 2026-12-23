@@ -9,6 +9,7 @@ import zlib
 
 from pymongo.errors import DuplicateKeyError
 
+from . import local_fields
 from .config import SHARED_JOURNAL
 from .observer import VERSION, identity, reduce
 from .terms import require
@@ -72,21 +73,22 @@ def _unpack(key, blocks):
     return packet
 
 
-def _transition(s, previous, packet):
-    state, result = reduce(s, previous, packet)
+def _transition(s, previous, packet, local=False):
+    state, result = reduce(s, previous, packet, local=local)
     ref, blocks = _pack(packet)
     return state, dict(result=result, evidence=ref, checksum=digest([result, ref])), blocks
 
 
-async def commit(db, s, previous, packet):
-    state, step, blocks = await asyncio.to_thread(_transition, s, previous, packet)
+async def commit(db, s, previous, packet, *, local=False):
+    state, step, blocks = await asyncio.to_thread(_transition, s, previous, packet, local)
+    key = identity(s, local=local)
     table = db[SHARED_JOURNAL]
     if not previous:
         try:
             await table.insert_one(
                 dict(
-                    _id=identity(s),
-                    version=VERSION,
+                    _id=key,
+                    version=local_fields.VERSION if local else VERSION,
                     state=state,
                     steps=[step],
                     blocks=blocks,
@@ -102,13 +104,13 @@ async def commit(db, s, previous, packet):
         **{"blocks." + key: value for key, value in blocks.items()},
     }
     result = await table.update_one(
-        {"_id": identity(s), "state.last": previous["last"], "checkpoint": digest(previous)},
+        {"_id": key, "state.last": previous["last"], "checkpoint": digest(previous)},
         {"$set": changed, "$push": {"steps": step}},
     )
     return result.modified_count == 1
 
 
-def report(s, doc, cutoff, *, verify=False):
+def report(s, doc, cutoff, *, verify=False, local=False):
     """Cursor reads use saved receipts. Deep verification also re-runs frozen inputs offline."""
     out = dict(
         symbol=s.symbol,
@@ -119,9 +121,15 @@ def report(s, doc, cutoff, *, verify=False):
         strategies={},
         signals=[],
     )
+    if local:
+        out.update(mode=local_fields.MODE, evidence=None)
     if not doc:
         return out
-    require(doc["_id"] == identity(s) and doc["version"] == VERSION, "INVALID_OBSERVATION_SCOPE")
+    require(
+        doc["_id"] == identity(s, local=local)
+        and doc["version"] == (local_fields.VERSION if local else VERSION),
+        "INVALID_OBSERVATION_SCOPE",
+    )
     state = {}
     for step in doc["steps"]:
         result = step["result"]
@@ -133,9 +141,17 @@ def report(s, doc, cutoff, *, verify=False):
             and step["checksum"] == digest([result, step["evidence"]]),
             "RECEIPT_CHANGED",
         )
+        require(result.get("mode") == (local_fields.MODE if local else None), "INVALID_OBSERVATION_SCOPE")
+        if local and (
+            result["evidence"]
+            or result["minute"] % 5 == 0
+            or result["expiry"] == s.day
+            and result["minute"] >= 840
+        ):
+            out["evidence"] = result["evidence"]
         if verify:
             packet = _unpack(step["evidence"], doc["blocks"])
-            state, derived = reduce(s, state, packet)
+            state, derived = reduce(s, state, packet, local=local)
             require(derived == result, "OBSERVATION_REPLAY_DIVERGED")
         out.update(
             status="OBSERVED",
