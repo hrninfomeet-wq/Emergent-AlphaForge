@@ -43,6 +43,7 @@ async def readiness(db, s, expiry, cutoff, coverage):
     counts = coverage or {}
     status = dict(
         master=master,
+        master_expiry=expiry if master != "MISSING" else None,
         cycle=known("cycle"),
         basket=known("basket"),
         expiry_day=expiry == s.day,
@@ -59,9 +60,9 @@ async def readiness(db, s, expiry, cutoff, coverage):
         notes.append("S2 requires verified prior expiry and dated cycle history.")
     if not status["basket"]:
         notes.append("S6 requires five adjusted constituents verified before the open.")
-    if not status["expiry_day"]:
+    if expiry and not status["expiry_day"]:
         notes.append("S3 and S4 require the current contract to expire today.")
-    elif cutoff < s.at(840):
+    elif expiry and cutoff < s.at(840):
         notes.append("S3 and S4 start at 14:00 IST and require the 13:55 VIX observation.")
     if not coverage:
         notes.append("No sealed local field sample at this time.")

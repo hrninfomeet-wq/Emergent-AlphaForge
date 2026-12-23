@@ -1,0 +1,222 @@
+import { act, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { Params } from "react-router-dom";
+import AstraLiveJournal from "./AstraLiveJournal";
+import { useAstraLive, useAstraPreferences } from "@/lib/astraLive";
+
+jest.mock("react-router-dom", () => {
+  const React = require("react");
+  const Params = React.createContext(null);
+  return { Params, useSearchParams: () => React.useContext(Params) };
+}, { virtual: true });
+
+jest.mock("@/lib/astraLive", () => ({
+  useAstraLive: jest.fn(),
+  useAstraPreferences: jest.fn(),
+  matchesAstra: (e, prefs) => prefs.strategies.includes(e.strategy) && prefs.symbols.includes(e.symbol)
+    && prefs.kinds.includes(e.kind) && ["all", e.mode].includes(prefs.mode) && ["all", e.side].includes(prefs.direction),
+  liveJournalUrl: e => "/journal?" + new URLSearchParams({ lane: "astra", symbol: e.symbol, session: e.session, live: e.id }),
+  liveChartUrl: (e, view) => "/charts?" + new URLSearchParams({ astra: e.id, symbol: e.symbol, session: e.session, view, as_of_ms: e.decision_ms }),
+}), { virtual: true });
+
+const names = { S1: "Expansion", S2: "Falling OI", S3: "Gamma", S4: "Theta", S5: "Premium", S6: "Divergence" };
+const symbols = ["NIFTY", "SENSEX"];
+const defaults = { mode: "all", symbols, strategies: Object.keys(names), direction: "all",
+  kinds: ["signal", "setup", "armed", "invalidated"], alerts: false, sound: false, alertStrategies: Object.keys(names) };
+const session = "2025-12-23";
+const stamp = Date.parse(session + "T10:05:20.129+05:30");
+const localId = "astra-local-ws-v1:NIFTY:" + session + ":605:S1:CE";
+const strictId = "astra-shared-v1:NIFTY:" + session + ":605:S1:CE";
+const signal = { id: localId, signal_id: localId, symbol: "NIFTY", session, decision_ms: stamp, kind: "signal",
+  instrument_key: "NSE_FO|123", contract_key: "NSE_FO|123|" + session, side: "CE", strike: 25200,
+  expiry: session, mode: "local_ws_v1", strategy: "S1", reason: "EXPANSION_SETUP", spot: 25210, premium: 110,
+  stop: 95, target: null, details: { first_ms: stamp - 60000 }, arbitration: "SINGLE" };
+const second = { ...signal, id: strictId, signal_id: strictId, mode: "strict", decision_ms: stamp - 1 };
+const setup = { ...signal, id: "setup-2", signal_id: null, side: "PE", kind: "setup", strategy: "S2",
+  strike: 25250, decision_ms: stamp + 10000, premium: null, stop: null };
+const scope = "lane=astra&symbol=NIFTY&session=" + session + "&live=";
+let host, root, query, prefs, responses;
+const refresh = jest.fn();
+function Page({ initial }) {
+  const route = useState(() => new URLSearchParams(initial));
+  query = route[0];
+  const [current, change] = useState(defaults);
+  prefs = current;
+  useAstraPreferences.mockReturnValue([current, patch => change(original => ({ ...original, ...patch }))]);
+  return <Params.Provider value={route}><AstraLiveJournal names={names} /></Params.Provider>;
+}
+const mount = (params = "lane=astra") => act(async () => root.render(<Page initial={params} />));
+const button = (name, node = host) => [...node.querySelectorAll("button")].find(b => b.textContent.trim() === name);
+const click = target => act(async () => { (typeof target === "string" ? button(target) : target).click(); });
+const labelled = label => host.querySelector('[aria-label="' + label + '"]');
+const rows = () => [...labelled("Live observations").querySelectorAll("tbody tr")].map(r => r.textContent);
+const change = (field, value) => act(async () => {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value").set.call(field, value);
+  field.dispatchEvent(new Event("change", { bubbles: true }));
+});
+const scopeLink = e => scope + encodeURIComponent(e.id);
+const response = symbol => ({
+  refresh, error: "", loading: false,
+  data: {
+    symbol, session, expiry: session, as_of_ms: stamp + 60000, status: "ENABLED",
+    events: symbol === "NIFTY" ? [signal, second, setup] : [],
+    decisions: [{ mode: "strict", strategy: "S2", reason: "UNPROVEN_MASTER", decision_ms: stamp }],
+    readiness: { master: "LATE", cycle: false, basket: false, local: true, expiry_day: true, subscribed: 20, oi_pairs: 5, notes: ["MISSING_LOCAL_DELTA"] },
+    coverage: { as_of_ms: stamp - 1, continuous: true, oi_seen: 15, delta_seen: 12, delta_changed: 0, oi_changed: 2,
+      listed: 36, listed_ce: 17, listed_pe: 19, oi_ce: 8, oi_pe: 7, delta_ce: 3, delta_pe: 9 },
+  },
+});
+
+beforeEach(() => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  jest.resetAllMocks();
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+  responses = Object.fromEntries(symbols.map(s => [s, response(s)]));
+  useAstraLive.mockImplementation(({ symbol }, enabled) => enabled ? responses[symbol] : { data: null });
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  jest.restoreAllMocks();
+});
+
+test("journal is inert on replay entry and discloses both sides, local clock provenance and reasons on open", async () => {
+  await mount("lane=astra&event=offline");
+  expect(useAstraLive).not.toHaveBeenCalled();
+  await click("Open live journal");
+  await change(host.querySelector('[type="date"]'), session);
+  expect(rows()).toHaveLength(3);
+  const table = labelled("NIFTY field coverage");
+  for (const part of ["8/17", "7/19", "3/17", "9/19"]) expect(table.textContent).toContain(part);
+  expect(host.textContent).toContain("5 OI pairs");
+  expect(host.textContent).toContain("Pre-open contract list unavailable");
+  expect(host.textContent).toContain("Exchange update times remain unknown");
+  await click("Refresh");
+  expect(refresh).toHaveBeenCalledTimes(2);
+  await click("Close live journal");
+  expect(labelled("Live observations")).toBeNull();
+  expect(query.get("event")).toBe("offline");
+});
+
+test("identical contracts across modes retain their own ID, exact decision time, and symbol when opening charts", async () => {
+  await mount(scopeLink(signal));
+  expect(useAstraLive).toHaveBeenCalledWith({ symbol: "NIFTY", session }, true);
+  const selected = labelled("Selected live observation");
+  expect(selected.textContent).toContain(localId);
+  expect(selected.textContent).not.toContain(strictId);
+  expect(selected.textContent).toContain("10:05:20.129");
+  expect(selected.textContent).toContain("₹95.00");
+  expect(selected.textContent).toContain("A dash means a value was not recorded");
+  expect(selected.textContent).toContain("first_ms");
+  for (const view of ["spot", "option"]) {
+    const url = new URL(selected.querySelector('a[href*="view=' + view + '"]').href);
+    expect(url.pathname).toBe("/charts");
+    expect(url.searchParams.get("astra")).toBe(localId);
+    expect(url.searchParams.get("as_of_ms")).toBe(String(stamp));
+  }
+  await click(labelled("Inspect observation " + strictId));
+  expect(query.get("live")).toBe(strictId);
+  expect(labelled("Selected live observation").textContent).toContain(strictId);
+  await click(labelled("Close observation"));
+  expect(query.has("live")).toBe(false);
+  expect(labelled("Selected live observation")).toBeNull();
+  await click(labelled("Inspect observation " + setup.id));
+  expect(labelled("Selected live observation").textContent).not.toContain("Option chart");
+});
+
+test("filters and alerts are independent, changes never retarget the linked event", async () => {
+  await mount(scopeLink(signal));
+  expect(rows()[0]).toContain("Setup");
+  await change(labelled("Sort observations"), "oldest");
+  expect(rows()[0]).toContain("Strict");
+  await change(labelled("Search observations"), "25250");
+  expect(rows()).toHaveLength(1);
+  expect(labelled("Selected live observation").textContent).toContain("outside the current filters");
+  await change(labelled("Search observations"), "");
+  await click(button("S1", labelled("Visible strategies")));
+  expect(rows()).toHaveLength(1);
+  expect(prefs.alertStrategies).toContain("S1");
+  const boxes = host.querySelectorAll('input[type="checkbox"]');
+  expect(boxes[1].disabled).toBe(true);
+  await click(boxes[0]);
+  await click(boxes[1]);
+  await click(button("S2", labelled("Alert strategies")));
+  expect(prefs.alerts && prefs.sound).toBe(true);
+  expect(prefs.alertStrategies).not.toContain("S2");
+  expect(prefs.strategies).toContain("S2");
+  await click(button("NIFTY", labelled("Indices")));
+  expect(labelled("Live observations")).toBeNull();
+  expect(labelled("Selected live observation").textContent).toContain(localId);
+  await click("Show all");
+  expect(rows()).toHaveLength(3);
+  expect(prefs.alertStrategies).not.toContain("S2");
+});
+
+test.each([scope + "bad&live=twice", scope + "bad&session=" + session,
+  "lane=astra&live=missing", "lane=astra&symbol=NIFTY&session=2025-02-29&live=invalid"])(
+  "malformed live links cannot cause a read or silently choose another observation %s", async params => {
+    await mount(params);
+    expect(host.textContent).toContain("Invalid live observation link");
+    expect(useAstraLive).not.toHaveBeenCalled();
+  });
+
+test("a late, mislabeled, or stale response cannot fill the selected observation", async () => {
+  const row = responses.NIFTY.data;
+  row.events = [{ ...signal, symbol: "SENSEX" }, { ...signal, decision_ms: row.as_of_ms + 1 }];
+  responses.SENSEX.data.events = [{ ...signal, symbol: "SENSEX" }];
+  await mount(scopeLink(signal));
+  expect(host.textContent).toContain("Linked observation unavailable");
+  expect(labelled("Selected live observation")).toBeNull();
+});
+
+test("missing values are shown as missing, and a failed sibling does not hide valid rows", async () => {
+  responses.NIFTY.data.coverage = null;
+  responses.NIFTY.data.readiness = null;
+  responses.SENSEX.error = "request failed";
+  await mount(scopeLink(signal));
+  expect(host.textContent).toContain("No field sample");
+  expect(host.textContent).toContain("Read failed");
+  expect(rows()).toHaveLength(3);
+});
+
+test("a failed refresh retains the last verified records with an explicit timestamp", async () => {
+  responses.NIFTY.error = "network interrupted";
+  responses.NIFTY.data.readiness.notes = "malformed";
+  responses.NIFTY.data.coverage.as_of_ms = stamp + 60001;
+  await mount(scopeLink(signal));
+  expect(host.textContent).toContain("last verified result through 10:06:20.129 IST");
+  expect(labelled("Selected live observation").textContent).toContain(localId);
+  expect(labelled("NIFTY field coverage")).toBeNull();
+  expect(rows()).toHaveLength(3);
+});
+
+test("export includes every matching page and preserves receipt IDs", async () => {
+  const old = [URL.createObjectURL, URL.revokeObjectURL];
+  const blobs = [];
+  URL.createObjectURL = blob => { blobs.push(blob); return "blob:test"; };
+  URL.revokeObjectURL = jest.fn();
+  const download = jest.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  try {
+    responses.NIFTY.data.events = [setup, ...Array.from({ length: 28 }, (_, i) =>
+      ({ ...signal, id: String(i), signal_id: String(i) }))];
+    await mount(scope + "17");
+    await click(button("Setup", labelled("Status")));
+    expect(rows()).toHaveLength(20);
+    await click("Next");
+    expect(rows()).toHaveLength(8);
+    await click("Export filtered JSON");
+    expect(download).toHaveBeenCalledTimes(1);
+    const exported = await new Promise(resolve => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(JSON.parse(reader.result));
+      reader.readAsText(blobs[0]);
+    });
+    expect(exported.observation_only).toBe(true);
+    expect(exported.events).toHaveLength(28);
+    expect(exported.events.every(e => e.id === e.signal_id)).toBe(true);
+  } finally {
+    [URL.createObjectURL, URL.revokeObjectURL] = old;
+  }
+});

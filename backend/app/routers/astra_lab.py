@@ -75,6 +75,33 @@ async def simulate(request: Request):
     return await run_in_threadpool(compute, data)
 
 
+@api.get("/signals")
+async def signals(
+    response: Response, symbol: Literal["NIFTY", "SENSEX"], session: str, as_of_ms: int | None = None
+):
+    """Verified live and historical observations. No market call or execution side effect."""
+    from app.option_engine.config import live_view
+    from app.option_engine.live_view import load
+
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        s = Session(symbol, session)
+        now = int(datetime.now(IST).timestamp() * 1000)
+        if now < s.at(0) or as_of_ms is not None and not s.at(0) <= as_of_ms < s.at(1440):
+            raise ValueError()
+    except (ValueError, OverflowError, OSError) as exc:
+        raise HTTPException(422, "Invalid IST session or cursor.") from exc
+    if not live_view():
+        return dict(status="DISABLED", symbol=s.symbol, session=s.day, events=[])
+    cutoff = min(as_of_ms or s.at(1440) - 1, now)
+    try:
+        return await load(get_db(), s, cutoff)
+    except (PyMongoError, TimeoutError, OSError) as exc:
+        raise HTTPException(503, "Signal journal unavailable.") from exc
+    except (KeyError, ValueError, TypeError, AttributeError, ArithmeticError, IndexError) as exc:
+        raise HTTPException(409, "Signal journal verification failed.") from exc
+
+
 @api.get("/observations")
 async def observations(
     response: Response, symbol: Literal["NIFTY", "SENSEX"], session: str, as_of_ms: int | None = None

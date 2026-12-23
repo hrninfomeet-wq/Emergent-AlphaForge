@@ -1,0 +1,279 @@
+"""Read-only chart and journal projection. All prices come from the sealed decision frame."""
+
+from __future__ import annotations
+
+import asyncio
+
+from .config import COLLECTION, SHARED_JOURNAL, local_enabled, readable
+from .local_fields import MODE
+from .readiness import readiness
+from .replay import snapshot
+from .terms import require
+
+VERSION = "observed-events-v1"
+
+
+def _rupees(value):
+    return value / 100 if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
+
+
+def _event(s, frame, strategy, status, term, row, kind, event_id, mode, arbitration):
+    key = term["contract_key"]
+    details = {}
+    if strategy in ("S3", "S4"):
+        price = frame["books"].get(key) or {}
+        spot = _rupees(frame["spot_paise"])
+        premium = _rupees(price.get("ask_paise"))
+        details.update(
+            premium_basis="Best ask",
+            bid=_rupees(price.get("bid_paise")),
+            oi=price.get("oi"),
+            vix=frame["vix_bps"] / 100,
+        )
+        if strategy == "S4":
+            details.update(
+                {
+                    k: v
+                    for k, v in row.get("greeks", {}).items()
+                    if isinstance(v, (int, float, str)) and not isinstance(v, bool)
+                }
+            )
+        field = (frame.get("local_oi") or {}).get(key)
+    else:
+        bars = frame["bars"]
+        spot = _rupees(bars[s.index_key][-1]["close"])
+        premium = _rupees(bars[key][-1]["close"]) if bars.get(key) else None
+        details.update(premium_basis="Closed option candle")
+        if term.get("delta_bps") is not None:
+            details["delta"] = term["delta_bps"] / 10000
+        current = (frame.get("oi") or {}).get("current", {}).get(key)
+        if current:
+            details["oi"] = current["value"]
+            previous = frame["oi"]["prior"].get(key)
+            if previous and previous.get("value"):
+                details["oi_change_pct"] = round((current["value"] / previous["value"] - 1) * 100, 4)
+        field = term.get("local_delta") or current
+        for k in ("anchor", "above_vwap", "new_highs", "new_lows", "rank", "trigger", "opposite_boost"):
+            if k in row:
+                details[k] = row[k]
+        if strategy == "S6":
+            details["spot_target"] = _rupees((row.get("thesis") or row.get("arm") or {}).get("target"))
+    if mode == MODE and field and field.get("timestamp_source") == MODE:
+        name = field["field"]
+        details.update(
+            {
+                name: field["value"],
+                name + "_seen_ms": field["seen_ms"],
+                name + "_changed_ms": field["changed_ms"],
+            }
+        )
+    if status.get("conviction_bps") is not None:
+        details["conviction_bps"] = status["conviction_bps"]
+    return dict(
+        id=event_id,
+        signal_id=event_id if kind == "signal" else None,
+        symbol=s.symbol,
+        session=s.day,
+        expiry=frame["expiry"],
+        mode=mode,
+        strategy=strategy,
+        side=term["side"],
+        contract_key=key,
+        instrument_key=term["instrument_key"],
+        strike=term.get("strike") or term["strike_paise"] / 100,
+        decision_ms=status["decision_ms"],
+        kind=kind,
+        reason=status["reason"],
+        spot=spot,
+        premium=premium,
+        stop=_rupees(status.get("stop_paise")),
+        target=None,
+        regime=None,
+        arbitration=arbitration,
+        details={k: v for k, v in details.items() if v is not None},
+    )
+
+
+def events_for_cut(s, old, states, packet, result, scope, local):
+    """Only real state transitions. An idle minute cannot repeat a setup or a signal."""
+    events = []
+    for name, status in result["strategies"].items():
+        frame = packet["inputs"][name]
+        if name == "S5" or not isinstance(frame, dict) or status["decision_ms"] != result["decision_ms"]:
+            continue
+        state = states.get(name, {})
+        prior = old.get("states", {}).get(name, {})
+        reason = status["reason"]
+        if status.get("signal_id"):
+            kind, keys = "signal", [status["contract_key"]]
+        elif name in ("S3", "S4") and reason == "PAIR_PINNED":
+            kind, keys = "setup", [v["contract_key"] for v in state["pair"].values()]
+        elif name == "S1" and reason == "PAIR_WARMUP" and state.get("pair") != prior.get("pair"):
+            kind, keys = "setup", state["pair"]
+        elif name == "S6" and reason in ("ARMED", "ARM_INVALIDATED", "ARM_EXPIRED"):
+            arm = state.get("arm") if reason == "ARMED" else prior.get("arm")
+            if not arm:
+                continue
+            kind = "armed" if reason == "ARMED" else "invalidated"
+            keys = [
+                t["contract_key"]
+                for t in frame["terms"]
+                if t["side"] == arm["side"] and t["strike"] == arm["strike"]
+            ]
+        else:
+            continue
+        terms = {term["contract_key"]: term for term in frame["terms"]}
+        for key in keys:
+            term = terms[key]
+            event_id = status.get("signal_id") or f"{scope}:{packet['minute']}:{name}:{term['side']}:{kind}"
+            events.append(
+                _event(
+                    s,
+                    frame,
+                    name,
+                    status,
+                    term,
+                    state,
+                    kind,
+                    event_id,
+                    MODE if local else "strict",
+                    result["arbitration"],
+                )
+            )
+    return events
+
+
+def _s5_events(s, doc, cutoff):
+    if not doc:
+        return [], None
+    replay = snapshot(s, doc, cutoff, enabled=True, replay=True)
+    rows = []
+    for item in replay["events"]:
+        if item["kind"] not in ("signal", "opening"):
+            continue
+        confirmed = item["kind"] == "signal"
+        rows.append(
+            dict(
+                id=item["id"],
+                signal_id=item["id"] if confirmed else None,
+                kind="signal" if confirmed else "setup",
+                mode="strict",
+                contract_key=item["evidence"]["contract_key"],
+                stop=None,
+                target=None,
+                regime=None,
+                arbitration=None,
+                details=dict(
+                    base=item["base"], trigger=item["trigger"], premium_basis="Closed option candle"
+                ),
+                **{
+                    k: item[k]
+                    for k in (
+                        "strategy",
+                        "symbol",
+                        "session",
+                        "expiry",
+                        "instrument_key",
+                        "side",
+                        "strike",
+                        "spot",
+                        "premium",
+                        "reason",
+                        "decision_ms",
+                    )
+                },
+            )
+        )
+    return rows, replay["expiry"]
+
+
+def _project(s, cutoff, strict, local, s5):
+    from .observation_store import report
+
+    events, front = _s5_events(s, s5, cutoff)
+    decisions, coverage, gaps = [], None, []
+    by_id = {e["id"]: e for e in events}
+    for doc, is_local in ((strict, False), (local, True)):
+        if not doc:
+            continue
+        summary = report(s, doc, cutoff, local=is_local)
+        if summary["expiry"]:
+            require(not front or front == summary["expiry"], "CURRENT_EXPIRY_CONFLICT")
+            front = summary["expiry"]
+        if is_local:
+            coverage = summary["evidence"]
+        for name, status in summary["strategies"].items():
+            decisions.append(
+                dict(
+                    mode=MODE if is_local else "strict",
+                    strategy=name,
+                    reason=status["reason"],
+                    decision_ms=status["decision_ms"],
+                )
+            )
+        for step in doc["steps"]:
+            result = step["result"]
+            if result["decision_ms"] > cutoff:
+                break
+            for name in result.get("view_gaps", []):
+                gaps.append(
+                    dict(
+                        strategy=name, mode=MODE if is_local else "strict", decision_ms=result["decision_ms"]
+                    )
+                )
+            for item in result.get("view_events", []):
+                require(
+                    item["id"] not in by_id
+                    and item["decision_ms"] == result["decision_ms"]
+                    and item["mode"] == (MODE if is_local else "strict"),
+                    "INVALID_LIVE_EVENT",
+                )
+                by_id[item["id"]] = item
+            # Shared arbitration happens after the S5 candle receipt. Keep it in the
+            # shared journal without rewriting the earlier S5 observation.
+    for event in by_id.values():
+        token = event["instrument_key"]
+        require(
+            event["session"] == s.day
+            and event["symbol"] == s.symbol
+            and event["expiry"] == front
+            and s.at(0) <= event["decision_ms"] <= cutoff
+            and event["side"] in ("CE", "PE")
+            and token.startswith(s.study.segment + "|")
+            and token.split("|", 1)[1].isdigit()
+            and event["contract_key"] == token + "|" + front,
+            "WRONG_LIVE_SCOPE",
+        )
+    return dict(
+        symbol=s.symbol,
+        session=s.day,
+        status="ENABLED",
+        expiry=front,
+        as_of_ms=cutoff,
+        events=sorted(by_id.values(), key=lambda e: (e["decision_ms"], e["id"])),
+        decisions=decisions,
+        view_gaps=gaps,
+        coverage=coverage,
+    )
+
+
+async def load(db, s, cutoff):
+    from .observer import identity
+
+    async def journal(local):
+        if local and not local_enabled():
+            return None
+        return await db[SHARED_JOURNAL].find_one(
+            {"_id": identity(s, local=local)}, {"version": 1, "steps": 1}
+        )
+
+    async def original():
+        return await db[COLLECTION].find_one({"_id": s.key}) if readable() else None
+
+    docs = await asyncio.gather(journal(False), journal(True), original())
+    result = await asyncio.to_thread(_project, s, cutoff, *docs)
+    result["readiness"] = await readiness(db, s, result["expiry"], cutoff, result["coverage"])
+    # The pinned pre-open master may be available before any journal minute exists.
+    if not result["expiry"]:
+        result["expiry"] = result["readiness"]["master_expiry"]
+    return result

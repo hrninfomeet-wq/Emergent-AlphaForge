@@ -5,6 +5,7 @@ import { Toaster } from "sonner";
 import { ThemeProvider, useTheme } from "@/lib/theme";
 import { JobsProvider } from "@/lib/jobs";
 import Layout from "@/components/Layout";
+import AstraAlerts from "@/components/AstraAlerts";
 import Dashboard from "@/pages/Dashboard";
 import BacktestLab from "@/pages/BacktestLab";
 import StrategyLibrary from "@/pages/StrategyLibrary";
@@ -40,6 +41,7 @@ function AppShell() {
   return (
     <div className="App" data-testid="app-root">
       <BrowserRouter>
+        <AstraAlerts />
         <Layout>
           <Routes>
             <Route path="/" element={<Dashboard />} />

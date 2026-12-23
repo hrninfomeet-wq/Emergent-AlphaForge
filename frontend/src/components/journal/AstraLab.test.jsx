@@ -478,3 +478,34 @@ test.each([
   expect(labelled("Strategy decisions")).toBeNull();
   expect(labelled("Recorded signals")).toBeNull();
 });
+
+test("live links use the verified live feed, retain the exact chart ID and never start deployment reads or replay", async () => {
+  const day = "2025-12-23";
+  const when = Date.parse(day + "T10:05:20.005+05:30");
+  const live = "astra-local-ws-v1:NIFTY:" + day + ":605:S1:CE";
+  const event = { ...signal, strategy: "S1", reason: "EXPANSION_SETUP", mode: "local_ws_v1", id: live,
+    signal_id: live, contract_key: "NSE_FO|123|" + day, decision_ms: when, expiry: day, session: day };
+  apiClient.get.mockImplementation(async (_, { params: { symbol } }) => ({ data: {
+    status: "ENABLED", symbol, session: day, expiry: day, as_of_ms: when,
+    events: symbol === "NIFTY" ? [event] : [], decisions: [], coverage: null,
+  } }));
+  const link = new URLSearchParams({ lane: "astra", live, symbol: "NIFTY", session: day });
+  await act(async () => root.render(<Page initial={link.toString()} />));
+  expect(apiClient.get).toHaveBeenCalledTimes(2);
+  for (const [path, { params }] of apiClient.get.mock.calls) {
+    expect(path).toBe("/option-engine/lab/signals");
+    expect(params.session).toBe(day);
+  }
+  const selected = labelled("Selected live observation");
+  expect(selected.textContent).toContain(live);
+  const chart = new URL(selected.querySelector('a[href*="view=option"]').href);
+  expect(chart.searchParams.get("astra")).toBe(live);
+  expect(chart.searchParams.get("as_of_ms")).toBe(String(when));
+  await click("Close live journal");
+  expect(query.has("live") || query.has("symbol") || query.has("session")).toBe(false);
+  expect(apiClient.get.mock.calls.every(([, options]) => options.signal.aborted)).toBe(true);
+  expect(apiClient.post).not.toHaveBeenCalled();
+  expect(api.listDeployments).not.toHaveBeenCalled();
+  expect(api.purgeSignals).not.toHaveBeenCalled();
+  expect(localStorage.getItem(key)).toBeNull();
+});

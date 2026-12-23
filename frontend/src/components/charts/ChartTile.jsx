@@ -4,6 +4,7 @@ import { ChevronDown, ChevronLeft, ChevronUp, Ellipsis, Maximize2, Minimize2, Re
 import ChartCanvas from './ChartCanvas';
 import { S5Status, s5Subject, useS5Observations } from './S5Observations';
 import { AstraStatus, useAstraOverlay } from './AstraOverlay';
+import { AstraLiveStatus, useLiveOverlay } from './AstraLiveOverlay';
 import { useReversalZones, ReversalZoneSummary } from './ReversalZones';
 import { DURATIONS as REVERSAL_DURATIONS } from '../../lib/reversalZones';
 import BarReplayControls from './BarReplayControls';
@@ -119,6 +120,10 @@ export default function ChartTile({ tile, chartBackground, index, active, maximi
   const target = s5Subject(selected, contract, tile.timeframe);
   const s5 = useS5Observations(target, chartBars, now, replay, historyWindow?.candle);
   const astra = useAstraOverlay(target, chartBars, now, replay, historyWindow?.candle);
+  const live = useLiveOverlay(target, chartBars, now, replay, historyWindow?.candle);
+  // The shared observer reuses S5's exact signal ID. Show one point if both layers are on.
+  const liveSignals = s5.signals?.length ? live.signals.filter(row =>
+    !s5.signals.some(s5Row => s5Row.event.id === row.event.id)) : live.signals;
   const historySubject = premiumContract(selected, tile.timeframe);
   const basePremiumSubject = viewingHistory ? null : historySubject;
   const flowStudy = selected.kind === 'index' || analysisSettings.premiumStudy === 'flow';
@@ -294,6 +299,11 @@ export default function ChartTile({ tile, chartBackground, index, active, maximi
             onChange={event => s5.toggle(event.target.checked)} />
           <span aria-hidden="true" className="chart-switch-track" />S5 current expiry
         </label>}
+        {target && <label className="chart-pattern-switch" title="Observe recorded signals on exact decision candles">
+          <input type="checkbox" role="switch" aria-label="ASTRA Live" checked={live.enabled}
+            onChange={event => live.toggle(event.target.checked)} />
+          <span aria-hidden="true" className="chart-switch-track" />ASTRA Live
+        </label>}
         {target && <label className="chart-pattern-switch" title="Show the saved ASTRA simulation on matching candles">
           <input type="checkbox" role="switch" aria-label="ASTRA Replay" checked={astra.enabled}
             onChange={event => astra.toggle(event.target.checked)} />
@@ -377,6 +387,7 @@ export default function ChartTile({ tile, chartBackground, index, active, maximi
       </button>
     </div>}
     {target && s5.enabled && <S5Status layer={s5} />}
+    {target && live.enabled && <AstraLiveStatus layer={live} />}
     {target && astra.enabled && <AstraStatus layer={astra} />}
     <ReversalZoneSummary model={reversalModel} />
     <ChartCanvas reversalModel={reversalModel} chartBackground={chartBackground} showDrawingTools={toolsVisible && !picking && !replaying} showFullscreenControl={false}
@@ -397,6 +408,7 @@ export default function ChartTile({ tile, chartBackground, index, active, maximi
       strategyLedger={sameInstrument ? analysis.ledger : null}
       premiumSignals={displayedSignals}
       s5Signals={s5.signals} onSelectS5={s5.select}
+      liveSignals={liveSignals} onSelectLive={live.select} onHoverLive={live.hover} liveDetail={live.detail}
       astraSignals={astra.signals} onSelectAstra={astra.select} astraSynthetic={astra.synthetic}
       strategyTick={liveSpot != null ? data.snapshot.tick : null}
       journalPlans={sameInstrument && symbol && !viewingHistory ? (replaying ? replayPlans : picking ? null : view.plans) : null} journalDetailsOpen={showJournal}

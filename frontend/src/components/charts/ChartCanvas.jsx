@@ -62,19 +62,22 @@ export function crosshairTarget(bars, time, timeframe) {
 
 // Receipt markers live on the candle series only. Their IDs are independent of
 // drawings, order lines and the existing option journal.
-function ReceiptMarkers({ chart, series, signals, theme, onSelect, astra = false, synthetic = false }) {
+function ReceiptMarkers({ chart, series, signals, theme, onSelect, onHover, astra = false, synthetic = false, live = false }) {
   // Price ticks do not change a receipt. Keep its click handler and markers
   // attached until the visible set or the selected series actually changes.
   // Concurrent legs can share the same index point. The inspector retains both receipts.
   const points = new Map();
   for (const { event, time, price } of signals) {
     const key = time + "/" + price;
-    if (!points.has(key)) points.set(key, { time, price, sides: [], ids: [] });
+    if (!points.has(key)) points.set(key, { time, price, sides: [], ids: [], events: [] });
     const point = points.get(key);
     point.sides.push(astra ? event.strategy + " " + event.side : event.side);
     point.ids.push(event.id);
+    if (live) point.events.push(event);
   }
-  const payload = JSON.stringify(Array.from(points.values(), ({ ids, time, price, sides }) => ({
+  const payload = JSON.stringify(Array.from(points.values(), ({ ids, time, price, sides, events }) => live ? {
+    id: "astra-live:" + ids[0], ids, time, price, position: "atPriceMiddle", ...livePoint(events, theme),
+  } : ({
     id: (astra ? "astra:" : "s5:") + ids.join("|"), ids, time, price, position: "atPriceMiddle", shape: astra ? "square" : "circle",
     color: chartInk(astra ? "#f2c14e" : "#c4a3ff", theme),
     text: astra ? `ASTRA ${sides.join(" + ")} · ${synthetic ? "synthetic" : "offline"}` : `S5 ${sides.join(" + ")} · observed`,
@@ -87,11 +90,44 @@ function ReceiptMarkers({ chart, series, signals, theme, onSelect, astra = false
     });
     const attached = createSeriesMarkers(series, markers, { autoScale: false });
     const inspect = ({ hoveredObjectId }) => {
-      if (receipts.has(hoveredObjectId)) onSelect(receipts.get(hoveredObjectId));
+      if (receipts.has(hoveredObjectId)) onSelect?.(receipts.get(hoveredObjectId));
     };
     chart.subscribeClick(inspect);
-    return () => { chart.unsubscribeClick(inspect); attached.detach(); };
-  }, [chart, series, payload, onSelect]);
+    const preview = ({ hoveredObjectId }) => onHover(receipts.get(hoveredObjectId) ?? null);
+    if (onHover) chart.subscribeCrosshairMove(preview);
+    return () => {
+      if (onHover) { chart.unsubscribeCrosshairMove(preview); onHover(null); }
+      chart.unsubscribeClick(inspect);
+      attached.detach();
+    };
+  }, [chart, series, payload, onSelect, onHover]);
+  return null;
+}
+
+// Keep every receipt at a shared point addressable, with one compact marker.
+function livePoint(events, theme) {
+  const signals = events.filter(e => e.kind === "signal");
+  const first = signals[0] || events[0];
+  const local = events.every(e => e.mode === "local_ws_v1");
+  const conflict = signals.some(e => e.side !== first.side || e.arbitration === "SIDE_CONFLICT");
+  const kind = { setup: "Setup", armed: "Armed", signal: "BUY", invalidated: "Void" }[first.kind];
+  const color = first.kind === "invalidated" ? "#a4acbd" : !signals.length || conflict ? "#70b8ef"
+    : first.side === "CE" ? "#34d399" : "#fb7185";
+  const label = conflict ? "Conflict" : first.strategy + " " + kind + " " + first.side;
+  return { shape: !signals.length ? "circle" : conflict ? "square" : first.side === "CE" ? "arrowUp" : "arrowDown",
+    color: chartInk(color, theme), text: (local ? "WS " : "") + label + (events.length > 1 ? " +" + (events.length - 1) : "") };
+}
+
+// Temporary inspection guides. These never enter position, drawing or order state.
+function LiveGuides({ series, theme, event }) {
+  const { premium, stop, target } = event;
+  useLayoutEffect(() => {
+    const rows = [[premium, "Observed", "#70b8ef"], [stop, "Stop", "#fb7185"], [target, "Target", "#34d399"]];
+    const lines = rows.filter(([price]) => Number.isFinite(price) && price > 0).map(([price, label, ink]) =>
+      series.createPriceLine({ price, color: chartInk(ink, theme), lineStyle: LineStyle.Dashed,
+        lineWidth: 1, axisLabelVisible: true, title: "ASTRA · " + label }));
+    return () => lines.forEach(line => series.removePriceLine(line));
+  }, [series, theme, premium, stop, target]);
   return null;
 }
 
@@ -102,6 +138,7 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
   onRuntime, onCrosshair, showFullscreenControl = true, showDrawingTools = true, analysisData, analysisSettings, patternData, strategyLedger, strategyTick,
   premiumSignals, journalPlans, journalDetailsOpen, selectedPlan, onSelectPlan, projectionPlan, projectionSpot,
   s5Signals, onSelectS5, astraSignals, onSelectAstra, astraSynthetic,
+  liveSignals, liveDetail, onSelectLive, onHoverLive,
   reversalModel, replaying = false, onReplayPick, replayControls, detailsControl, onDateJump, onOpenDateJump, historyCandle, onReturnLatest }) {
   const themeRef = useRef(chartBackground);
   themeRef.current = chartBackground;
@@ -458,6 +495,12 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
         signals={s5Signals} onSelect={onSelectS5} />}
       {orderRuntime && !onReplayPick && !!astraSignals?.length && <ReceiptMarkers {...orderRuntime} theme={chartBackground}
         astra synthetic={astraSynthetic} signals={astraSignals} onSelect={onSelectAstra} />}
+      {orderRuntime && !onReplayPick && !!liveSignals?.length && <ReceiptMarkers {...orderRuntime} theme={chartBackground}
+        live signals={liveSignals} onSelect={onSelectLive} onHover={onHoverLive} />}
+      {orderRuntime && !onReplayPick && instrument.kind === "option" && liveDetail?.kind === "signal" &&
+        instrument.instrument_key === liveDetail.instrument_key && instrument.expiry === liveDetail.expiry &&
+        instrument.option_type === liveDetail.side && Number(instrument.strike) === liveDetail.strike &&
+        <LiveGuides series={orderRuntime.series} theme={chartBackground} event={liveDetail} />}
       {orderRuntime && reversalModel && <ReversalZones {...orderRuntime} model={reversalModel} theme={chartBackground} />}
       {orderRuntime && analysisData && <ChartAnalysisOverlays theme={chartBackground} {...orderRuntime} data={analysisData} settings={analysisSettings} bars={bars} />}
       {orderRuntime && patternData && <LivePatternDrawings {...orderRuntime} bars={bars} timeframe={timeframe}

@@ -7,6 +7,7 @@ import { apiClient } from "@/lib/api";
 import { colorPnL, fmtNum, tsToIstDate } from "@/lib/fmt";
 import { journalTime, validMs } from "@/lib/s5JournalTime";
 import { reasonText, validSessionDate, validVenueKey } from "@/lib/s5Observation";
+import AstraLiveJournal from "./AstraLiveJournal";
 
 import { KEY, MAX_BYTES, STRATEGIES, DEFAULTS, INPUTS, fits, clocks, text, count, onDay,
   validSettings, validTape, validResult, restore } from "@/lib/astraReplay";
@@ -464,7 +465,10 @@ export default function AstraLab() {
   function select(id) {
     const next = new URLSearchParams(query);
     if (id == null) next.delete("event");
-    else next.set("event", id);
+    else {
+      for (const key of ["live", "symbol", "session"]) next.delete(key);
+      next.set("event", id);
+    }
     setQuery(next, { replace: true });
   }
 
@@ -544,6 +548,7 @@ export default function AstraLab() {
   }
 
   return <>
+  <AstraLiveJournal names={strategyNames} />
   <section aria-label="ASTRA Replay" aria-busy={!!loading} className="min-w-0 overflow-hidden rounded-lg border border-border bg-card text-xs text-card-foreground">
     <header className="flex flex-wrap items-center gap-2 border-b border-border bg-muted/30 px-4 py-3">
       <FlaskConical size={17} className="text-primary" />

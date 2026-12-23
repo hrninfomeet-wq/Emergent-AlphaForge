@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Activity, CandlestickChart, LayoutGrid, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import ChartTile from '../components/charts/ChartTile';
@@ -23,7 +23,18 @@ function VisibleTile({ children, area }) {
   return <div className="chart-tile-slot" style={{ gridArea: area }}>{children}</div>;
 }
 
+const AstraReceiptChart = lazy(() => import('../components/charts/AstraReceiptChart'));
+
 export default function ChartTerminal() {
+  const { search } = window.location;
+  const query = new URLSearchParams(search);
+  // A journal link must never load the trading workspace or modify a saved layout.
+  return query.has('astra') ? <Suspense fallback={<p role="status">Loading receipt…</p>}>
+    <AstraReceiptChart key={search} query={query} />
+  </Suspense> : <Workspace />;
+}
+
+function Workspace() {
   const { systemTheme } = useTheme();
   const terminal = useRef(null);
   const [fullscreen, setFullscreen] = useState(false);

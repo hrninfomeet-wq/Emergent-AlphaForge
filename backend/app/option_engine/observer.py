@@ -20,6 +20,7 @@ from .config import (
     STUDIES,
     Session,
     enabled,
+    live_view,
     local_enabled,
     shared_enabled,
 )
@@ -268,6 +269,26 @@ def reduce(s, old, packet, *, local=False):
     )
     if local:
         receipt.update(mode=local_fields.MODE, evidence=packet.get("evidence"))
+    if packet.get("view_version"):
+        from . import live_view as view
+
+        require(packet["view_version"] == view.VERSION, "UNSUPPORTED_LIVE_VIEW")
+        receipt["view_events"] = []
+        for name, status in statuses.items():
+            try:
+                rows = view.events_for_cut(
+                    s,
+                    old,
+                    states,
+                    packet,
+                    dict(receipt, strategies={name: status}),
+                    identity(s, local=local),
+                    local,
+                )
+                receipt["view_events"].extend(rows)
+            except (ValueError, TypeError, KeyError, IndexError, ArithmeticError, AttributeError):
+                # One incomplete chart annotation must never lose a strategy decision.
+                receipt.setdefault("view_gaps", []).append(name)
     return dict(last=minute, states=states, statuses=statuses, expiry=front), receipt
 
 
@@ -301,6 +322,10 @@ async def _observe(db, s, book, clock, now, minute, *, local, source=None):
     if state.get("last", -1) >= minute:
         return False
     extra = dict(mode=local_fields.MODE) if local else {}
+    if live_view():
+        from .live_view import VERSION as view_version
+
+        extra["view_version"] = view_version
     front, inputs = await collect(
         db, s, minute, state, book, now, local=extra if local else None, source=source, clock=clock
     )

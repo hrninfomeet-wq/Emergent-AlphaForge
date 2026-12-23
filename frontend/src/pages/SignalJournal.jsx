@@ -74,7 +74,9 @@ export default function SignalJournal() {
     if (lane === "engine") {
       for (const key of ["symbol", "session", "event", "as_of_ms", "replay", "kind", "side", "receipt"]) next.delete(key);
     }
-    if (lane === "astra" || value === "astra") next.delete("event");
+    if (lane === "astra" || value === "astra") {
+      for (const key of ["event", "live", "symbol", "session"]) next.delete(key);
+    }
     if (value === "paper") next.delete("lane");
     else next.set("lane", value);
     setSearchParams(next);
