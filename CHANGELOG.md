@@ -2,6 +2,11 @@
 
 All notable changes to AlphaForge Trading Lab.
 
+## Unreleased · 2026-12-23 · ASTRA chart cards
+
+- Hover a BUY marker or compact signal on the existing charts for strategy, contract, entry reference, stop, targets and trail. Click to pin the [observation or replay card](docs/astra/phase-t.md) and inspect its evidence.
+- Price guides appear only on the matching option. The optional bid sampler starts disabled. The running O2 monitoring setup is unchanged.
+
 ## Unreleased · 2026-12-23 · ASTRA P1 and offline research
 
 - Compare decisions from all six strategies by index and source in an optional [observation-only shadow journal](docs/astra/phase-ps.md). Raw signals keep their chart and journal IDs. The comparison is off by default.

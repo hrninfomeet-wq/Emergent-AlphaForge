@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-23 — ASTRA Phase T
+
+- Moving from a canvas marker directly to a DOM button can fire a canvas leave after the button starts its preview. Keep their hover states separate. Verify the transition with the compiled chart in a browser, since a component test alone missed it. Anchoring the card to the viewport preserved the candle position and kept the stop visible on a narrow screen.
+- Preserve the exact dated tick with the signal. Both indices retained the same price plan and original ID after the test master was cleared. Reconstructing an old decision from a later master can change the displayed thresholds.
+- A sampled bid can demonstrate a threshold touch. Only the replay ledger can establish a simulated fill. Keep [these chart labels](docs/astra/phase-t.md) separate and inspect both receipts when an entry and signal share one chart point.
+
 ## 2026-12-23 — ASTRA P1 and offline Q–S
 
 - Shared inputs still need independent approval. The 1.1% pre-move fixture passes S3 and fails S4 on both indices. Preserve the strategy name on each opening check and require its own current frame.

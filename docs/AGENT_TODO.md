@@ -15,6 +15,12 @@
 - [x] Stage the [two dated observation studies](astra/preopen-study.md). On 23 December the isolated rehearsal matched all 15,600 selected prior minutes and exercised both signal directions for S2 and S6. Earlier full regression recorded 8,142 passes and four expected failures. Final focused run passed 625 checks. React passed 426 checks and Node passed 64. The production client compiled.
 - [ ] After renewing Upstox before 08:45 IST, confirm the actual session master, 24 December expiry, both studies and live feed before 09:15. Check S5 at 09:20:10, S1 at 09:30, S6 constituent prefixes, S2 comparison and ranking from 11:00, VIX at 13:55 and S3/S4 books from 14:00. Keep strict and research results separate.
 
+### ASTRA Phase T · Chart signals · 23 December 2026
+
+- [x] `ef08ad6` adds [hover cards, exact option guides and optional bid observations](astra/phase-t.md). Chrome verified both indices and their options on synthetic inputs. No deployment. Leave O1, the staged SENSEX studies and O2 monitoring unchanged.
+- [x] Full backend regression passed 8,494 checks with four expected Greeks failures. The final focused run passed 1,121 checks including both additional chart-to-journal cases. React passed 504 and Node passed 64. The isolated production client compiled.
+- [ ] After O2 and a later approved build, check a real signal on both charts against its journal ID and timestamp. The optional chart sampler is off by default. Validate its quote gaps separately if enabled.
+
 ### ASTRA P1 and offline Q–S · 23 December 2026
 
 - [x] `342f9d3` adds [opt-in shadow decisions, replay lifecycle, performance and research profiles](astra/phase-ps.md). No change to the O1 installation, monitoring or pre-open inputs. Keep P1 off during O2.
