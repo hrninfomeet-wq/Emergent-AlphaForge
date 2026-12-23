@@ -15,11 +15,18 @@
 - [x] Stage the [two dated observation studies](astra/preopen-study.md). On 23 December the isolated rehearsal matched all 15,600 selected prior minutes and exercised both signal directions for S2 and S6. Earlier full regression recorded 8,142 passes and four expected failures. Final focused run passed 625 checks. React passed 426 checks and Node passed 64. The production client compiled.
 - [ ] After renewing Upstox before 08:45 IST, confirm the actual session master, 24 December expiry, both studies and live feed before 09:15. Check S5 at 09:20:10, S1 at 09:30, S6 constituent prefixes, S2 comparison and ranking from 11:00, VIX at 13:55 and S3/S4 books from 14:00. Keep strict and research results separate.
 
-### ASTRA N · Daily preparation · Source only · 23 December 2026
+### ASTRA O1 · Observation quality · 23 December 2026
+
+- [x] `e20b0dc` adds [session diagnostics and feed recovery](astra/phase-o1.md) and the verified 2027 regular calendar. The last saved SENSEX signal predates the shared journal. Check its own receipt and expiry. Do not treat pre-open evidence failures as strategy rejections.
+- [x] Backend regression passed 8,344 tests with four expected implied-volatility failures. The final focused run passed 971 checks including two additional retry cases. React passed 441 tests and Node passed 64. The production client compiled.
+- [ ] O2 needs a real market session. Follow the 24 December checklist above. Confirm the deployed revision and release checks in `%LOCALAPPDATA%/AlphaForge/releases/20261223-astra-o1/RESULTS.md`. Review the 2027 Muhurat notification before adding special hours.
+
+### ASTRA N · Daily preparation · Installed 23 December 2026
 
 - [x] `2190700` adds [opt-in daily preparation](astra/phase-n.md) to the existing observer for NIFTY and SENSEX. Verify dated history and membership, preserve operator sections, isolate failed dependencies and show the evidence in the journal. All new work defaults off.
 - [x] The backend suite passed 8,281 tests with four expected implied-volatility cases. After final readiness refinements the ASTRA and option-engine suites passed 756 tests. React passed 438 tests and Node passed 64. The isolated production frontend compiled.
-- [ ] Keep the 24 December SENSEX monitor and installed release on the existing inputs. In a later approved installation, check an authenticated opening for both indices. Verify current expiry, front future, S2 history, S6 membership, intraday gates and matching signal IDs when signals occur. Review the exchange calendar before the year changes.
+- [x] The operator subsequently approved deployment. Installed `1499bed` on both services with daily preparation enabled. Preserved the 24 December SENSEX monitor and its mounted inputs. Release checks are in `%LOCALAPPDATA%/AlphaForge/releases/20261223-astra-n/RESULTS.md`.
+- [ ] Check an authenticated opening for both indices. Verify current expiry, front future, S2 history, S6 membership, intraday gates and matching signal IDs when signals occur. O1 extends the calendar through 2027.
 
 ### ASTRA L and M · Bounded timing allowance · 23 December 2026
 

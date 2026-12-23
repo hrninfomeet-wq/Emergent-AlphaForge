@@ -2,10 +2,15 @@
 
 All notable changes to AlphaForge Trading Lab.
 
-## Unreleased · 2026-12-23 · ASTRA Phase N
+## 2026-12-23 · ASTRA Phase O1
+
+- Added [session diagnostics](docs/astra/phase-o1.md) to the live journal for NIFTY and SENSEX. Separate data failures, restrictions, missing setups and distinct signals. Preserve independent S5 receipts and show historical field samples with their original timestamp.
+- Invalidate ambiguous OI and delta after reconnects, report pre-open contract-list failures and respect each study's evidence clock. Added the published 2027 weekday holidays with Muhurat hours pending. Observation only.
+
+## 2026-12-23 · ASTRA Phase N
 
 - Added [daily preparation](docs/astra/phase-n.md) for the current NIFTY and SENSEX series. The optional observer checks prior-session S2 history and S6 cash membership while preserving dated operator inputs.
-- The ASTRA journal distinguishes preparation, missing evidence, retries and fresh intraday observations. Daily cash observations retain their own label through chart markers and replay. No execution path or rollout is enabled.
+- The ASTRA journal distinguishes preparation, missing evidence, retries and fresh intraday observations. Daily cash observations retain their own label through chart markers and replay. The operator enabled daily preparation locally on 23 December. Execution remains disabled for ASTRA.
 
 ## Unreleased · 2026-12-23 · ASTRA Phase I
 

@@ -1,5 +1,17 @@
 # Learning Log
 
+## 2026-12-23 — ASTRA O1 · Observation continuity
+
+- **Lesson.** A connected feed can still contain values from a previous socket. Compare the manager session and reconnect count even on silent cuts. Drop ambiguous buffered data and rebuild continuity from fresh observations.
+- **Verified.** [Recovery fixtures](tests/test_astra_feed_recovery_o1.py) exercise both indices, silent restarts, rapid reconnects, first-write seals and the uninterrupted S2 comparison. [The saved-session review](docs/astra/phase-o1.md) found one S5 signal before the shared observer started. Its independent receipt preserves the ID and arrival time. Check trading minutes and auction eligibility as well as expected candle counts on closed dates.
+- **Avoid.** Counting repeated five-minute waits inflates rejection totals. A cleared cache cannot prove a failed pre-open download. Use each manifest section's known time when rewinding. A later section must not hide earlier evidence.
+
+## 2026-12-23 — Phase N installed on AlphaForge
+
+- **Lesson.** Test the latest coverage state and historical evidence independently. Both after-hours API reads had no field sample. The 14:30 IST cursor returned recorded field counts and the timing policy for both indices.
+- **Verified.** Both installed builds match `1499bed`. The earlier S5 histories were unchanged. A browser check matched the saved SENSEX signal to its journal ID and exact spot and dated option candles. The pre-open file rehearsal used an isolated clock and mock store.
+- **Avoid.** Never infer missing intraday coverage from a blank after-hours table. Do not infer live availability from an isolated pre-open rehearsal. Check the actual dated master after login.
+
 ## 2026-12-23 — ASTRA daily preparation
 
 - **Lesson.** A prepared session and a confirmed intraday setup answer different questions. Retain separate evidence for each. Once temporary checks expire, show their absence without inferring a missed opening.

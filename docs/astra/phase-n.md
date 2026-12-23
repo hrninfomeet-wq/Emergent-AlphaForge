@@ -4,9 +4,9 @@
 
 This source change builds on `e3c821b`. It adds an optional task to the [shared observer](../../backend/app/option_engine/observer.py). The task only prepares observations. It has no login, order, paper-trading, separate feed or deployment path.
 
-The installed 24 December SENSEX setup continues to use the [existing dated files and monitoring checklist](preopen-study.md). Keep the current release, its read-only mount and the scheduled monitor in place for that session. Phase N requires a later installation to run.
+The operator subsequently approved installation of `1499bed` on 23 December with daily preparation enabled. The 24 December SENSEX setup continues to use the [existing dated files and monitoring checklist](preopen-study.md). Preserve the read-only mount and the scheduled monitor. See [O1](phase-o1.md) for contract validation clocks, diagnostics and the 2027 calendar.
 
-## Operation after a future installation
+## Operation
 
 1. Keep `ALPHAFORGE_ASTRA_OBSERVER`, `ALPHAFORGE_ASTRA_MARKET_INPUTS`, `ALPHAFORGE_ASTRA_LOCAL_WS` and `ALPHAFORGE_ASTRA_PREOPEN_STUDY` enabled. The additional backend switch is **`ALPHAFORGE_ASTRA_DAILY_PREP=1`**. It defaults off. Enable `ALPHAFORGE_ASTRA_LIVE_VIEW=1` to inspect the journal. The existing S5, coverage and expiry-book controls remain independent.
 2. Start AlphaForge and sign in to Upstox before 08:45 IST. The task reads local session metadata. An existing session alone cannot certify the live feed, subscriptions or data entitlements.
