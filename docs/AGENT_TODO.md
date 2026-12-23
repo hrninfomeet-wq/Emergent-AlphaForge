@@ -10,6 +10,14 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA L and M · Current-expiry coverage and live journal · 23 December 2026
+
+[Scope, validation and next-session checklist](astra/phase-lm.md) · `b4970e5` and `004f915`. Observation only. This supersedes the earlier Phase J release plan.
+
+- [x] Request the current dated universe with temporary leases. Distinguish leased, seen, repeated, changed and continuous 15-minute observations per index.
+- [x] Link the same observation IDs across live charts, journal, historical cursor, scoped filters and optional in-app alerts. No order or paper activation.
+- [ ] For 24 December check the normal Upstox session and pre-open masters. Confirm the SENSEX expiry, dated cycle and adjusted basket independently. Check opening capture, real OI and delta breadth, then VIX and expiry books. Never substitute later inputs. Release evidence is kept in `%LOCALAPPDATA%/AlphaForge/releases/20261223-astra-lm`.
+
 ### ASTRA K · Local WebSocket observations · 23 December 2026
 
 [Research controls and validation](astra/phase-k.md) · engine checkpoint `d498cbe`. The approved intraday update supersedes the earlier after-close plan.

@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-23 — [ASTRA field coverage and immutable chart links](docs/astra/phase-lm.md)
+
+- **Lesson.** Subscription, field receipt, repeat observation, change and a continuous 15-minute pair measure different things. Show the full dated denominator and preserve strict field clocks separately.
+- **What worked.** Compare a receipt at its exact millisecond to the same receipt after later decisions. Both indices and both directions exposed an S5 annotation that changed when shared arbitration arrived later. Keeping that decision in the shared report fixed all four cases.
+- **Avoid.** Never attach newer metadata to a confirmed point or turn a missing opening input into a retrospective admission. A presentation failure must not discard a valid strategy decision.
+
 ## 2026-12-23 — ASTRA minute clocks
 
 - A monotonic sleep can finish a few milliseconds before its wall-clock deadline. Observations clustered near 70 seconds after the minute gave the clue. Simulating a five-millisecond early wake reproduced the previous-slot read on both indices.
