@@ -30,6 +30,12 @@ An intraday preflight on the previous installation found 65 of 76 NIFTY and 55 o
 
 Eleven offline checks reproduced early wakes in the existing schedule. Capture, S5, the shared observer and quote-window waits now recheck the target against wall time before proceeding. This changes the wake behavior only. It does not extend the evidence deadline, fill historical gaps, change the trigger or overwrite any recorded skip. The impacted regression run passed all 198 tests. Check the first new S5 minute and the strict and local journal clocks after switching.
 
+## Dated master validation
+
+On 23 December 2026, the independent Upstox daily NSE CSV and JSON files agreed by instrument key, expiry, strike, side and lot size on all 376 NIFTY contracts expiring 29 December. There were 187 calls and 189 puts. Six distant strikes had just one listed side. The older local inventory included one more put with no dated master snapshot. It was excluded. The BSE master for 24 December had 382 SENSEX contracts in 191 pairs. These are observations for one session, never constants.
+
+`market.parse_master` preserves the entire current listing. It records the exact single-sided keys under `listed_wings_v1` only outside the continuous central grid, for puts below it and calls above it. Directional frames and replay verify that list, reject any unpaired core or absent attestation and retain every listed contract in its side's S2 ranking. A chain or missing quote cannot grant this exception. No missing leg is synthesized. S5 discovery and expiry book gates are unchanged.
+
 ## Checks and release
 
 - The new acceptance matrix covers both indices, CE and PE, the three strategies and both evidence directions in 24 synthetic cases. It checks strict-only and local-only outcomes, duplicate calls, ID scope, replay and immutable prefixes. Additional cases cover reconnects, drops, delayed seals, arrival ties, stale values, matching expiry books, missing strict state, cursor reads, TTL and lease cleanup.

@@ -325,7 +325,8 @@ async def _watch(db, symbol):
             try:
                 book = await asyncio.wait_for(session_book(db, s, now_ms), 20)
             except Exception as exc:
-                log.warning("ASTRA %s master unavailable (%s)", symbol, type(exc).__name__)
+                reason = str(exc) if isinstance(exc, MissingEvidence) else type(exc).__name__
+                log.warning("ASTRA %s master unavailable (%s)", symbol, reason)
         if book and now < s.at(OPEN):
             try:
                 result = await asyncio.wait_for(prepare(db, s, book, now_ms), 2)

@@ -15,7 +15,7 @@ from app.session_spec import OPTIONS, session_spec
 from . import field_clocks
 from .config import GRACE_MS, MINUTE, OPEN, SIDES, Session
 from .evidence import opening_context, option_bar
-from .strategies.directional import SCHEMA, strike_grid
+from .strategies.directional import SCHEMA, listed_wings, strike_grid
 from .terms import MissingEvidence, paise, require, stamp
 
 NAMES = ("S1", "S2", "S6")
@@ -275,7 +275,8 @@ async def _frames(cut, states):
     require(terms and all(t["strike"] and _integer(t["tick_paise"]) for t in terms), "MISSING_DATED_TERMS")
     strikes = sorted({t["strike"] for t in terms})
     step, lower, upper = strike_grid(strikes)
-    require(len(terms) == 2 * len(strikes), "INCOMPLETE_LADDER")
+    wings = listed_wings(terms)
+    require(wings == getattr(cut, "listed_wings", []), "INCOMPLETE_LADDER")
     fid = future["contract_key"]
     members = basket["keys"] if basket else []
     support = await _support_bars(cut, [fid, *members])
@@ -303,6 +304,8 @@ async def _frames(cut, states):
         volume_mode="minute_delta",
         bars={**bars, s.index_key: spot, fid: support[fid]},
     )
+    if wings:
+        common["listed_wings_v1"] = wings
     result = {"S6": "MISSING_DATED_BASKET"}
     if basket:
         result["S6"] = (

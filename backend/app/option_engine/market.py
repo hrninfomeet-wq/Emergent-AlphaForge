@@ -29,6 +29,8 @@ def discard_after(s, expiry):
 
 
 def parse_master(s, blob, known):
+    from .strategies.directional import listed_wings
+
     futures = []
     options = _contracts(blob, s.symbol, s.day, futures=futures)
     tokens = {f["instrument_key"] for f in futures}
@@ -63,15 +65,18 @@ def parse_master(s, blob, known):
                 dte=dte,
             )
         )
-    require(
-        2 <= len(terms) <= MAX_TERMS and len(legs) == 2 * len({strike for strike, _ in legs}),
-        "INCOMPLETE_EXPIRY_MASTER",
-    )
+    require(2 <= len(terms) <= MAX_TERMS, "INCOMPLETE_EXPIRY_MASTER")
+    # The complete exchange file can contain one-sided distant strikes. Attest
+    # precisely those listings here, never infer them from a sparse chain or feed.
+    try:
+        wings = listed_wings(terms)
+    except MissingEvidence as exc:
+        raise MissingEvidence("INCOMPLETE_EXPIRY_MASTER") from exc
     futures.sort(key=lambda f: f["expiry"])
     future = None
     if futures and (len(futures) == 1 or futures[0]["expiry"] < futures[1]["expiry"]):
         future = dict(futures[0], front=True)
-    return dict(terms=terms, expiry=expiry, future=future)
+    return dict(terms=terms, expiry=expiry, future=future, listed_wings_v1=wings)
 
 
 async def session_book(db, s, clock):
@@ -136,6 +141,7 @@ class MarketCut:
     def __init__(self, db, s, minute, book, context=None):
         self.db, self.s, self.minute = db, s, minute
         self.local = None  # Explicit opt-in. Strict cuts never consult receipt-time evidence.
+        self.listed_wings = book.get("listed_wings_v1", [])
         self.end, self.now = s.at(minute), s.at(minute) + GRACE_MS
         self.terms, self.expiry, self.master_ms = book["terms"], book["expiry"], stamp(book["known_ms"])
         self.cache = {}

@@ -82,6 +82,27 @@ def strike_grid(strikes):
     return step, strikes[first], strikes[last]
 
 
+def listed_wings(terms):
+    """Exact single-sided outer listings. Never infer a missing counterpart in the ATM grid."""
+    by_strike = {}
+    for term in terms:
+        side = term["side"]
+        legs = by_strike.setdefault(term["strike"], {})
+        require(side in SIDES and side not in legs, "AMBIGUOUS_TERM")
+        legs[side] = term["contract_key"]
+    if len(terms) == 2 * len(by_strike):
+        return []
+    _, lower, upper = strike_grid(sorted(by_strike))
+    single = []
+    for strike, legs in by_strike.items():
+        if len(legs) == 1:
+            side, key = next(iter(legs.items()))
+            require((strike < lower and side == "PE") or (strike > upper and side == "CE"),
+                    "INCOMPLETE_LADDER")
+            single.append(key)
+    return sorted(single)
+
+
 class _Cut:
     def __init__(self, s, minute, expiry, frame, *, local=False):
         self.local = local
@@ -105,7 +126,7 @@ class _Cut:
             self.terms[k, side] = self.by_key[key] = t
         self.strikes = sorted({k for k, _ in self.terms})
         grid = strike_grid(self.strikes)
-        require(len(self.strikes)*2 == len(self.terms) and grid[0] == self.step
+        require(listed_wings(frame["terms"]) == frame.get("listed_wings_v1", []) and grid[0] == self.step
                 and (grid[1:] == (self.strikes[0], self.strikes[-1])
                      or frame.get("listed_grid_v1") == list(grid)), "INCOMPLETE_LADDER")
         self.lower, self.upper = grid[1:]
