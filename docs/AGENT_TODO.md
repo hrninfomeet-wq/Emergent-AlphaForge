@@ -10,6 +10,14 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA K · Local WebSocket observations · 23 December 2026
+
+[Research controls and validation](astra/phase-k.md) · engine checkpoint `d498cbe`. The approved intraday update supersedes the earlier after-close plan.
+
+- [x] Separate S1, S2 and S4 receipt-time evidence, decisions and IDs from strict observations. Keep current-expiry S5 and all six strict paths.
+- [x] Test both indices, both directions, missing clocks, replay, restart, viewer cleanup and local/strict isolation. Use the existing ASTRA journal to compare.
+- [ ] At the next regular open verify the master and required manifest parts were known before the open. Check OI ranking breadth and continuous 15-minute pairs, then validate S4 on each index's actual expiry afternoon. Leave all failed gates visible.
+
 ### ASTRA J · Market evidence and signal validation · 23 December 2026
 
 [Phase J controls, inputs and checks](astra/phase-j.md). Backend and offline acceptance checkpoint `be65c05`. Source release only. The running application and broker sessions remain unchanged.

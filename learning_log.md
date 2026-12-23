@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-23 — [Phase K local WebSocket evidence](docs/astra/phase-k.md)
+
+- **Lesson.** A new field observation may repeat the old value. Track last seen, first seen in this run and last observed change independently. Preserve provider evidence as a separate control.
+- **Worked.** Run identical dated setups through two journals and remove each source in turn. Verify replay and prefix IDs, including the expiry book's frame and local receipt. In a short read-only sample both indices showed changing delta with unchanged OI. A longer sample also showed OI changes.
+- **Avoid.** Treating a reconnect snapshot as a change, borrowing the tick's last trade time, carrying a 15-minute comparison over a gap, or calling partial coverage a complete feed. A mid-session install cannot recover pre-open evidence.
+
 ## 2026-12-23 — [Phase J market inputs](docs/astra/phase-j.md)
 
 - **Lesson.** A complete price ladder can still lack independent OI and delta timing. The 09:28:45 IST warehouse samples had 370 NIFTY and 382 SENSEX legs and no usable field clocks. This limits what those records can prove.
