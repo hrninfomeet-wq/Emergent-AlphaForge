@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { journalDay, journalTime } from "../lib/s5JournalTime";
 import { liveJournalUrl, matchesAstra, useAstraLive, useAstraPreferences } from "../lib/astraLive";
+import { observationSource } from "../lib/astraVariants";
 
 // First load, settings changes and reconnects cannot re-announce historical receipts.
 export function newSignals(events, prefs, previous, now) {
@@ -46,11 +47,10 @@ function Listener({ symbol, session, prefs }) {
     }
     const incoming = newSignals(data.events, prefs, seen.current, Date.now());
     for (const event of incoming) {
-      const basis = event.mode === "strict" ? "Strict" : "Local WS";
       const title = [symbol, event.strategy, event.strike, event.side].join(" · ");
       toast(title, {
         id: event.id, duration: 12000,
-        description: basis + " · Observation only · " + journalTime(event.decision_ms, true) + " IST",
+        description: observationSource(event) + " · Observation only · " + journalTime(event.decision_ms, true) + " IST",
         action: { label: "Journal", onClick: () => navigate(liveJournalUrl(event)) },
       });
     }

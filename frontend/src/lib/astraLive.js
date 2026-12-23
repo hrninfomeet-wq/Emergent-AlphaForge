@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiClient } from "./api";
 import { STRATEGIES } from "./astraReplay";
+import { validObservationBasis } from "./astraVariants";
 import { journalDay } from "./s5JournalTime";
 import { validSessionDate, validVenueKey } from "./s5Observation";
 
@@ -78,8 +79,9 @@ export function validLive(data, { symbol, session, as_of_ms }) {
       (as_of_ms != null && data.as_of_ms > as_of_ms) ||
       (data.expiry != null && (!validSessionDate(data.expiry) || data.expiry < session)) ||
       !Array.isArray(data.events) || !Array.isArray(data.decisions)) return false;
-  const scoped = e => modes.includes(e?.mode) && STRATEGIES.includes(e.strategy)
-    && (e.mode === "strict" || ["S1", "S2", "S4"].includes(e.strategy))
+  const scoped = e => STRATEGIES.includes(e?.strategy)
+    && (e.symbol === undefined || e.symbol === symbol)
+    && validObservationBasis(e.mode, symbol, e.strategy, e.variant)
     && typeof e.reason === "string" && e.reason.length > 0
     && journalDay(e.decision_ms) === session && e.decision_ms <= data.as_of_ms;
   const ids = new Set();

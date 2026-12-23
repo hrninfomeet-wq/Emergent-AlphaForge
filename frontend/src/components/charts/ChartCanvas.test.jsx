@@ -162,6 +162,15 @@ test("ASTRA and observer markers cannot select each other's receipts or change a
   createSeriesMarkers.mockReset();
 });
 
+test.each([["S6", "fixed_cash_v1", "Fixed NSE cash"], ["S2", "preopen_cycle_v1", "Prior days + WS"]])(
+  "%s local chart markers label the evidence source", async (strategy, variant, label) => {
+    const event = { id: "local", mode: "local_ws_v1", kind: "signal", strategy, variant, side: "CE" };
+    await render({ liveSignals: [{ event, time: bars[9].time, price: 109.5 }] });
+    expect(createSeriesMarkers.mock.lastCall[1][0]).toMatchObject({
+      id: "astra-live:local", text: strategy + " BUY CE · " + label,
+    });
+  });
+
 test("ASTRA Live groups shared points, preserves hover and click IDs, and never draws premium guides on spot", async () => {
   const onSelectLive = jest.fn(), onHoverLive = jest.fn(), onOrderChange = jest.fn();
   const event = { id: "first", kind: "signal", strategy: "S1", side: "CE", premium: 51, stop: 41, target: 71 };

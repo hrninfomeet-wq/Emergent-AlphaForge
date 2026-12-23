@@ -8,10 +8,11 @@ import { journalDay, journalTime } from "@/lib/s5JournalTime";
 import { reasonText, validSessionDate, validVenueKey } from "@/lib/s5Observation";
 import { STRATEGIES } from "@/lib/astraReplay";
 import { useAstraLive, useAstraPreferences, matchesAstra, liveJournalUrl, liveChartUrl } from "@/lib/astraLive";
+import { observationSource } from "@/lib/astraVariants";
 
 const SYMBOLS = ["NIFTY", "SENSEX"];
 const KINDS = { signal: "Signal", setup: "Setup", armed: "Armed", invalidated: "Invalidated" };
-const MODES = { strict: "Strict", local_ws_v1: "Local WS" };
+const availability = value => value === true ? "available" : value === false ? "missing" : "unknown";
 const PAGE_SIZE = 20;
 const FIELD = "h-8 min-w-0 rounded-md border border-input bg-background px-2 text-xs";
 const LINK = "inline-flex items-center gap-1 font-medium text-primary hover:underline";
@@ -67,7 +68,7 @@ function Settings({ prefs, update, names }) {
         <select className={FIELD + " text-foreground"} value={prefs.mode}
           onChange={e => update({ mode: e.target.value })}>
           <option value="all">Both sources</option><option value="strict">Strict</option>
-          <option value="local_ws_v1">Local WebSocket</option>
+          <option value="local_ws_v1">Local WebSocket and studies</option>
         </select>
       </label>
       <button type="button" className="ml-auto text-primary hover:underline"
@@ -151,14 +152,20 @@ function Coverage({ symbol, feed, session }) {
         <p>{count(ready.subscribed) && <span>{ready.subscribed} subscribed · </span>}
           {count(ready.oi_pairs) && <span>{ready.oi_pairs} OI pairs over 15 min · </span>}
           {ready.local ? "Local WS enabled" : "Local WS disabled"}</p>
-        <p>Cycle {ready.cycle ? "available" : "missing"} · Basket {ready.basket ? "available" : "missing"} · {!expiry ? "Awaiting expiry" : ready.expiry_day ? "Expiry day" : "Non-expiry session"}</p>
+        <p>Strict cycle {availability(ready.cycle)} · Strict basket {availability(ready.basket)} · {!expiry ? "Awaiting expiry" : ready.expiry_day ? "Expiry day" : "Non-expiry session"}</p>
+        {typeof ready.preopen_cycle === "boolean" && <p>
+          S2 · Prior days + WS {availability(ready.preopen_cycle)} · Closed prior sessions, REST chain OI ranking and WebSocket changes.
+        </p>}
+        {symbol === "SENSEX" && typeof ready.fixed_cash === "boolean" && <p>
+          S6 · Fixed NSE cash {availability(ready.fixed_cash)} · Same-session quotes for five configured SENSEX companies matched by ISIN.
+        </p>}
         {Array.isArray(ready.notes) && ready.notes.filter(note => typeof note === "string").map(note =>
           <p key={note} className="text-muted-foreground">{reason(note)}</p>)}
       </>}
       <h4 className="font-semibold">Latest decisions · IST</h4>
       {!decisions.length && <p className="text-muted-foreground">No recorded decisions.</p>}
       {decisions.map(d => <div key={d.mode + d.strategy} className="flex items-baseline gap-2 border-t border-border pt-1">
-        <span className="shrink-0 font-medium">{d.strategy} · {MODES[d.mode]}</span>
+        <span className="font-medium">{d.strategy} · {observationSource(d)}</span>
         <span title={d.reason}>{reason(d.reason)}</span>
         <span className="ml-auto font-mono text-muted-foreground">{stamp(d.decision_ms)}</span>
       </div>)}
@@ -178,7 +185,7 @@ function ObservationDetail({ event: e, names, dismiss, hidden }) {
     <header className="flex flex-wrap items-baseline gap-2">
       <strong>{e.symbol} · {e.strategy} {names[e.strategy]}</strong>
       <span>{e.session} · {stamp(e.decision_ms)} IST</span>
-      <span className="rounded bg-muted px-2 py-0.5">{MODES[e.mode]} · {KINDS[e.kind]}</span>
+      <span className="rounded bg-muted px-2 py-0.5">{observationSource(e)} · {KINDS[e.kind]}</span>
       <Button variant="ghost" size="icon" className="ml-auto h-6 w-6 self-center"
         aria-label="Close observation" onClick={dismiss}><X /></Button>
     </header>
@@ -235,7 +242,8 @@ function ObservationList({ session, names, feeds, prefs, linked, select }) {
     data?.status === "ENABLED" && data.symbol === symbol && data.session === session
       ? data.events.filter(e => e.symbol === symbol && e.session === session && e.decision_ms <= data.as_of_ms) : []);
   const rows = events.filter(e => matchesAstra(e, prefs) &&
-    [e.id, e.strategy, names[e.strategy], e.symbol, e.side, e.strike, e.contract_key, e.reason, reason(e.reason), e.expiry]
+    [e.id, e.strategy, names[e.strategy], e.symbol, e.side, e.strike, e.contract_key, e.reason, reason(e.reason), e.expiry,
+      observationSource(e), e.variant]
       .join(" ").toLowerCase().includes(search.toLowerCase().trim()))
     .sort((a, b) => compare(sort, a, b));
   const matching = linked ? events.filter(e => e.id === linked.id && e.symbol === linked.symbol) : [];
@@ -281,7 +289,7 @@ function ObservationList({ session, names, feeds, prefs, linked, select }) {
               onClick={() => select(e === chosen ? null : e)}><ChevronRight size={13} />{KINDS[e.kind]}</button></td>
             <td title={names[e.strategy]}>{e.strategy}</td>
             <td className="font-mono">{[e.symbol, e.strike, e.side].filter(Boolean).join(" ")}</td>
-            <td>{MODES[e.mode]}</td><td className="font-mono">{fmtNum(e.spot)}</td>
+            <td>{observationSource(e)}</td><td className="font-mono">{fmtNum(e.spot)}</td>
             <td className="font-mono">{price(e.premium)}</td><td title={e.reason}>{reason(e.reason)}</td>
           </tr>)}</tbody>
       </table>

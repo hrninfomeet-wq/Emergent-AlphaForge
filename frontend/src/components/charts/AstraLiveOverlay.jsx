@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { liveChartUrl, liveJournalUrl, matchesAstra, useAstraLive, useAstraPreferences } from "../../lib/astraLive";
+import { observationSource } from "../../lib/astraVariants";
 import { journalTime } from "../../lib/s5JournalTime";
 import { reasonText } from "../../lib/s5Observation";
 import { s5Window } from "./S5Observations";
@@ -7,7 +8,6 @@ import { priceText, readable } from "./chartPresentation";
 
 const price = n => Number.isFinite(n) && n > 0;
 const stamp = ms => journalTime(ms, true);
-const modeName = e => e.mode === "local_ws_v1" ? "Local WS" : "Strict";
 const stage = e => e.kind !== "signal" ? readable(e.kind) + " " + e.side
   : (e.arbitration === "SIDE_CONFLICT" ? "Conflict " : "BUY ") + e.side;
 export const optionMatches = (event, contract) => event.instrument_key === contract.instrument_key &&
@@ -64,7 +64,7 @@ export function LiveReceipt({ event, option }) {
   const evidence = Object.entries(e.details || {}).filter(([, value]) => Number.isFinite(value) ||
     typeof value === "boolean" || typeof value === "string");
   return <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-500/30 pt-2 text-xs">
-    <strong>{e.strategy} · {stage(e)} · {modeName(e)}</strong>
+    <strong>{e.strategy} · {stage(e)} · {observationSource(e)}</strong>
     <span>{e.symbol} · {e.strike} {e.side} · {e.expiry} · {stamp(e.decision_ms)} IST</span>
     {price(e.spot) && <span>Spot {priceText(e.spot)} pts</span>}
     {price(e.premium) && <span>Premium ₹{priceText(e.premium)}</span>}
@@ -101,13 +101,13 @@ export function AstraLiveStatus({ layer }) {
       value={signals.some(row => row.event.id === selected) ? selected : ""} onChange={e => select(e.target.value || null)}>
       <option value="">Inspect {signals.length} {signals.length === 1 ? "receipt" : "receipts"}</option>
       {signals.map(({ event: e }) => <option key={e.id} value={e.id}>
-        {stamp(e.decision_ms)} · {e.strategy} · {e.strike} · {stage(e)} · {modeName(e)}
+        {stamp(e.decision_ms)} · {e.strategy} · {e.strike} · {stage(e)} · {observationSource(e)}
       </option>)}
     </select>}
     <a className="underline underline-offset-2" href="/journal?lane=astra">Filters and alerts</a>
     {choices?.length > 1 && <span>Shared point {choices.map(({ event: e }) =>
       <button key={e.id} type="button" className="ml-1 rounded border px-2 py-1" onClick={() => select(e.id)}>
-        {e.strategy} · {e.strike} · {stage(e)} · {modeName(e)}
+        {e.strategy} · {e.strike} · {stage(e)} · {observationSource(e)}
       </button>)}</span>}
     {detail && <LiveReceipt event={detail} option={layer.option} />}
   </section>;

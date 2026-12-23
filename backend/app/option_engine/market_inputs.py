@@ -25,10 +25,12 @@ from .config import (
     capturing,
     local_enabled,
     market_inputs,
+    preopen_study,
     shared_enabled,
 )
 from .market import BOOKS, _minute, discard_after
 from .observer import STOP, identity
+from .preopen_study import CASH, fixed_keys
 from .terms import MissingEvidence, paise, require, stamp
 
 log = logging.getLogger(__name__)
@@ -113,6 +115,9 @@ async def plan(db, s, minute):
             tokens[token] = future["contract_key"]
         basket = manifest.get("basket", {})
         members = basket.get("keys", [])
+        if preopen_study() and basket.get("variant") == CASH:
+            for key in fixed_keys(s, basket):
+                tokens[key] = key
         if basket.get("adjusted") is True and len(members) == 5:
             for key in members:
                 require(key.startswith(s.study.segment[:3] + "_EQ|"), "INVALID_BASKET")
@@ -259,7 +264,13 @@ async def capture_once(db, day, minute, *, reader=None, clock=now_ms, sleep=asyn
             log.warning("ASTRA %s plan unavailable (%s)", s.key, type(result).__name__)
     if not items:
         return {}
+    # A configured SENSEX study and a NIFTY basket can request the very same
+    # NSE cash ISIN. Share only identical equity requests, never derivatives.
     keys = [k for item in items for k in item["tokens"]]
+    if preopen_study():
+        require(all(n == 1 or k.startswith("NSE_EQ|") for k, n in Counter(keys).items()),
+                "AMBIGUOUS_INPUT_BATCH")
+        keys = list(dict.fromkeys(keys))
     require(len(keys) == len(set(keys)) <= MAX_BATCH, "AMBIGUOUS_INPUT_BATCH")
     # A competing service that wins this slot owns the only request. No post-crash repair.
     slot = f"{SOURCE}:claim:{end}"

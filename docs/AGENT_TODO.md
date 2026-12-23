@@ -10,6 +10,11 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA · SENSEX pre-open studies · 24 December 2026
+
+- [x] Stage the [two dated observation studies](astra/preopen-study.md). On 23 December the isolated rehearsal matched all 15,600 selected prior minutes and exercised both signal directions for S2 and S6. Earlier full regression recorded 8,142 passes and four expected failures. Final focused run passed 625 checks. React passed 426 checks and Node passed 64. The production client compiled.
+- [ ] After renewing Upstox before 08:45 IST, confirm the actual session master, 24 December expiry, both studies and live feed before 09:15. Check S5 at 09:20:10, S1 at 09:30, S6 constituent prefixes, S2 comparison and ranking from 11:00, VIX at 13:55 and S3/S4 books from 14:00. Keep strict and research results separate.
+
 ### ASTRA L and M · Bounded timing allowance · 23 December 2026
 
 - [x] Verify both indices after a stream break. The 11:30–11:45 comparison rejected a crossed connection. At 11:55, the 11:40 baseline yielded 358 NIFTY and 267 SENSEX continuous OI pairs. Each nearest 21-strike sample had 42/42 pairs.

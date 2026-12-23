@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-23 — ASTRA pre-open history and cash constituents
+
+- **Lesson.** A completed earlier session downloaded before today's open can seed an explicitly dated AVWAP study. Its receipt time cannot prove historical intraday availability.
+- **What worked.** Check every expected minute and its exact series, compare overlaps, use the full stored chain for ranking and reserve continuous live observations for OI changes. All 6,630 overlapping records matched across the chosen history. Same-ISIN NSE listings covered all 1,875 tested constituent minutes in the regular session.
+- **Avoid.** Do not count silence as zero, carry a synthetic close through empty periods or infer current adjusted weights from an older factsheet. The [fixed basket and history studies](docs/astra/preopen-study.md) remain separately labelled.
+
 ## 2026-12-23 — ASTRA receipt age and feed continuity
 
 - **Lesson.** Small publication delays and a broken stream require different responses. A fresh field on each endpoint alone cannot prove a continuous fifteen-minute comparison.

@@ -2,7 +2,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { apiClient } from "./api";
 import { liveChartUrl, liveJournalUrl, matchesAstra, preferences, useAstraLive, validLive } from "./astraLive";
-import { newSignals } from "../components/AstraAlerts";
+import AstraAlerts, { newSignals } from "../components/AstraAlerts";
+import { toast } from "sonner";
 
 jest.mock("./api", () => ({ apiClient: { get: jest.fn() } }));
 jest.mock("sonner", () => ({ toast: jest.fn() }));
@@ -16,6 +17,55 @@ const signal = { ...query, strategy: "S5", mode: "strict", kind: "signal", id, s
   premium: 296, side: "PE", expiry: "2026-12-24", contract_key: "BSE_FO|825285|2026-12-24",
   instrument_key: "BSE_FO|825285" };
 const data = { ...query, status: "ENABLED", events: [signal], as_of_ms: stamp, expiry: signal.expiry, decisions: [] };
+const fixed = { ...signal, strategy: "S6", mode: "local_ws_v1", variant: "fixed_cash_v1", id: "cash", signal_id: "cash" };
+const prior = { ...fixed, strategy: "S2", variant: "preopen_cycle_v1", id: "prior", signal_id: "prior" };
+
+test("only SENSEX supports fixed cash, with a BSE contract even on a non-expiry session", () => {
+  const check = (row, scope = query) => validLive({ ...data, ...scope, events: [row], decisions: [row] }, scope);
+  const nifty = { ...query, symbol: "NIFTY" };
+  const contract = { symbol: "NIFTY", instrument_key: "NSE_FO|15", contract_key: "NSE_FO|15|" + signal.expiry };
+  expect(check(fixed)).toBe(true);
+  expect(check({ ...fixed, ...contract }, nifty)).toBe(false);
+  expect(check({ ...fixed, ...contract, symbol: "SENSEX" })).toBe(false);
+  expect(check({ ...prior, ...contract }, nifty)).toBe(true);
+  expect(check(prior)).toBe(true);
+  expect(check({ ...prior, variant: undefined })).toBe(true);
+  expect(validLive({ ...data, events: [signal, fixed, prior], decisions: [fixed, prior] }, query)).toBe(true);
+  for (const row of [{ ...fixed, variant: undefined }, { ...fixed, variant: null }, { ...prior, variant: "other" },
+    { ...fixed, symbol: "NIFTY" },
+    { ...prior, variant: fixed.variant }, { ...fixed, variant: prior.variant }, { ...fixed, mode: "strict" },
+    { ...prior, mode: "strict" }, ...["S1", "S3", "S4", "S5"].map(strategy => ({ ...prior, strategy }))]) {
+    expect(validLive({ ...data, decisions: [row] }, query)).toBe(false);
+    expect(validLive({ ...data, events: [row] }, query)).toBe(false);
+  }
+});
+
+test("mid-session variant arrivals announce the observation source once and retain the exact ID", async () => {
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  jest.useFakeTimers();
+  jest.setSystemTime(stamp);
+  const root = createRoot(document.createElement("div"));
+  const key = "alphaforge.astra.live.v1";
+  localStorage.setItem(key, JSON.stringify({ alerts: true, symbols: ["SENSEX"] }));
+  try {
+    apiClient.get.mockResolvedValueOnce({ data }).mockResolvedValue({ data: { ...data, events: [signal, fixed, prior] } });
+    await act(async () => root.render(<AstraAlerts />));
+    expect(toast).not.toHaveBeenCalled();
+    await act(async () => jest.advanceTimersByTime(5000));
+    await act(async () => jest.advanceTimersByTime(5000));
+    expect(toast).toHaveBeenCalledTimes(2);
+    for (const [row, label] of [[fixed, "Fixed NSE cash"], [prior, "Prior days + WS"]]) {
+      expect(toast).toHaveBeenCalledWith(expect.stringContaining(row.strategy), expect.objectContaining({
+        id: row.id, description: expect.stringContaining("Study · " + label + " · Observation only"),
+      }));
+    }
+  } finally {
+    act(() => root.unmount());
+    localStorage.removeItem(key);
+    jest.useRealTimers();
+    delete global.IS_REACT_ACT_ENVIRONMENT;
+  }
+});
 
 test("one exact dated ID, no forward cursor and no duplicate, mismatched or cross-mode rows", () => {
   expect(validLive(data, query)).toBe(true);

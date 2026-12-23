@@ -335,6 +335,42 @@ test("one read compares strict and local decisions with independent times and ID
   expect(onChange).not.toHaveBeenCalled();
 });
 
+test("SENSEX can acquire an S6 decision after the open without inventing strict decisions", async () => {
+  await render();
+  await change(labelled("Coverage session"), session);
+  await change(labelled("Coverage index"), "SENSEX");
+  const early = { ...local, symbol: "SENSEX", signals: [] };
+  const fixed = { ...local.signals[0], strategy: "S6", contract_key: "BSE_FO|321|" + session,
+    signal_id: "fixed", variant: "fixed_cash_v1", reason: "DIVERGENCE" };
+  const prior = { ...fixed, strategy: "S2", signal_id: "prior", variant: "preopen_cycle_v1", reason: "OI_FALLING" };
+  const strategies = { ...early.strategies, S2: prior, S6: fixed };
+  const report = { symbol: "SENSEX", session, status: "EMPTY" };
+  apiClient.get.mockResolvedValueOnce({ data: { ...report, local: early } })
+    .mockResolvedValueOnce({ data: { ...report, local: { ...early, strategies, signals: [fixed, prior] } } });
+  await click("Load observations");
+  expect(labelled("Strategy decisions").querySelectorAll("tbody tr")).toHaveLength(3);
+  await click("Load observations");
+  const table = labelled("Strategy decisions");
+  expect(table.querySelectorAll("tbody tr")).toHaveLength(4);
+  expect(table.textContent).not.toContain("Strict decision");
+  for (const source of ["Fixed NSE cash", "Prior days + WS"]) {
+    expect(table.textContent).toContain(source);
+    expect(labelled("Local WebSocket signals").textContent).toContain(source);
+  }
+  for (const patch of [
+    { strategies: { ...strategies, S6: { ...fixed, variant: undefined } } },
+    { strategies: { ...strategies, S2: { ...prior, variant: fixed.variant } } },
+    { strategies: early.strategies, signals: [fixed] },
+    { strategies, signals: [{ ...fixed, variant: prior.variant }] },
+  ]) {
+    apiClient.get.mockResolvedValueOnce({ data: { ...report, local: { ...early, ...patch } } });
+    await click("Load observations");
+    expect(host.textContent).toContain("Local WebSocket observations failed validation");
+    expect(labelled("Strategy decisions")).toBeNull();
+  }
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
 test("SENSEX local results show a feed gap, empty and older reports clear prior data", async () => {
   await render();
   await change(labelled("Coverage session"), session);
@@ -380,6 +416,8 @@ test("missing field times and empty strict mode never borrow local decisions or 
 test.each([
   { mode: "strict" }, { symbol: "SENSEX" }, { session: "2026-12-16" }, { expiry: "2026-12-22", signals: [] },
   { strategies: { ...local.strategies, S2: null } }, { signals: recorded.signals },
+  { strategies: { ...local.strategies, S6: { ...local.strategies.S1, variant: "fixed_cash_v1" } } },
+  { signals: [{ ...local.signals[0], variant: "preopen_cycle_v1" }] },
   { signals: [{ ...local.signals[0], strategy: "S6" }] }, { signals: [{ ...local.signals[0], decision_ms: last + 1 }] },
   { evidence: { ...local.evidence, last_oi_change_ms: last } }, { evidence: { ...local.evidence, as_of_ms: last + 1 } },
   { evidence: { ...local.evidence, oi_seen: 10 } },
@@ -467,6 +505,8 @@ test("the recorded report drops previous decisions on read failure and supports 
 test.each([
   { symbol: "SENSEX" }, { session: "2026-12-16" }, { strategies: { ...recorded.strategies, S4: null } },
   { signals: [recorded.signals[0], recorded.signals[0]] },
+  { strategies: { ...recorded.strategies, S2: { ...recorded.strategies.S2, variant: "preopen_cycle_v1" } } },
+  { signals: [{ ...recorded.signals[0], strategy: "S2", variant: "preopen_cycle_v1" }] },
   { signals: [{ ...recorded.signals[0], decision_ms: last + 1 }] },
   { signals: [{ ...recorded.signals[0], contract_key: "NSE_FO|123|2026-12-22" }] },
 ])("reject invalid observation scope, timestamp or contract identity %#", async patch => {

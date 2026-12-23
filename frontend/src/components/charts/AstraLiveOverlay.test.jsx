@@ -114,6 +114,15 @@ const open = async (view = "option", mutate) => {
   mutate?.(query);
   await act(async () => root.render(<AstraReceiptChart query={query} />));
 };
+test.each([["S6", "fixed_cash_v1", "Fixed NSE cash"], ["S2", "preopen_cycle_v1", "Prior days + WS"]])(
+  "%s receipt charts preserve the variant and exact dated BSE option", async (strategy, variant, label) => {
+    const row = { ...event, strategy, variant };
+    apiClient.get.mockResolvedValueOnce({ data: { ...data, events: [row] } });
+    await open();
+    expect(host.textContent).toContain("Study · " + label);
+    expect(mockCanvas.mock.lastCall[0].liveSignals[0].event).toEqual(row);
+    expect(apiClient.post).not.toHaveBeenCalled();
+  });
 test.each(["spot", "option"])("journal %s link resolves the exact ID and strips later bars", async view => {
   const isOption = view === "option";
   const instrument = isOption ? option : index;

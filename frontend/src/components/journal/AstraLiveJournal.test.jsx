@@ -103,6 +103,25 @@ test("journal is inert on replay entry and discloses both sides, local clock pro
   expect(query.get("event")).toBe("offline");
 });
 
+test("local variants are searchable and do not make the strict cycle or basket available", async () => {
+  const data = responses.SENSEX.data;
+  const fixed = { ...signal, symbol: "SENSEX", strategy: "S6", variant: "fixed_cash_v1",
+    instrument_key: "BSE_FO|17", contract_key: "BSE_FO|17|" + session, id: "cash", signal_id: "cash" };
+  const prior = { ...fixed, strategy: "S2", variant: "preopen_cycle_v1", id: "prior", signal_id: "prior" };
+  Object.assign(data.readiness, { fixed_cash: true, preopen_cycle: true });
+  data.events = [fixed, prior];
+  data.decisions = [fixed, prior];
+  await mount("lane=astra&symbol=SENSEX&session=" + session + "&live=cash");
+  const status = labelled("SENSEX coverage and gates").parentElement.textContent;
+  expect(status).toContain("Strict cycle missing · Strict basket missing");
+  expect(status).toContain("S6 · Fixed NSE cash available");
+  expect(status).toContain("S2 · Prior days + WS available");
+  expect(status).toContain("S6 · Study · Fixed NSE cash");
+  expect(labelled("Selected live observation").textContent).toContain("Study · Fixed NSE cash");
+  await change(labelled("Search observations"), "prior days");
+  expect(rows()).toEqual([expect.stringContaining("Study · Prior days + WS")]);
+});
+
 test("identical contracts across modes retain their own ID, exact decision time, and symbol when opening charts", async () => {
   await mount(scopeLink(signal));
   expect(useAstraLive).toHaveBeenCalledWith({ symbol: "NIFTY", session }, true);

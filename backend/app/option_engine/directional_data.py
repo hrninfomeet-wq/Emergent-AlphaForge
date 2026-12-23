@@ -12,8 +12,8 @@ from app.chain_snapshot import CHAIN_SOURCE
 from app.nse_calendar import trading_days_in_range
 from app.session_spec import OPTIONS, session_spec
 
-from . import field_clocks
-from .config import GRACE_MS, MINUTE, OPEN, SIDES, Session
+from . import field_clocks, preopen_study as study, snapshot_rank
+from .config import GRACE_MS, MINUTE, OPEN, SIDES, Session, preopen_study
 from .evidence import opening_context, option_bar
 from .strategies.directional import SCHEMA, listed_wings, strike_grid
 from .terms import MissingEvidence, paise, require, stamp
@@ -53,6 +53,11 @@ def _support(cut):
     basket = ctx.get("basket")
     if isinstance(basket, dict):
         keys = basket.get("keys")
+        if (basket.get("variant") == study.CASH and getattr(cut, "local", None) is not None
+                and preopen_study() and basket.get("symbol") == s.symbol and basket.get("session") == s.day
+                and 0 < stamp(basket.get("known_ms")) <= stamp(ctx["known_ms"])):
+            study.fixed_keys(s, basket)
+            return future, basket
         if (
             basket.get("symbol") == s.symbol
             and basket.get("session") == s.day
@@ -239,6 +244,12 @@ async def _history(cut, terms):
         and all(key in lookup for key in keys),
         "MISSING_CYCLE_KEYS",
     )
+    if (cycle.get("variant") == study.CYCLE and getattr(cut, "local", None) is not None
+            and preopen_study()):
+        frozen = cycle.get("frozen")
+        require(isinstance(frozen, dict) and sorted(frozen) == days[:-1]
+                and all(set(series) == set(keys) for series in frozen.values()), "ANCHOR_INCOMPLETE")
+        return dict(result, history=frozen, variant=study.CYCLE, preopen_sha256=cycle["preopen_sha256"])
     for day in days[:-1]:
         s = Session(cut.s.symbol, day)
         spec = session_spec(day, OPTIONS, index_expiry=cut.expiry)
@@ -352,7 +363,10 @@ async def _frames(cut, states):
             require(oi["prior"], "MISSING_PRIOR_LOCAL_OI")
         else:
             oi = await _paired_oi(cut, terms, current, supplied)
-        result["S2"] = dict(common, cycle=await _history(cut, terms), oi=oi)
+        cycle = await _history(cut, terms)
+        if cycle.get("variant") == study.CYCLE:
+            oi["ranking"] = await snapshot_rank.read(cut, terms)
+        result["S2"] = dict(common, cycle=cycle, oi=oi)
     except BAD_INPUT + READ_ERROR as exc:
         result["S2"] = str(exc) if isinstance(exc, MissingEvidence) else "INVALID_CYCLE_OR_OI"
     return result

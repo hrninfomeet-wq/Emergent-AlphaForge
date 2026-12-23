@@ -22,12 +22,14 @@ from .config import (
     enabled,
     live_view,
     local_enabled,
+    preopen_study,
     shared_enabled,
 )
 from .coordinator import now_ms
 from .kernel import arbitrate
 from .market import MarketCut, session_book
 from .policy import ARMS, WINDOWS, blocked, settings
+from .preopen_study import VARIANTS
 from .replay import snapshot
 from .strategies import directional, expiry
 from .terms import MissingEvidence, require
@@ -113,11 +115,39 @@ async def _source(db, s, minute, now):
         return "S5_READ_UNAVAILABLE"
 
 
+async def _context(db, s, *, labels_only=False):
+    try:
+        table = db.astra_directional_manifest
+        query = {"_id": f"{s.symbol}:{s.day}"}
+        read = table.find_one(query, {"cycle.frozen": 0}) if labels_only else table.find_one(query)
+        return await asyncio.wait_for(read, 1)
+    except Exception:
+        log.warning("ASTRA optional basket/cycle metadata unavailable for %s", s.key)
+        return None
+
+
+def _names(local, variants):
+    if not local:
+        return ARMS
+    return local_fields.NAMES + (("S6",) if "S6" in variants else ())
+
+
 async def collect(db, s, minute, previous, book, now, *, local=None, source=None, clock=None):
     """Keep the two data families and the independent S5 writer fault-isolated."""
     if source is None:
         source = await _source(db, s, minute, now)
-    names = ARMS if local is None else local_fields.NAMES
+    context = None
+    variants = {}
+    study = local is not None and preopen_study()
+    if study and book:
+        context = await _context(db, s, labels_only=bool(minute % 5))
+        if context and context.get("expiry") == book["expiry"]:
+            for name, part in (("S2", "cycle"), ("S6", "basket")):
+                if (context.get(part) or {}).get("variant") == VARIANTS[name]:
+                    variants[name] = VARIANTS[name]
+        if variants:
+            local["variants"] = variants
+    names = _names(local is not None, variants)
     inputs = {"S5": source} if local is None else {}
     pinned = previous.get("expiry")
     current = book and book["expiry"]
@@ -145,14 +175,8 @@ async def collect(db, s, minute, previous, book, now, *, local=None, source=None
         return front, inputs
     directions = [n for n in active if n in directional_data.NAMES]
     expiries = [n for n in active if n in expiry.STOP]
-    context = None
-    if directions:
-        try:
-            context = await asyncio.wait_for(
-                db.astra_directional_manifest.find_one({"_id": f"{s.symbol}:{s.day}"}), 1
-            )
-        except Exception:
-            log.warning("ASTRA optional basket/cycle metadata unavailable for %s", s.key)
+    if directions and not study:
+        context = await _context(db, s)
     try:
         cut = MarketCut(db, s, minute, book, context)
     except (KeyError, ValueError, TypeError):
@@ -177,10 +201,16 @@ def reduce(s, old, packet, *, local=False):
     front = packet["expiry"]
     require(not old.get("expiry") or old["expiry"] == front, "PINNED_EXPIRY_CHANGED")
     states, statuses, signals = {}, {}, []
-    for name in (local_fields.NAMES if local else ARMS):
+    variants = packet.get("variants", {})
+    require(isinstance(variants, dict) and (not variants or local and all(
+        name in VARIANTS and value == VARIANTS[name] for name, value in variants.items()
+    )), "INVALID_STUDY_VARIANT")
+    for name in _names(local, variants):
         frame = packet["inputs"][name]
         prior = old.get("states", {}).get(name, {})
         status = statuses[name] = dict(decision_ms=clock)
+        if name in variants:
+            status["variant"] = variants[name]
         if isinstance(frame, str):
             if frame == "AWAITING_5M" and old.get("last") == minute - 1 and name in old.get("statuses", {}):
                 statuses[name] = old["statuses"][name]
@@ -196,6 +226,9 @@ def reduce(s, old, packet, *, local=False):
                 status.update(reason=frame["reason"], decision_ms=when)
                 offers = frame["signals"]
             else:
+                if name in VARIANTS:
+                    part = frame.get("cycle" if name == "S2" else "basket") or {}
+                    require(part.get("variant") == variants.get(name), "STUDY_VARIANT_MISMATCH")
                 require(
                     front and "position" not in frame and frame["received_ms"] <= s.at(minute) + GRACE_MS,
                     "INVALID_FRAME_CUT",
@@ -245,6 +278,8 @@ def reduce(s, old, packet, *, local=False):
                         "WRONG_CANDIDATE_TERM",
                     )
                 approved.append(dict(offer, strategy=name, decision_ms=status["decision_ms"]))
+                if name in variants:
+                    approved[-1]["variant"] = variants[name]
             signals.extend(approved)
             if len(approved) == 1:
                 status.update(approved[0])

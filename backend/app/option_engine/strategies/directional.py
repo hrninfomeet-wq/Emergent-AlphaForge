@@ -13,6 +13,7 @@ from app.session_spec import OPTIONS, session_spec
 from ..config import GRACE_MS, MINUTE, OPEN, SIDES, Session
 from ..local_fields import checked, same_stream
 from ..policy import WINDOWS
+from .. import preopen_study as study, snapshot_rank
 from ..terms import MissingEvidence, require, stamp
 from .research import _price
 
@@ -247,8 +248,17 @@ def _s6(cut, state, old):
     basket = cut.frame["basket"]
     members = basket["keys"]
     venue = cut.s.study.segment[:3]+"_EQ|"
+    if basket.get("variant") == study.CASH:
+        require(cut.local, "INVALID_BASKET")
+        study.fixed_keys(cut.s, basket)
+        require(0 < stamp(basket["membership_observed_ms"]) <= stamp(basket["published_ms"])
+                and 0 < stamp(basket["actions_checked_ms"]) <= stamp(basket["published_ms"])
+                <= stamp(basket["received_ms"]) <= stamp(basket["known_ms"]), "INVALID_BASKET")
+        venue = "NSE_EQ|"
+    else:
+        require(basket["adjusted"] is True, "INVALID_BASKET")
     require(basket["symbol"] == cut.s.symbol and basket["session"] == cut.s.day
-            and basket["adjusted"] is True and isinstance(basket["version"], str) and basket["version"]
+            and isinstance(basket["version"], str) and basket["version"]
             and 0 < stamp(basket["known_ms"]) <= cut.s.at(OPEN) and len(members) == len(set(members)) == 5
             and all(k.startswith(venue) and len(k) > len(venue) for k in members), "INVALID_BASKET")
     basket_id = [basket["version"], *sorted(members)]
@@ -315,9 +325,17 @@ def _reclaim(cut, key, days, tick):
             rows = cut.frame["cycle"]["history"][day].get(key)
             require(rows and spec.open_min == OPEN and spec.expected_candles == spec.close_min - OPEN
                     and spec.expected_candles % 5 == 0, "ANCHOR_INCOMPLETE")
-            session_bars = _bars(Session(cut.s.symbol, day), rows, key, spec.close_min, cut.cut)
+            if cut.frame["cycle"].get("variant") == study.CYCLE:
+                session_bars = study.prior_bars(cut, day, rows)
+            else:
+                session_bars = _bars(Session(cut.s.symbol, day), rows, key, spec.close_min, cut.cut)
         previous = None
+        final = None
         for bar in session_bars:
+            if bar is None:
+                previous = None
+                continue
+            final = bar
             weekly = Fraction(weighted + bar["numerator"], 3*(volume + bar["weight"]))
             above = bar["close"] > max(weekly, bar["vwap"])
             cross = previous is False and above
@@ -325,8 +343,8 @@ def _reclaim(cut, key, days, tick):
                       and bar["low"] <= bar["vwap"]+tick)
             touched |= bounce
             previous = above
-        weighted += session_bars[-1]["numerator"]
-        volume += session_bars[-1]["weight"]
+        weighted += final["numerator"]
+        volume += final["weight"]
     return "CROSS" if cross else "FIRST_BOUNCE" if bounce else None
 
 
@@ -364,8 +382,16 @@ def _s2(cut, state):
     side, opposite, sign = ("CE", "PE", 1) if alignment > 0 else ("PE", "CE", -1)
     atm = cut.atm(cut.spot[-1]["close"])
     cut.pair(atm)
-    ranking = sorted((t["contract_key"] for (k, typ), t in cut.terms.items() if typ == side),
-                     key=lambda key: (-_oi(cut, key), key))
+    keys = [t["contract_key"] for (k, typ), t in cut.terms.items() if typ == side]
+    if cut.frame["cycle"].get("variant") == study.CYCLE:
+        require(cut.local, "INVALID_FROZEN_HISTORY")
+        rank = cut.frame["oi"].get("ranking")
+        values = snapshot_rank.values(cut.s, cut.expiry, cut.end, cut.cut, cut.frame["terms"], rank)
+        # A quoted zero is real ranking evidence, never a positive comparison or a trade.
+        ranking = sorted((k for k in keys if values[k]), key=lambda k: (-values[k], k))
+        require(len(ranking) >= 3, "INSUFFICIENT_RANK_OI")
+    else:
+        ranking = sorted(keys, key=lambda key: (-_oi(cut, key), key))
     state["top_three"] = ranking[:3]
     watch = []
     for offset in (0, sign*cut.step):

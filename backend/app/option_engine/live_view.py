@@ -58,6 +58,11 @@ def _event(s, frame, strategy, status, term, row, kind, event_id, mode, arbitrat
                 details[k] = row[k]
         if strategy == "S6":
             details["spot_target"] = _rupees((row.get("thesis") or row.get("arm") or {}).get("target"))
+            if status.get("variant"):
+                details["cash_members"] = frame["basket"]["keys"]
+        if strategy == "S2" and status.get("variant"):
+            details["ranking_received_ms"] = frame["oi"]["ranking"]["received_at_ms"]
+            details["history_known_ms"] = frame["cycle"]["known_ms"]
     if mode == MODE:
         policy = (field or {}).get("timing_policy") or frame.get("timing_policy")
         if policy:
@@ -82,6 +87,7 @@ def _event(s, frame, strategy, status, term, row, kind, event_id, mode, arbitrat
         session=s.day,
         expiry=frame["expiry"],
         mode=mode,
+        **({"variant": status["variant"]} if "variant" in status else {}),
         strategy=strategy,
         side=term["side"],
         contract_key=key,
@@ -212,6 +218,7 @@ def _project(s, cutoff, strict, local, s5):
             decisions.append(
                 dict(
                     mode=MODE if is_local else "strict",
+                    **({"variant": status["variant"]} if "variant" in status else {}),
                     strategy=name,
                     reason=status["reason"],
                     decision_ms=status["decision_ms"],

@@ -3,6 +3,7 @@ import { CandlestickSeries, createChart, createSeriesMarkers, CrosshairMode, His
 import { DrawingManager } from "lightweight-charts-drawing";
 import { Crosshair, Minus, MoveVertical, ArrowUpRight, ArrowRight, ArrowUp, ArrowDown, Ruler, TrendingUp, Layers3, Trash2, Maximize, Minimize, ScanLine, Eye, EyeOff, SquareArrowUpRight, SquareArrowDownRight } from "lucide-react";
 import { computeIndicators } from "../../lib/chartIndicators";
+import { variantLabel } from "../../lib/astraVariants";
 import { instrumentIdentity, isPositionDrawing, POSITION_DRAWING_STATS } from "../../lib/chartModel";
 import { amountText, finiteValue, pluginDrawings, positionFresh, priceText, readDrawingEnvelope, saveDrawingEnvelope, timeText } from "./chartPresentation";
 import ChartOrderLines from "./ChartOrderLines";
@@ -114,8 +115,10 @@ function livePoint(events, theme) {
   const color = first.kind === "invalidated" ? "#a4acbd" : !signals.length || conflict ? "#70b8ef"
     : first.side === "CE" ? "#34d399" : "#fb7185";
   const label = conflict ? "Conflict" : first.strategy + " " + kind + " " + first.side;
+  const variant = local && events.every(e => e.variant === first.variant) && variantLabel(first.variant);
   return { shape: !signals.length ? "circle" : conflict ? "square" : first.side === "CE" ? "arrowUp" : "arrowDown",
-    color: chartInk(color, theme), text: (local ? "WS " : "") + label + (events.length > 1 ? " +" + (events.length - 1) : "") };
+    color: chartInk(color, theme), text: (local && !variant ? "WS " : "") + label + (variant ? " · " + variant : "")
+      + (events.length > 1 ? " +" + (events.length - 1) : "") };
 }
 
 // Temporary inspection guides. These never enter position, drawing or order state.
