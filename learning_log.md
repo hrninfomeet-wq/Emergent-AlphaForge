@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-24 — S3 premium compression
+
+- Lesson. A feedback rule can look profitable because a short winning cluster both turns it on and pays for its later losses. Without five October puts the rolling control never selected a trade. See the [S3 evidence and replay](docs/astra/s3-adaptation-20261224.md).
+- Worked. Rebuild from dated contracts, verify the opposite leg at the actual simulated exit, compare underlying moves over fixed horizons and rerun the control after removing a month from its inputs. Use the same warm-up dates for both sides of a comparison.
+- Avoid. Removing only the selected month's P&L while retaining it in subsequent rolling decisions, or searching for a later setup when the first one lacks fresh quotes. Neither historical test warrants live promotion.
+
 ## 2026-12-24 — S5 continuity and expiry checks
 
 - Lesson. A missing primary spot row can reflect a failed combined request. Both indices had timely warehouse spot on all 95 blocked minutes each. A usable paired option receipt remained for only 15 NIFTY minutes in the conditional drill.

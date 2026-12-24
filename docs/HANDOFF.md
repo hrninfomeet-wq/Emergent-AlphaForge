@@ -8,6 +8,10 @@ source of truth; this file says where to look and what will bite you. Rewritten 
 live work board) → the domain doc you need from [§5](#5-where-to-go-deep). Before trusting any number
 the app produces, read [`BACKTEST_INTEGRITY_AUDIT.md`](BACKTEST_INTEGRITY_AUDIT.md).
 
+**2026-12-24 · [S3 adaptive review](astra/s3-adaptation-20261224.md).** Keep both tested
+controls in research. See the leave-one-month replays and the first-setup quote correction.
+The installed paired app and scheduled validations are unchanged.
+
 **2026-12-24 · [ASTRA S5 continuity and expiry handoff](astra/continuity-20261224.md).**
 The paired apps serve `2812f1ed`. Review S5 on 28 December and S4 on the 29 and 31 December
 expiries. The S3 candidates failed the full sample. All three future sessions are pending.

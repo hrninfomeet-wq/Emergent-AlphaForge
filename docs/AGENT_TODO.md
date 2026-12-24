@@ -10,6 +10,11 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA · S3 adaptive review · 24 December 2026
+
+- [x] [Reproduced the compression ledger and tested two adaptive controls](astra/s3-adaptation-20261224.md). Both failed the promotion criteria. The rolling control opened only in 2026 Q4 and never admitted a trade when five October puts were left out of its input history. The observer now consumes the first setup even on a quote failure in research source only. No deployment.
+- [ ] For any prospective S3 evaluation, retain the frozen first-opportunity rule, count skips, enforce both dated decision books and score the exit separately. Do not tune on the same 218 expiry sessions. The next scheduled work remains the 28, 29 and 31 December reviews below.
+
 ### ASTRA · S5 continuity and S4 expiry observations · 24 December 2026
 
 - [x] [Deployment, backtests and review instructions](astra/continuity-20261224.md). Paired apps serve `2812f1ed`. Sealed alternate S5 option pairs require timely index evidence. All original quote-aware replays matched. No S3 candidate passed the full-period test. Keep the three alternatives outside live calls.
