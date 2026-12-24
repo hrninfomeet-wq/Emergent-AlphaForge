@@ -347,6 +347,24 @@ def journals(db, s, minute):
                 lane["fields"].update(select(fields[-1], "listed", "subscribed", "oi_seen", "oi_pairs",
                                               "delta_seen", "oi_changed", "delta_changed", "as_of_ms"))
         result[MODE if local else "strict"] = lane
+    single = db[config.COLLECTION].find_one(
+        {"_id": s.key}, {"steps.packet.minute": 1, "steps.packet.capture": 1,
+                         "steps.packet.error": 1}, max_time_ms=1800)
+    attempts, recovered, skipped = Counter(), Counter(), Counter()
+    for step in (single or {}).get("steps", []):
+        packet = step["packet"]
+        if not REFERENCE < packet["minute"] <= minute:
+            continue
+        cap = packet.get("capture", {})
+        if cap.get("failed"):
+            issues = set(cap["issues"].values())
+            attempts[next(iter(issues)) if len(issues) == 1 else "MULTIPLE"] += 1
+            if cap.get("recovery") and not packet.get("error"):
+                recovered[cap["recovery"]["source"]] += 1
+            else:
+                skipped[cap.get("recovery_skip") or packet.get("error") or "NO_RECOVERY"] += 1
+    result["s5_continuity"] = dict(primary_failures=dict(attempts), recovered=dict(recovered),
+                                   skipped=dict(skipped))
     return result
 
 

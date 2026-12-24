@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections import Counter
+from contextlib import nullcontext
 from datetime import datetime
 
 from pymongo.errors import DuplicateKeyError, PyMongoError
@@ -39,6 +40,13 @@ WS_SOURCE = "astra-ws-I1-v1"
 MAX_BATCH = 144
 # Allow the current S5 writers to claim first. Never compete with their retries.
 SLOT_MS = 3_000
+
+
+def input_stop(s, expiry):
+    from . import future_windows
+    from .config import expiry_books
+    # Keep two extra expiry candles for the S4 comparator. Trading windows do not change.
+    return STOP + 2 if expiry == s.day and expiry_books() and future_windows.enabled() else STOP
 
 
 def _prefix(s, archive=False):
@@ -118,7 +126,7 @@ async def plan(db, s, minute):
     ):
         return None
     expiry = book["expiry"]
-    if minute >= STOP and expiry == s.day:
+    if minute >= input_stop(s, expiry) and expiry == s.day:
         return None
     manifest = await _manifest(db, s, expiry)
     options = {t["contract_key"]: t for t in book["terms"]}
@@ -127,7 +135,7 @@ async def plan(db, s, minute):
     # Later sessions use only the explicitly pinned S2 series. Release everything else daily.
     keep = cycle if expiry > s.day else set()
     needed, tokens = set(keep), {}
-    if minute < STOP:
+    if minute < input_stop(s, expiry):
         tokens.update(support_tokens(s, book, manifest))
         reference = await anchor(db, s, end)
         needed.update(nearest(book, reference, 17))
@@ -243,7 +251,7 @@ async def _save(db, item, quotes, minute, started, received):
     s, expiry = item["s"], item["expiry"]
     bars, gaps = _extract(item, quotes, minute, started, received)
     for archive in (False, True):
-        if (archive and not item["keep"]) or (not archive and minute >= STOP):
+        if (archive and not item["keep"]) or (not archive and minute >= input_stop(s, expiry)):
             continue
         retain = Session(s.symbol, expiry) if archive else s
 
@@ -279,11 +287,14 @@ def _ws_key(s, minute):
     return f"{WS_SOURCE}:{s.symbol}:{s.day}:{minute:04}"
 
 
-async def _observe(db, stream, items, keys, minute, end, clock, sleep):
+async def _observe(db, stream, items, keys, minute, end, clock, sleep, early=None):
     """Sample the existing full feed even when the independent REST budget is blocked."""
     try:
-        with stream.watch_i1(keys, end - MINUTE) as rows:
+        with stream.watch_i1([k for k in keys if not early or k not in early[0]], end - MINUTE) as rows:
             await _until(end + GRACE_MS - 1_000, clock, sleep)
+            if early:
+                # Freeze the pre-armed window before database writes yield to the stream.
+                rows = {**rows, **early[1]}
         sealed = clock()
         if not (market_inputs() and local_enabled() and end <= sealed <= end + GRACE_MS):
             return
@@ -313,7 +324,8 @@ async def _observe(db, stream, items, keys, minute, end, clock, sleep):
         log.warning("ASTRA optional minute viewer unavailable (%s)", type(exc).__name__)
 
 
-async def capture_once(db, day, minute, *, reader=None, clock=now_ms, sleep=asyncio.sleep, stream=None):
+async def capture_once(db, day, minute, *, reader=None, clock=now_ms, sleep=asyncio.sleep, stream=None,
+                       early=None):
     """One durable slot across indices/processes. Never attempt an earlier minute."""
     sessions = [Session(symbol, day) for symbol in STUDIES]
     first = sessions[0]
@@ -329,6 +341,14 @@ async def capture_once(db, day, minute, *, reader=None, clock=now_ms, sleep=asyn
             log.warning("ASTRA %s plan unavailable (%s)", s.key, type(result).__name__)
     if not items:
         return {}
+    if early:
+        for item in items:
+            # Never evict a scheduled instrument. The pre-arm is limited to two dated pins per index.
+            extra = {token: cid for token, cid in early[0].items()
+                     if token.startswith(item["s"].study.segment+"|") and cid == token+"|"+item["expiry"]}
+            if len(item["tokens"].keys() | extra.keys()) <= MAX_BATCH // 2:
+                for token, cid in extra.items():
+                    item["tokens"].setdefault(token, cid)
     # A configured SENSEX study and a NIFTY basket can request the very same
     # NSE cash ISIN. Share only identical equity requests, never derivatives.
     keys = [k for item in items for k in item["tokens"]]
@@ -344,10 +364,10 @@ async def capture_once(db, day, minute, *, reader=None, clock=now_ms, sleep=asyn
     except DuplicateKeyError:
         return {}
     rest = _request(db, items, keys, sessions, minute, end, reader, clock, sleep)
-    if stream is None or not local_enabled() or minute >= STOP:
+    if stream is None or not local_enabled() or all(minute >= input_stop(p["s"], p["expiry"]) for p in items):
         return await rest
     _, result = await asyncio.gather(
-        _observe(db, stream, items, keys, minute, end, clock, sleep), rest, return_exceptions=True
+        _observe(db, stream, items, keys, minute, end, clock, sleep, early), rest, return_exceptions=True
     )
     if isinstance(result, BaseException):
         raise result
@@ -400,14 +420,51 @@ def _close(day):
     return session_spec(day, OPTIONS).close_min
 
 
+async def _pins(db, day):
+    from .journal import checkpoint
+
+    async def pair(s):
+        state = await checkpoint(db, s)
+        if not state or state["done"] or state.get("source") != "shortlist":
+            return {}
+        result = {}
+        for side in ("CE", "PE"):
+            pin = state["pins"][side]
+            token = pin["instrument_key"]
+            if not (token.startswith(s.study.segment+"|") and token.split("|", 1)[1].isdigit()
+                    and pin["side"] == side and pin["expiry"] >= s.day
+                    and pin["contract_key"] == token+"|"+pin["expiry"]):
+                return {}
+            result[token] = pin["contract_key"]
+        return result if len(result) == 2 else {}
+
+    parts = await asyncio.gather(*(pair(Session(sym, day)) for sym in STUDIES), return_exceptions=True)
+    return {k: v for part in parts if isinstance(part, dict) for k, v in part.items()}
+
+
 async def run(db, stream=None):
+    from . import s5_continuity
     while market_inputs():
         now = now_ms()
         today = datetime.fromtimestamp(now / 1000, IST).date().isoformat()
         s = Session(next(iter(STUDIES)), today)
         minute = (now - s.at(0)) // MINUTE
+        # Previously planning started after the boundary, missing the first rollover tick.
+        # Arm only the dated S5 pair in memory, on the existing connection.
+        tokens = {}
+        if (stream is not None and s5_continuity.enabled() and REFERENCE <= minute < END - 1
+                and s.at(minute + 1) - now <= 3000):
+            minute += 1
+            try:
+                tokens = await asyncio.wait_for(_pins(db, today), 0.45)
+            except TimeoutError:
+                pass
         try:
-            counts = await asyncio.wait_for(capture_once(db, today, minute, stream=stream), 11)
+            watch = stream.watch_i1(tokens, s.at(minute-1)) if tokens else nullcontext()
+            with watch as rows:
+                await _until(s.at(minute) + 50, now_ms, asyncio.sleep)
+                counts = await asyncio.wait_for(capture_once(
+                    db, today, minute, stream=stream, early=(tokens, rows) if tokens else None), 11)
             if counts and any(gaps for _, gaps in counts.values()):
                 log.info("ASTRA %s %s accepted and missing minute inputs %s", today, minute, counts)
         except Exception as exc:
@@ -415,7 +472,8 @@ async def run(db, stream=None):
                 "ASTRA shared minute unavailable %s %04d (%s)", today, minute,
                 str(exc) if isinstance(exc, MissingEvidence) else type(exc).__name__,
             )
-        await asyncio.sleep(max(0.1, (s.at(minute + 1) + 50 - now_ms()) / 1000))
+        lead = 2000 if (stream is not None and REFERENCE <= minute < END-1 and s5_continuity.enabled()) else -50
+        await asyncio.sleep(max(0.1, (s.at(minute + 1) - lead - now_ms()) / 1000))
 
 
 async def _poll(db, s):

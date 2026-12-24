@@ -9,6 +9,9 @@ from .terms import paise, require
 def checked_bars(s: Session, packet: dict, terms: list[dict]) -> dict:
     end = s.at(packet["minute"])
     start, cutoff = end - MINUTE, end + GRACE_MS
+    if "recovery" in (packet.get("capture") or {}):
+        from .s5_continuity import verify
+        verify(s, packet, terms)
     spot = packet["spot"]
     require(spot["ts"] == start and paise(spot["close"]) and
             end <= spot["available_ms"] <= cutoff, "INVALID_SPOT_EVIDENCE")

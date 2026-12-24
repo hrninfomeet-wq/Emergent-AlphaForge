@@ -71,7 +71,22 @@ async def _collect(db, s, state, packet):
             coverage["opening"] = str(exc)
             raise
         coverage["opening"] = "VALID"
-    await evidence.minute_evidence(db, s, terms, minute, packet, batch=batch)
+    try:
+        await evidence.minute_evidence(db, s, terms, minute, packet, batch=batch)
+    except MissingEvidence:
+        # Only after the primary worker seals its result can the shared reader run.
+        # Never wait for a second source while holding the provider lease.
+        from . import s5_continuity
+        if state and batch and s5_continuity.enabled() and s5_continuity.eligible(s, minute, terms, batch):
+            try:
+                result = await asyncio.wait_for(s5_continuity.recover(db, s, minute, terms, packet), 0.75)
+            except Exception as exc:
+                packet["capture"]["recovery_skip"] = (str(exc) if isinstance(exc, MissingEvidence)
+                                                      else "PAIR_READ_UNAVAILABLE")
+            else:
+                packet.update(result)
+                return
+        raise
 
 
 async def observe_once(db, s: Session, clock=now_ms) -> bool:

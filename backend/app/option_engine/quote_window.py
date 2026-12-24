@@ -22,6 +22,12 @@ HEADROOM = 100
 VERSION = "astra-book-window-v1"
 
 
+def window_end():
+    # Last 14:49 rejection can need the 15:00 bid after its ten-minute hold.
+    from .future_windows import enabled
+    return END + int(enabled())
+
+
 def _key(s, cutoff):
     return f"{VERSION}:{s.symbol}:{s.day}:{cutoff}"
 
@@ -32,7 +38,7 @@ async def window(db, s, book, stream, clock=now_ms, sleep=asyncio.sleep):
     require(
         expiry_books()
         and s.regular
-        and s.at(FILTER - 1) <= now < s.at(END)
+        and s.at(FILTER - 1) <= now < s.at(window_end())
         and book
         and (book["symbol"], book["session"], book["expiry"]) == (s.symbol, s.day, s.day)
         and s.at(0) <= stamp(book["known_ms"]) <= now,
@@ -54,7 +60,7 @@ async def window(db, s, book, stream, clock=now_ms, sleep=asyncio.sleep):
     lease = await asyncio.wait_for(stream.acquire_quote_batch(sorted(keys)), 2)
     try:
         # Subscribe locally for the last five seconds of each relevant cut only.
-        for cutoff in [s.at(FILTER), *(s.at(m) + GRACE_MS for m in range(START, END))]:
+        for cutoff in [s.at(FILTER), *(s.at(m) + GRACE_MS for m in range(START, window_end()))]:
             if not expiry_books():
                 break
             if clock() > cutoff - 5000:
@@ -129,7 +135,7 @@ async def run_quotes(db, stream, symbol):
     while expiry_books():
         now = now_ms()
         s = Session(symbol, datetime.fromtimestamp(now / 1000, IST).date().isoformat())
-        if s.regular and s.at(FILTER - 1) <= now < s.at(END):
+        if s.regular and s.at(FILTER - 1) <= now < s.at(window_end()):
             try:
                 book = await db[BOOKS].find_one({"_id": f"market-v1:{symbol}:{s.day}"})
                 if book and book["expiry"] == s.day:
@@ -140,4 +146,4 @@ async def run_quotes(db, stream, symbol):
                     symbol,
                     str(exc) if isinstance(exc, MissingEvidence) else type(exc).__name__,
                 )
-        await asyncio.sleep(10 if s.at(FILTER - 1) <= now < s.at(END) else 30)
+        await asyncio.sleep(10 if s.at(FILTER - 1) <= now < s.at(window_end()) else 30)
