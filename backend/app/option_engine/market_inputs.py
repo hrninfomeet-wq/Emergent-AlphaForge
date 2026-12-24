@@ -184,6 +184,7 @@ async def plan(db, s, minute):
         s=s,
         expiry=expiry,
         master_ms=book["known_ms"],
+        future_key=(book.get("future") or {}).get("contract_key"),
         tokens=tokens,
         keep=keep,
         identities={k: [options[k]["side"], options[k]["strike_paise"]] for k in keep},
@@ -221,6 +222,22 @@ def _extract(item, quotes, minute, requested, received):
     return bars, gaps
 
 
+def _log_support(item, minute, source, bars, gaps):
+    """Keep the cause observable after session cache expiry, without prices or raw frames."""
+    s = item["s"]
+    if s.index_key not in item["tokens"]:
+        return
+    future = item.get("future_key")
+    cash = [k for k in item["tokens"] if "_EQ|" in k]
+    missing = Counter(gaps[k] for k in cash if k in gaps)
+    log.info(
+        "ASTRA inputs %s %s %04d %s spot=%s future=%s cash=%d/%d cash_gaps=%s",
+        s.symbol, s.day, minute, source, gaps.get(s.index_key, "OK"),
+        "OK" if future in bars else gaps.get(future, "NOT_REQUESTED"),
+        sum(k in bars for k in cash), len(cash), dict(missing),
+    )
+
+
 async def _save(db, item, quotes, minute, started, received):
     s, expiry = item["s"], item["expiry"]
     bars, gaps = _extract(item, quotes, minute, started, received)
@@ -250,6 +267,8 @@ async def _save(db, item, quotes, minute, started, received):
             doc["identities"] = item["identities"]
         try:
             await db[BOOKS].insert_one(doc)
+            if not archive:
+                _log_support(item, minute, SOURCE, bars, gaps)
         except DuplicateKeyError:
             pass
     return len(bars), len(gaps)
@@ -286,6 +305,7 @@ async def _observe(db, stream, items, keys, minute, end, clock, sleep):
                     master_ms=item["master_ms"], source=WS_SOURCE, minute=minute, sealed_ms=sealed,
                     bars=bars, gaps=gaps, astra_discard_after=discard_after(s, item["expiry"]),
                 ))
+                _log_support(item, minute, WS_SOURCE, bars, gaps)
             except DuplicateKeyError:
                 pass
     except Exception as exc:
@@ -385,7 +405,7 @@ async def run(db, stream=None):
                 log.info("ASTRA %s %s accepted and missing minute inputs %s", today, minute, counts)
         except Exception as exc:
             log.warning(
-                "ASTRA shared minute unavailable (%s)",
+                "ASTRA shared minute unavailable %s %04d (%s)", today, minute,
                 str(exc) if isinstance(exc, MissingEvidence) else type(exc).__name__,
             )
         await asyncio.sleep(max(0.1, (s.at(minute + 1) + 50 - now_ms()) / 1000))

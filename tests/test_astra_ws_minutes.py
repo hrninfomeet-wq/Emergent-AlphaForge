@@ -1,5 +1,6 @@
 """Full-feed candles are an independent and opt-in local input, never synthetic volume."""
 import asyncio
+import logging
 from unittest.mock import AsyncMock
 
 import pytest
@@ -10,7 +11,9 @@ from app.option_engine.config import GRACE_MS, MINUTE, OPEN
 from app.option_engine.directional_data import _support_bars
 from app.option_engine.market import BOOKS, MarketCut
 from app.option_engine.terms import MissingEvidence
-from app.upstox_stream import UpstoxMarketStreamManager, _day_ohlc_from_feed
+from app.upstox_stream import (
+    UpstoxMarketStreamManager, _day_ohlc_from_feed, decode_market_data_feed, normalize_feed_response,
+)
 from tests.test_astra_local_ws import Stream
 from tests.test_astra_market_inputs import Clock, SENSEX, _book, _payload, active, database
 
@@ -41,6 +44,25 @@ def test_one_minute_bucket_can_never_supply_a_daily_high_or_low():
     assert _day_ohlc_from_feed(feed(interval="I30")) is None
 
 
+def test_decoded_binary_minute_volume_is_not_day_volume_or_last_trade_quantity():
+    from tests.test_upstox_stream import _double, _feed_map_entry, _int, _ltpc, _message, _string
+
+    token = "BSE_FO|999"
+    minute = (_string(1, "I1") + _double(2, 110) + _double(3, 111) + _double(4, 109)
+              + _double(5, 110) + _int(6, 13) + _int(7, END - MINUTE))
+    market = (_message(1, _ltpc(111, END - 100, 2, 100)) + _message(4, _message(1, minute))
+              + _int(6, 123456))
+    entry = _feed_map_entry(token, _message(2, _message(1, market)) + _int(4, 1))
+    decoded = decode_market_data_feed(_int(1, 1) + _message(2, entry) + _int(3, END + 100))
+    normalized, = normalize_feed_response(decoded)
+    assert normalized["last_trade_quantity"] == 2 and "high" not in normalized
+    stream = UpstoxMarketStreamManager()
+    with stream.watch_i1([token], END - MINUTE) as rows:
+        stream._observe_i1({**tick(token), **normalized}, decoded["feeds"][token])
+        assert rows[token]["bar"]["volume"] == 13
+        assert rows[token]["bar"]["close"] == 110
+
+
 @pytest.mark.parametrize("bad_tick,bad_bar", [
     (dict(initial_snapshot=True), {}), (dict(inferred_clock=True), {}),
     (dict(mode="ltpc"), {}), (dict(received_ts=END - 1), {}),
@@ -69,8 +91,9 @@ def test_first_seen_clock_is_not_refreshed_and_conflicts_stay_blocked():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("problem", ["blocked", "partial", "disabled", "zero", "late", "mismatch", "stale_connection"])
-async def test_only_local_uses_timed_full_feed_and_rest_stays_independent(database, active, monkeypatch, problem):
+async def test_only_local_uses_timed_full_feed_and_rest_stays_independent(database, active, monkeypatch, problem, caplog):
     db, s = database, S
+    caplog.set_level(logging.INFO, logger=inputs.__name__)
     if problem != "disabled":
         monkeypatch.setenv("ALPHAFORGE_ASTRA_LOCAL_WS", "1")
     book, _ = await _book(db, s, s.day)
@@ -122,6 +145,10 @@ async def test_only_local_uses_timed_full_feed_and_rest_stays_independent(databa
         await db[BOOKS].update_one({"source": inputs.WS_SOURCE}, {"$set": {"expiry": "2027-01-01"}})
     support = await _support_bars(local, [key])
     if problem in ("blocked", "partial"):
+        assert inputs.WS_SOURCE + " spot=OK future=OK" in caplog.text
+        if problem == "partial":
+            assert inputs.SOURCE + " spot=OK future=MISSING_TOKEN" in caplog.text
+        assert token not in caplog.text
         assert support[key][0]["volume"] == 13 and support[key][0]["received_ms"] == END + 200
         assert support[key][0]["source"] == inputs.WS_SOURCE
         assert (await local.spot_bars())[0]["close"] == (200 if problem == "blocked" else 700)
