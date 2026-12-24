@@ -10,6 +10,13 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA · Adaptive inputs installed · next session Monday 28 December 2026
+
+- [x] [Release record and validation handoff](chart-terminal/astra-adaptive.md). Installed backend and frontend `78e6468` on 24 December after close. Preserved the paired app configuration, enabled adaptive inputs, compared raw dated journals and checked both S5 signal IDs before and after rollout. Kept the prior images.
+- [x] Reconciled 136 completed futures intervals against Upstox. Rehearsed the next listed OI universes. Staged 7,800 validated NIFTY prior option minutes in the dated S2 input mount. Monday's contract list and receipt clocks still govern admission.
+- [x] Scheduled 16 read-only local checkpoints for 28 December, 08:23 through 15:52 IST. [Host wrapper](chart-terminal/check-astra.ps1) passed for both a closed day and the pending session. Keep the workstation and apps on. Upstox needs a fresh sign-in before 08:45 IST.
+- [ ] On 28 December, verify current listings and compare all six strict and available local paths by index. Preserve snapshots before cache expiry. Report any input gap, no setup, veto, Watch or signal separately. S3 and S4 remain expiry-only. See the handoff for live times and evidence paths.
+
 ### ASTRA · Master signal inputs and conflicts · 24 December 2026
 
 - [x] [Input matrix, fixes, evidence and next validation](chart-terminal/astra-master-inputs.md). Development checkout `Emergent-AlphaForge-astra-receipts`, branch `codex/astra-paired-receipts`, code through `2dfdc13`. The installed paired workspace was left in place.

@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-24 — ASTRA futures coverage and the next cycle
+
+- Lesson. Separate a provider candle, a timely receipt and actual trading activity. On the dated SENSEX future, 344 chart rows included 151 unchanged, explicitly zero-volume minutes. The older observer's ten accepted minutes measure a different property.
+- Confirmed approach. Check each complete five-minute interval against independent provider bars, allow verified quiet minutes zero weight only in the local study, and resume after a traded interval. Both series reconciled across 136 intervals. The installed app also verified all 7,800 prior option minutes for NIFTY after combining historical and intraday dates. Use the [validation handoff](docs/chart-terminal/astra-adaptive.md) and capture the original input counts before pruning.
+- Avoid. A whole chain and a full-quote request have different coverage. The next SENSEX listing exceeds the 500-instrument quote limit but its 536-leg chain was complete. NIFTY needed the full-quote path. Never splice snapshots with different clocks, infer an OI update from a quote time or treat an ineligible expiry arm as a live test pass.
+
 ## 2026-12-24 — ASTRA master inputs and consensus
 
 - Lesson. A complete decision journal can coexist with severe market input gaps. Count exact dated candles by source and instrument, then measure how many consecutive minutes a strategy could actually use.
