@@ -11,7 +11,7 @@ from pymongo.errors import DuplicateKeyError
 
 from app.nse_calendar import is_trading_day
 
-from . import daily_sources, recovery_inputs as history
+from . import daily_sources, future_windows, recovery_inputs as history
 from .budget import admission
 from .config import IST, MINUTE, OPEN, REFERENCE, STUDIES, Session, preopen_study
 from .coordinator import now_ms
@@ -66,7 +66,11 @@ def _parse(cut, key, identity, payload, live, requested, received):
         bar = _minute(key, price, end, received)
         if key != cut.s.index_key:
             vol = row[5]
-            require(type(vol) in (int, float) and 0 < vol < 10**12 and vol == int(vol), "NO_TRADED_VOLUME")
+            future = (cut.context.get("future") or {}).get("contract_key")
+            quiet = (future_windows.enabled() and key == future and vol == 0
+                     and bar["low"] == bar["high"])
+            require(type(vol) in (int, float) and 0 <= vol < 10**12 and vol == int(vol)
+                    and (vol or quiet), "NO_TRADED_VOLUME")
             bar["volume"] = int(vol)
         if end in live:
             fields = ("open", "high", "low", "close", "volume")
@@ -180,6 +184,8 @@ async def recover(db, s, attempts, *, clock=now_ms, sleep=asyncio.sleep, reader=
     if not book or stamp(book.get("known_ms")) > s.at(minute):
         return False
     cut = MarketCut(db, s, minute, book)
+    if future_windows.enabled():
+        cut.local = {}  # Include sealed local rows in gap planning, never the strict journal.
     require(cut.expiry >= s.day and is_trading_day(cut.expiry), "UNPROVEN_MASTER")
     deadline = cut.end + LAST_MS
     # Only one process can own this index's slice, even after a restart.
@@ -254,7 +260,7 @@ def _connected(stream):
 async def run(db, stream=None):
     """Only wake history on a late start, laptop resume, delayed sign-in or recovered feed."""
     last, day, slot, offline = None, None, None, None
-    pending = {}
+    pending, attempts, period = {}, {}, None
     seen = {}
     while history.enabled():
         now = now_ms()
@@ -278,6 +284,16 @@ async def run(db, stream=None):
         last = now
         if active and minute > OPEN and FIRST_MS <= elapsed < LAST_MS and slot != now // MINUTE:
             slot = now // MINUTE
+            # A healthy socket can still miss a single bar. Recheck current support
+            # after each five-minute decision and bound retries per quarter hour.
+            if future_windows.enabled():
+                if period != (today, minute // 15):
+                    period = (today, minute // 15)
+                    attempts = {symbol: {} for symbol in STUDIES}
+                    pending = {symbol: attempts[symbol] for symbol in pending}
+                if minute % 5 == 0 and minute >= REFERENCE:
+                    for symbol in STUDIES:
+                        pending.setdefault(symbol, attempts[symbol])
             try:
                 for symbol in await asyncio.wait_for(_resumed(db, today, minute, seen), 1):
                     pending.setdefault(symbol, {})

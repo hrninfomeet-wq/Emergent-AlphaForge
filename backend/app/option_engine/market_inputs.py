@@ -185,6 +185,7 @@ async def plan(db, s, minute):
         expiry=expiry,
         master_ms=book["known_ms"],
         future_key=(book.get("future") or {}).get("contract_key"),
+        front_future=book.get("future"),
         tokens=tokens,
         keep=keep,
         identities={k: [options[k]["side"], options[k]["strike_paise"]] for k in keep},
@@ -384,6 +385,12 @@ async def _request(db, items, keys, sessions, minute, end, reader, clock, sleep)
     for item, result in zip(items, results):
         if isinstance(result, Exception):
             log.warning("ASTRA %s input save failed (%s)", item["s"].key, type(result).__name__)
+    # Optional, budgeted five-minute support. No duplicate path for injected readers.
+    if reader is None and minute % 5 == 0:
+        from . import future_windows
+        if future_windows.enabled():
+            await asyncio.gather(*(future_windows.observe(db, item, minute, clock, sleep)
+                                   for item in items), return_exceptions=True)
     return {item["s"].symbol: result for item, result in zip(items, results) if isinstance(result, tuple)}
 
 
@@ -537,6 +544,8 @@ async def prefixes(cut, keys, start=OPEN, *, previous=None, close=None, sparse=F
                 for bar in supplemental:
                     slots.setdefault(bar["end_ms"], bar)
                 result[key] = [slots[t] for t in sorted(slots)]
+            from .future_windows import supplement
+            await supplement(cut, result, start)
     return result
 
 
