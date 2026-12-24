@@ -133,6 +133,16 @@ test("equivalent strict and local confirmations notify once per cut across refre
     on, seen, stamp + 60000)).toHaveLength(1);
 });
 
+test("a master decision announces at most one matching same-side receipt and abstains on blocked inputs", () => {
+  const on = preferences({ alerts: true });
+  const peer = { ...signal, strategy: "S1", id: "peer", signal_id: "peer", decision_ms: stamp + 5 };
+  const read = signal_id => newSignals([signal, peer], on, new Set(), stamp + 5, {
+    ...data, events: [signal, peer], as_of_ms: stamp + 5, master: { observation_only: true, signal_id } });
+  expect(read(id)).toEqual([signal]);
+  expect(read(null)).toEqual([]);
+  expect(read("hidden")).toEqual([]);
+});
+
 test("partial polls wait for consensus and never announce an early S5 contradiction", () => {
   const on = preferences({ alerts: true });
   for (const blocked of [true, false]) {

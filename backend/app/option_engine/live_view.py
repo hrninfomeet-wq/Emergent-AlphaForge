@@ -329,6 +329,34 @@ def _project(s, cutoff, strict, local, s5):
     )
 
 
+async def _regime_bars(db, s, cutoff):
+    """Read at most the first five and last fifteen known minutes for this index."""
+    from app.candle_versions import asof_candle
+    from pymongo.errors import PyMongoError
+    from .config import GRACE_MS, OPEN
+    from .market import _minute
+    from .terms import MissingEvidence, stamp
+
+    minute = (cutoff - s.at(0)) // MINUTE
+    if minute <= OPEN or minute > 900:
+        return []
+    starts = {s.at(m) for m in [*range(OPEN, min(OPEN + 5, minute)), *range(max(OPEN, minute-15), minute)]}
+    query = {"instrument": s.symbol, "ts": {"$in": list(starts)}}
+    try:
+        docs = await asyncio.wait_for(db.candles_1m.find(query).to_list(length=len(starts)+1), 0.5)
+        bars = []
+        for doc in docs:
+            start = stamp(doc.get("ts"))
+            end = start + MINUTE
+            row = asof_candle(doc, min(cutoff, end + GRACE_MS))
+            if (start in starts and row and row.get("instrument") == s.symbol
+                    and stamp(row.get("bar_end_ms", end)) == end):
+                bars.append(_minute(s.index_key, row, end, stamp(row["available_ms"])))
+        return bars
+    except (PyMongoError, TimeoutError, MissingEvidence, KeyError, ValueError, TypeError):
+        return []
+
+
 async def load(db, s, cutoff, *, include_ticks=True):
     from .observer import identity
 
@@ -367,4 +395,9 @@ async def load(db, s, cutoff, *, include_ticks=True):
     # The pinned pre-open master may be available before any journal minute exists.
     if not result["expiry"]:
         result["expiry"] = result["readiness"]["master_expiry"]
+    if include_ticks:
+        from . import future_windows, master_router
+
+        if future_windows.enabled():
+            result["master"] = master_router.route(s, result, bars=await _regime_bars(db, s, cutoff))
     return result

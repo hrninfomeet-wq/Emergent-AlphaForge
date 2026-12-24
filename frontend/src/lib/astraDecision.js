@@ -69,7 +69,8 @@ export function decisionBlock(event, layer, now) {
       return "Side conflict";
     if (other.contract_key === event.contract_key && (other.side !== event.side || other.strike !== event.strike))
       return "Contract conflict";
-    if (other.decision_ms > event.decision_ms && decisionKey(other) !== decisionKey(event)) superseded = true;
+    const selected = sameCut && layer.master?.observation_only && layer.master.signal_id === event.id;
+    if (!selected && other.decision_ms > event.decision_ms && decisionKey(other) !== decisionKey(event)) superseded = true;
   }
   return superseded ? "Newer observation outside view" : null;
 }

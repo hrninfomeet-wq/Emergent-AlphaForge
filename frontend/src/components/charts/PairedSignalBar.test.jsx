@@ -48,6 +48,18 @@ function render(layer, props) {
 }
 const click = label => act(() => Array.from(host.querySelectorAll("button")).find(b => b.textContent.startsWith(label)).click());
 
+test("master chooses one eligible signal within a minute without overriding the bid guard or a hidden filter", () => {
+  const peer = { ...signal, id: "late", signal_id: "late", strategy: "S2", decision_ms: signal.decision_ms + 5 };
+  const master = { observation_only: true, signal_id: signal.id, regime: { state: "TREND_UP" } };
+  const layer = { ...view([signal, peer, arm]), master };
+  expect(render(layer)).toContain("ASTRA · Uptrend");
+  expect(host.textContent).toContain("Reference₹103.00");
+  expect(host.textContent).toContain("Watch · 84000 PE");
+  expect(render({ ...view([peer]), master })).toContain("Master observation outside view");
+  expect(render({ ...view([signal], null), master })).not.toContain("Reference₹");
+  expect(render({ ...layer, error: "offline" })).not.toContain("Uptrend");
+});
+
 test("a current bid on the exact dated option shows observation terms alongside an independent Watch", () => {
   const layer = view([signal, arm]);
   const text = render(layer);

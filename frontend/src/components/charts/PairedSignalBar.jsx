@@ -51,7 +51,9 @@ function observation(layer, event, option, now) {
 function summary(layer, option, now) {
   if (!layer?.enabled) return { message: "ASTRA Live off" };
   const rows = layer.signals.filter(({ event: e }) => e.decision_ms <= now && e.session === layer.session);
-  const latest = rows.filter(row => row.event.kind === "signal").at(-1)?.event;
+  const observations = rows.filter(row => row.event.kind === "signal");
+  const master = layer.master?.observation_only && layer.master;
+  const latest = observations.find(row => row.event.id === master?.signal_id)?.event ?? observations.at(-1)?.event;
   // A disputed newest observation must not promote an older plan. A newer,
   // unrelated observation and any valid Watch remain independently usable.
   const disputed = layer.rejectedAt >= (latest?.decision_ms ?? 0);
@@ -62,11 +64,16 @@ function summary(layer, option, now) {
   if (!Array.isArray(layer.allEvents)) return { event, message: "Receipt history unavailable" };
   const watch = rows.filter(({ event: e }) => activeArm(e, layer, now) && !hasGap(e, layer.gaps, now)).at(-1)?.event;
   if (disputed) return { watch, message: layer.message };
+  if (master?.signal_id && event?.id !== master.signal_id)
+    return { watch, message: "Master observation outside view" };
+  if (master && !master.signal_id && event && minute(event.decision_ms) === minute(layer.through)) {
+    return { event, watch, message: master.reason === "SIDE_CONFLICT" ? "Side conflict" : "Waiting for verified inputs" };
+  }
   if (!event) return { watch, message: watch ? "" : layer.message || "No signal observed" };
   const result = observation(layer, event, option, now);
   // Match the alert's Strict preference only when both visible receipts
   // independently qualify. Never rescue a rejected latest observation.
-  if (result.model && event.mode === "local_ws_v1" && !event.variant) {
+  if (!master?.signal_id && result.model && event.mode === "local_ws_v1" && !event.variant) {
     const key = decisionKey(event);
     const strict = rows.find(({ event: e }) => e.kind === "signal" && e.mode === "strict" && decisionKey(e) === key)?.event;
     if (strict) {
@@ -105,8 +112,10 @@ export default function PairedSignalBar({ layer, option, now, historyOnly, repla
     ? { message: replaying ? "Replay · Historical only" : "Historical view · Live levels paused" }
     : summary(layer, option, layer?.clock ?? now);
   const focus = event || watch;
+  const regime = !historical && layer?.enabled && !layer.error && fresh(layer.through, now, 15000) &&
+    { TREND_UP: "Uptrend", TREND_DOWN: "Downtrend", RANGE: "Range" }[layer.master?.regime?.state];
   return <section className="paired-astra" aria-label="Paired ASTRA observations">
-    <div className="paired-astra-brand"><b>ASTRA</b><small>Observation only</small></div>
+    <div className="paired-astra-brand"><b>ASTRA{regime && " · " + regime}</b><small>Observation only</small></div>
     {event && <div className={model ? "paired-astra-receipt" : ""}><Receipt event={event} /></div>}
     {model && <Levels model={model} touched={touched} />}
     {message && <div className="paired-astra-state">

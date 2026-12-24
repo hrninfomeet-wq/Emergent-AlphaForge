@@ -14,11 +14,12 @@ export function newSignals(events, prefs, previous, now, batch) {
   const tracking = batch && (Object.hasOwn(batch, "tick_updates") || Object.hasOwn(batch, "chart_updates"));
   const evidence = tracking && bidEvidence(batch, batch.as_of_ms, watchFor);
   const conflicts = batch && conflictedSignals(batch, Math.min(now, batch.as_of_ms), evidence?.activeIds);
-  const layer = { allEvents: events, activeIds: evidence?.activeIds, gaps: batch?.view_gaps, conflicts };
+  const layer = { allEvents: events, activeIds: evidence?.activeIds, gaps: batch?.view_gaps, conflicts, master: batch?.master };
   const pending = pendingSignals(batch, now);
   for (const event of events) {
     if (previous.has(event.id) || pending.has(event.id)) continue;
     previous.add(event.id);
+    if (batch?.master?.observation_only && batch.master.signal_id !== event.id) continue;
     if (!current || !matchesAstra(event, prefs, true) || !fresh(event.decision_ms, now, 60000) ||
         decisionBlock(event, layer, now) ||
         (tracking && bidBlock(evidence.rows.get(event.id), now, evidence.tickTracking))) continue;

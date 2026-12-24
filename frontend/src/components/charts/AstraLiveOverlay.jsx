@@ -82,7 +82,7 @@ export function liveView(data, subject, scope, bars, now, prefs, tickFrame, tick
     }
   }
   const hold = waiting && !signals.some(row => row.event.kind === "signal" && row.event.decision_ms > waiting);
-  return { signals, through, updates, activeIds, tickTracking, lifecycle,
+  return { signals, through, updates, activeIds, tickTracking, lifecycle, master: data.master,
     ...(hold ? { rejectedAt: waiting } : {}), message: hold
       ? (through - waiting <= 60000 ? "Waiting for ASTRA checks" : "Incomplete ASTRA checks") : missing
     ? "Some receipts lack a matching candle or price." : signals.length ? "" : "No matching observations." };
