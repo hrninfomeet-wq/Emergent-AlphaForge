@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-24 — ASTRA live inputs and historical challenge
+
+- Lesson. Better input coverage can expose a weak rule. S2 reached 229 post-warm-up evaluations versus 140 before, while the extra candidate lost ₹673.24. S3 reached 29 volume-ready sessions versus 11 and lost on each simplified trigger.
+- Worked. Pin prior-session contracts from the prior close, isolate invalid histories, keep clocks and volumes exact, run a chronological comparison with higher friction, and replay the original journals after rollout. Use the [dated report](docs/astra/live-study-20261224.md) and register local research files with the 56-day cleanup task.
+- Avoid. Inferring quote availability from a final candle or collapsing a failed batch into a missing spot diagnosis. Only one S4 rejection in 82 had a qualifying archived decision book. One best result reversed the sign of the later sample. Do not promote or retune from that evidence.
+
 ## 2026-12-24 — Historical ASTRA decisions and expiry coverage
 
 - Lesson. Count each stage separately. Of 218 expiry sessions, S3 had enough volume history on both legs on only 11. The close variant never fired. Neither that result nor the 44 simulated S4 entries establishes what a live bid would have done.

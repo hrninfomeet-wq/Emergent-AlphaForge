@@ -10,6 +10,12 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA · Live input coverage deployed · 24 December 2026
+
+- [x] [Change review, historical results, risks and reproduction](astra/live-study-20261224.md). Installed `2bd7a8e1` for both app services. Paired journals and signals matched after rollout. S2 now attempts a bounded prior-history reserve. The S3 and S4 challengers remain isolated research code. S5 thresholds and capture rules remain unchanged.
+- [x] Compared S2 over 156 index sessions, S3 and S4 over 218 index-expiries, and S5 over the 46 recent proxy triggers. Saved the dated ledgers and checks in `%LOCALAPPDATA%/AlphaForge/astra-live-study-20261224`. Both local backtest studies have 56-day retention. Preserve original application evidence.
+- [ ] At the existing 28 December checkpoints below, inspect `s2_prior`, especially reserve selected, usable, deferred and gaps. Compare delivered paired S5 receipts to rate-limited or busy slots with their real cutoff clocks. Keep the S4 ten-minute rejection candidate out of confirmed calls pending prospective quote evidence. S3 remains trigger research.
+
 ### ASTRA · Historical review · 24 December 2026
 
 - [x] [Six-strategy replay and previous expiry review](astra/history-20261224.md). Screened 109 dated expiries per index and reconciled 131 baseline setups, 129 priced, plus 25 separate sensitivity results. Local report at `%LOCALAPPDATA%/AlphaForge/astra-history-20261224/report/index.html`. Preserved the raw journals, input supplements and per-day results. No deployment or signal promotion.
