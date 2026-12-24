@@ -83,7 +83,8 @@ main:has(.paired-terminal[data-markets=false]) [data-testid=market-header] { dis
 .pair-more svg { position: absolute; top: 7px; right: 4px; pointer-events: none; }
 .paired-terminal :is(button,select,a):focus-visible { outline: 2px solid #9ac7ff; outline-offset: 1px; }
 
-.pair-charts { display: grid; flex: 1; min-height: 250px; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+.pair-stage { display: flex; gap: 5px; flex: 1; min-height: 250px; }
+.pair-charts { display: grid; min-width: 0; flex: 1; min-height: 250px; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
 .pair-charts[data-solo=true] { grid-template-columns: 1fr; }
 .pair-charts > [hidden] { display: none; }
 .paired-pane { display: flex; min-width: 0; min-height: 0; }
@@ -149,15 +150,21 @@ main:has(.paired-terminal[data-markets=false]) [data-testid=market-header] { dis
   background: #2e271d;
 }
 .pair-inspector:empty { display: none; }
-.pair-inspector { flex: none; max-height: 38dvh; overflow: auto; }
-.pair-inspector:not(:empty) + .pair-panel:not(:has(.ct-dialog)) { display: none; }
-.pair-inspection > section {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
-  gap: 16px;
-  align-items: start;
-  position: relative;
-  padding-right: 42px;
+.pair-stage:has(.pair-inspector:not(:empty)) ~ .pair-panel:not(:has(.ct-dialog)) { display: none; }
+.pair-inspector {
+  flex: 0 0 clamp(260px, 22vw, 340px);
+  overflow: auto;
+  background: #101a2a;
+  border: 1px solid #3c506e;
+  border-radius: 6px;
+  overscroll-behavior: contain;
+}
+.pair-inspection > section { position: relative; border: 0; box-shadow: none; }
+.pair-evidence + .pair-evidence { padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--pair-line); }
+@media (min-width: 881px) and (max-width: 1460px) {
+  .pair-stage:has(.pair-inspector:not(:empty)) .chart-instrument-price > span { display: none; }
+  .pair-stage:has(.pair-inspector:not(:empty)) .chart-tile .chart-instrument-header { column-gap: 6px; }
+  .pair-stage:has(.pair-inspector:not(:empty)) .chart-tile .chart-ohlc { column-gap: 5px; font-size: 10px; }
 }
 .pair-evidence { min-width: 0; }
 .pair-evidence > div:first-child { margin-top: 0; padding-top: 0; border: 0; }
@@ -223,7 +230,8 @@ button.chart-pair-switch { padding: 7px 10px; color: #bbdaff; border: 1px solid 
 }
 @media (max-width: 880px) {
   .chart-terminal.paired-terminal { height: auto; min-height: 100%; }
-  .pair-charts { display: flex; flex-direction: column; }
+  .pair-stage, .pair-charts { display: flex; flex-direction: column; }
+  .pair-inspector { flex: none; max-height: 55dvh; }
   .paired-pane { min-height: 360px; height: 44dvh; }
   .pair-charts[data-solo=true] .paired-pane { height: 65dvh; }
   .pair-empty { min-height: 230px; }

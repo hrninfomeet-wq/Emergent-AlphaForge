@@ -206,37 +206,39 @@ export default function PairedWorkspace({ onClassic }) {
       <div className="chart-inline-warning" role="alert">{warning || selectionError ||
         "Option identity unavailable. Trading disabled until the pinned contract is verified."}</div>}
 
-    <div className="pair-charts chart-layout-multi" data-solo={solo !== null}>
-      {tiles.map((tile, pane) => {
-        if (pane === 1 && !option) return <section key="picker" className="pair-empty" hidden={solo !== null} aria-label="Choose paired option">
-          <div className="pair-placeholder-icon"><CandlestickChart size={24}/></div>
-          <h2>{expired ? "Pinned option expired" : "Pair a " + symbol + " option"}</h2>
-          <p>{expired ? pin.strike + " " + pin.option_type + " · " + pin.expiry : "Choose the expiry, strike and side to track beside the index."}</p>
-          <button type="button" disabled={historyOnly || locked} onClick={openChain}><ArrowLeftRight size={15}/>Choose option</button>
-        </section>;
-        const hidden = solo !== null && solo !== pane;
-        const background = tile.chartBackground;
-        return <div key={pane === 0 ? symbol : optionId(option)} className="paired-pane" hidden={hidden}
-          onWheelCapture={() => timeline.lead(pane)}>
-          <ChartTile key={timeframe} tile={tile} index={pane} active={pane === active} now={now}
-            chartBackground={background === "system" ? (systemTheme === "light" ? "white" : "default") : background || "default"}
-            onChange={patch => change(pane, patch)} onActivate={event => {
-              // The shared tools and receipt bar are portals. Their React events
-              // bubble to the tile even though the user did not click its chart.
-              if (event.currentTarget.contains(event.target)) activate(pane);
-            }}
-            expanded={expanded === pane} onToggleExpanded={() => setExpanded(value => value === pane ? null : pane)}
-            onData={receive} onRuntime={runtime => timeline.attach(pane, runtime)}
-            onCrosshair={time => timeline.crosshair(pane, time)} origin={origin} showPositions={showPositions}
-            trading={trading} tradingRows={rows}
-            pair={{ toolbar, footer, inspector, research, indicators, panel: visiblePanel, toggle, hidden,
-              option: verified, tradable, historyOnly, replaying: !!(spot?.replaying || premium?.replaying),
-              onOpenChain: openChain, onShowSignals: showSignals, liveChoice, setLiveChoice, replayChoice, setReplayChoice }} />
-        </div>;
-      })}
+    <div className="pair-stage">
+      <div className="pair-charts chart-layout-multi" data-solo={solo !== null}>
+        {tiles.map((tile, pane) => {
+          if (pane === 1 && !option) return <section key="picker" className="pair-empty" hidden={solo !== null} aria-label="Choose paired option">
+            <div className="pair-placeholder-icon"><CandlestickChart size={24}/></div>
+            <h2>{expired ? "Pinned option expired" : "Pair a " + symbol + " option"}</h2>
+            <p>{expired ? pin.strike + " " + pin.option_type + " · " + pin.expiry : "Choose the expiry, strike and side to track beside the index."}</p>
+            <button type="button" disabled={historyOnly || locked} onClick={openChain}><ArrowLeftRight size={15}/>Choose option</button>
+          </section>;
+          const hidden = solo !== null && solo !== pane;
+          const background = tile.chartBackground;
+          return <div key={pane === 0 ? symbol : optionId(option)} className="paired-pane" hidden={hidden}
+            onWheelCapture={() => timeline.lead(pane)}>
+            <ChartTile key={timeframe} tile={tile} index={pane} active={pane === active} now={now}
+              chartBackground={background === "system" ? (systemTheme === "light" ? "white" : "default") : background || "default"}
+              onChange={patch => change(pane, patch)} onActivate={event => {
+                // The shared tools and receipt bar are portals. Their React events
+                // bubble to the tile even though the user did not click its chart.
+                if (event.currentTarget.contains(event.target)) activate(pane);
+              }}
+              expanded={expanded === pane} onToggleExpanded={() => setExpanded(value => value === pane ? null : pane)}
+              onData={receive} onRuntime={runtime => timeline.attach(pane, runtime)}
+              onCrosshair={time => timeline.crosshair(pane, time)} origin={origin} showPositions={showPositions}
+              trading={trading} tradingRows={rows}
+              pair={{ toolbar, footer, inspector, research, indicators, panel: visiblePanel, toggle, hidden,
+                option: verified, tradable, historyOnly, replaying: !!(spot?.replaying || premium?.replaying),
+                onOpenChain: openChain, onShowSignals: showSignals, liveChoice, setLiveChoice, replayChoice, setReplayChoice }} />
+          </div>;
+        })}
+      </div>
+      <div ref={setInspector} className="pair-inspector"/>
     </div>
     <div className="pair-edge" ref={setFooter}/>
-    <div ref={setInspector} className="pair-inspector"/>
     {visiblePanel && <section className="pair-panel" aria-label={PANELS[visiblePanel]}>
       <header><h2>{PANELS[visiblePanel]} <span>· {visiblePanel === "trade" ? optionName : focusName}</span></h2>
         <button type="button" aria-label="Close panel" disabled={locked} onClick={() => { setSelectionError(""); setPanel(null); }}><X size={16}/></button>
