@@ -7,7 +7,7 @@ import { label } from "./astraInspection";
 
 // Keep previews out of chart layout. Only an explicit click/tap/Enter pins a
 // card with interactive links. Pointer movement over the canvas remains free.
-export default function AstraSignalDock({ layer, model, Status, visible, replay = false }) {
+export default function AstraSignalDock({ statusHost, layer, model, Status, visible, replay = false }) {
   const host = useRef(null);
   const floating = useRef(null);
   const panel = useId();
@@ -58,8 +58,7 @@ export default function AstraSignalDock({ layer, model, Status, visible, replay 
   }, [open, selected, hover, hoverChip, select]);
 
   const renderPanel = content => portal ? createPortal(content, portal) : content;
-  return <div ref={host} className="relative">
-    <Status layer={layer}>
+  const status = <Status layer={layer}>
       {latest && <button type="button" aria-controls={open ? panel : undefined}
         data-testid={replay ? "astra-replay-chip" : "astra-live-chip"}
         aria-expanded={open && model?.event.id === latest.id}
@@ -74,7 +73,9 @@ export default function AstraSignalDock({ layer, model, Status, visible, replay 
         <span className="hidden sm:inline">{latest.strike}</span>
         <span className="hidden font-normal sm:inline">{journalTime(latest.decision_ms, true).slice(0,5)}</span>
       </button>}
-    </Status>
+    </Status>;
+  return <div ref={host} className="relative">
+    {statusHost === undefined ? status : statusHost && createPortal(status, statusHost)}
     {open && renderPanel(<div ref={floating} id={panel} data-testid="astra-inspection" data-pinned={pinned}
       className={`fixed z-[120] max-h-[min(90dvh,460px)] w-[330px] max-w-[calc(100vw-16px)] overscroll-contain rounded-lg ${pinned ? "overflow-y-auto" : "pointer-events-none overflow-hidden"}`}>
       {model ? <AstraSignalCard key={model.event.id} model={pinned ? model : { ...model, preview: true, links: [] }}

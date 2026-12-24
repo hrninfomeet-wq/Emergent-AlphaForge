@@ -64,7 +64,8 @@ export function crosshairTarget(bars, time, timeframe) {
 
 // Receipt markers live on the candle series only. Their IDs are independent of
 // drawings, order lines and the existing option journal.
-function ReceiptMarkers({ chart, series, signals, theme, onSelect, onHover, astra = false, synthetic = false, live = false, lifecycle }) {
+function ReceiptMarkers({ chart, series, signals, theme, onSelect, onHover, astra = false, synthetic = false,
+  live = false, lifecycle, paired = false, option = false }) {
   // Price ticks do not change a receipt. Keep its click handler and markers
   // attached until the visible set or the selected series actually changes.
   // Concurrent legs can share the same index point. The inspector retains both receipts.
@@ -92,7 +93,7 @@ function ReceiptMarkers({ chart, series, signals, theme, onSelect, onHover, astr
     id: "astra-live:" + ids[0], ids, time, price, position: "atPriceMiddle",
     // A trail can move to entry on the same candle. Keep the original
     // strategy, variant and signal count on the shared BUY marker.
-    ...livePoint(events.filter(e => !lifecycleLabels[e.kind]), theme),
+    ...livePoint(events.filter(e => !lifecycleLabels[e.kind]), theme, paired, option),
   } : ({
     id: (astra ? "astra:" : "s5:") + ids.join("|"), ids, time, price, position: "atPriceMiddle", shape: astra ? "square" : "circle",
     color: chartInk(astra ? "#f2c14e" : "#c4a3ff", theme),
@@ -126,11 +127,29 @@ const lifecycleLabels = {
 };
 
 // Keep every receipt at a shared point addressable, with one compact marker.
-function livePoint(events, theme) {
+function livePoint(events, theme, paired, option) {
   const signals = events.filter(e => e.kind === "signal");
   const first = signals[0] || events[0];
   const local = events.every(e => e.mode === "local_ws_v1");
   const conflict = signals.some(e => e.side !== first.side || e.arbitration === "SIDE_CONFLICT" || e.reason === "SIDE_CONFLICT");
+  if (paired) {
+    // Live rows are chronological. Keep a signal visible through any later
+    // state changes at its price. Opening contract pins are neutral setups.
+    const event = signals[0] || events[events.length - 1];
+    const muted = { shape: "circle", color: chartInk("#8996ab", theme), size: 0.5, text: "" };
+    if (event.kind === "setup") return muted;
+    if (event.kind === "invalidated") return { ...muted, size: 0, text: "×" };
+    if (conflict || (event.kind === "armed" && events.some(e => e.kind === "armed" && e.side !== event.side)))
+      return { shape: "square", color: chartInk("#70b8ef", theme), size: 0.75, text: "" };
+    // A long put points down on the index and up on its premium chart.
+    const up = option || event.side === "CE";
+    const position = up ? "atPriceBottom" : "atPriceTop";
+    // A zero-size shape leaves just the hollow glyph and its native text hit area.
+    if (event.kind === "armed") return { position, shape: "circle", size: 0, text: up ? "△" : "▽",
+      color: chartInk("#fbbf24", theme) };
+    return { position, shape: up ? "arrowUp" : "arrowDown", size: 0.85, text: "",
+      color: chartInk(event.side === "CE" ? "#34d399" : "#fb7185", theme) };
+  }
   const kind = { setup: "Setup", armed: "Armed", signal: "BUY", invalidated: "Void" }[first.kind];
   const color = first.kind === "invalidated" ? "#a4acbd" : !signals.length || conflict ? "#70b8ef"
     : first.side === "CE" ? "#34d399" : "#fb7185";
@@ -165,7 +184,7 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
   onRuntime, onCrosshair, showFullscreenControl = true, showDrawingTools = true, analysisData, analysisSettings, patternData, strategyLedger, strategyTick,
   premiumSignals, journalPlans, journalDetailsOpen, selectedPlan, onSelectPlan, projectionPlan, projectionSpot,
   s5Signals, onSelectS5, astraSignals, onSelectAstra, onHoverAstra, astraSynthetic, astraLifecycle,
-  liveSignals, liveLifecycle, liveDetail, onSelectLive, onHoverLive, guideModel,
+  liveSignals, liveLifecycle, liveDetail, onSelectLive, onHoverLive, guideModel, paired = false,
   reversalModel, replaying = false, onReplayPick, replayControls, detailsControl, onDateJump, onOpenDateJump, historyCandle, onReturnLatest }) {
   const themeRef = useRef(chartBackground);
   const guides = guideModel || (liveDetail && liveModel(liveDetail, true));
@@ -295,7 +314,7 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
       else { resizeFallback = fitSize; window.addEventListener("resize", fitSize); }
       runtime.current = { chart, candles, manager, cursor, updateLatestButton, theme: themeRef.current, indicators: new Map(), priceLines: [], initialized: false, firstTime: null };
       setOrderRuntime({ chart, series: candles });
-      syncCallbacks.current.onRuntime?.({ focusPaperFill(ms) {
+      syncCallbacks.current.onRuntime?.({ timeScale: scale, focusPaperFill(ms) {
         const bar = crosshairTarget(latest.current.bars, ms / 1000, timeframe);
         const index = bar && scale.timeToIndex(bar.time);
         if (index == null) return false;
@@ -526,7 +545,8 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
       {orderRuntime && !onReplayPick && !!astraSignals?.length && <ReceiptMarkers {...orderRuntime} theme={chartBackground}
         astra synthetic={astraSynthetic} signals={astraSignals} lifecycle={astraLifecycle} onSelect={onSelectAstra} onHover={onHoverAstra} />}
       {orderRuntime && !onReplayPick && !!liveSignals?.length && <ReceiptMarkers {...orderRuntime} theme={chartBackground}
-        live signals={liveSignals} lifecycle={liveLifecycle} onSelect={onSelectLive} onHover={onHoverLive} />}
+        live paired={paired} option={instrument.kind === "option"} signals={liveSignals} lifecycle={liveLifecycle}
+        onSelect={onSelectLive} onHover={onHoverLive} />}
       {orderRuntime && !onReplayPick && instrument.kind === "option" && guideEvent?.kind === "signal" &&
         guideEvent.arbitration !== "SIDE_CONFLICT" && guideEvent.reason !== "SIDE_CONFLICT" &&
         instrument.instrument_key === guideEvent.instrument_key && instrument.expiry === guideEvent.expiry &&

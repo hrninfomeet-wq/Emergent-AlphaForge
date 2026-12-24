@@ -77,10 +77,12 @@ export function liveView(data, subject, scope, bars, now, prefs, tickFrame, tick
     ? "Some receipts lack a matching candle or price." : signals.length ? "" : "No matching observations." };
 }
 
-export function useLiveOverlay(subject, bars, now, replay, historyCandle) {
+export function useLiveOverlay(subject, bars, now, replay, historyCandle, pair) {
   // An installation can opt new live tiles in. Never start a historical
   // request from that default, or override the user's explicit tile choice.
-  const [choice, setEnabled] = useState(null);
+  const [localChoice, setLocalChoice] = useState(null);
+  const choice = pair ? pair.liveChoice : localChoice;
+  const setEnabled = pair?.setLiveChoice || setLocalChoice;
   const enabled = choice ?? (process.env.REACT_APP_ASTRA_LIVE_DEFAULT === "1" &&
     !!subject && replay?.mode === "live" && !historyCandle);
   const [selected, select] = useState(null);
@@ -100,6 +102,7 @@ export function useLiveOverlay(subject, bars, now, replay, historyCandle) {
   const detail = view.signals.find(row => row.event.id === focus)?.event;
   const toggle = value => { setEnabled(value); select(null); hover(null); hoverChip(null); };
   return { ...view, enabled, toggle, select, hover, hovered, hoverChip, detail, choices, selected, loading, error, refresh,
+    allEvents: data?.events, decisions: data?.decisions, gaps: data?.view_gaps, clock,
     option: subject?.option, session: scope?.session, historical: !!scope?.as_of_ms };
 }
 

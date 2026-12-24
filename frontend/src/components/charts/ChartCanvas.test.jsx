@@ -200,6 +200,62 @@ test("ASTRA Live groups shared points, preserves hover and click IDs, and never 
   expect(chart.unsubscribeClick).toHaveBeenCalledWith(click);
 });
 
+test("paired live keeps opening pins neutral, armed watches hollow and conflicts undirected", async () => {
+  const row = (index, kind, side, id) => ({ time: bars[index].time, price: 100 + index, event: { kind, side, id } });
+  const liveSignals = [
+    row(0, "setup", "CE", "call"), row(0, "setup", "PE", "put"),
+    row(1, "armed", "CE", "watch-call"), row(2, "armed", "PE", "watch-put"),
+    row(3, "invalidated", "CE", "void"),
+    row(4, "signal", "CE", "conflict"), row(4, "signal", "PE", "other"),
+    row(5, "signal", "CE", "confirmed"),
+  ];
+  const onSelectLive = jest.fn(), onHoverLive = jest.fn();
+  await render({ paired: true, liveSignals, onSelectLive, onHoverLive });
+  const markers = createSeriesMarkers.mock.lastCall[1];
+  expect(markers).toMatchObject([
+    { shape: "circle", text: "", id: "astra-live:call" },
+    { size: 0, text: "△", id: "astra-live:watch-call" },
+    { size: 0, text: "▽", id: "astra-live:watch-put" },
+    { size: 0, text: "×" },
+    { shape: "square", text: "" },
+    { shape: "arrowUp", position: "atPriceBottom", text: "" },
+  ]);
+  const chart = mockCharts[0];
+  chart.subscribeClick.mock.lastCall[0]({ hoveredObjectId: markers[0].id });
+  chart.subscribeCrosshairMove.mock.lastCall[0]({ hoveredObjectId: markers[2].id });
+  expect(onSelectLive).toHaveBeenCalledWith(["call", "put"]);
+  expect(onHoverLive).toHaveBeenCalledWith("watch-put");
+});
+
+test("paired PE arrows follow the displayed price and retain tick receipts and dated premium guards", async () => {
+  const instrument = { kind: "option", symbol: "SENSEX", instrument_key: "BSE_FO|456", expiry: "2026-12-17",
+    option_type: "PE", strike: 84000 };
+  const event = { ...instrument, side: "PE", kind: "signal", id: "put", signal_id: "put", premium: 121, stop: 101, target: 175 };
+  const time = bars[3].time, onSelectLive = jest.fn();
+  await render({ paired: true, liveSignals: [{ event, time, price: 84001 }], liveDetail: event });
+  expect(createSeriesMarkers.mock.lastCall[1]).toMatchObject([
+    { shape: "arrowDown", position: "atPriceTop", text: "", price: 84001 },
+  ]);
+  expect(mockCharts[0].series[0].createPriceLine).not.toHaveBeenCalled();
+  const props = { paired: true, instrument, onSelectLive, liveSignals: [{ event, time, price: 121 }],
+    liveLifecycle: [
+      { time, price: 121, event: { kind: "trail", signal_id: "put", id: "trail" } },
+      { time: bars[4].time, price: 175, event: { kind: "target", stage: 1, signal_id: "put", id: "touch" } },
+    ] };
+  await render({ ...props, liveDetail: { ...event, expiry: "2026-12-24" } });
+  const chart = mockCharts.at(-1), series = chart.series[0];
+  expect(series.createPriceLine).not.toHaveBeenCalled();
+  await render({ ...props, liveDetail: event });
+  expect(series.createPriceLine.mock.calls.map(([line]) => line.price)).toEqual([121, 101, 175]);
+  const markers = createSeriesMarkers.mock.lastCall[1];
+  expect(markers).toMatchObject([
+    { shape: "arrowUp", position: "atPriceBottom", text: "", id: "astra-live:put", price: 121 },
+    { text: "T1 touch", id: "astra-step:touch", price: 175 },
+  ]);
+  for (const marker of markers) chart.subscribeClick.mock.lastCall[0]({ hoveredObjectId: marker.id });
+  expect(onSelectLive.mock.calls).toEqual([["put"], ["put"]]);
+});
+
 test("a replay signal and entry sharing a price and candle have one label and both receipt IDs", async () => {
   const point = { time: bars[9].time, price: 109.5 };
   const event = { id: "s", kind: "signal", strategy: "S5", side: "PE", signal_id: "s" };
@@ -431,8 +487,9 @@ test("toolbar activates native Fibonacci and both position projection tools with
 test("focus a paper entry on its actual candle and reject times outside the loaded series", async () => {
   const onRuntime = jest.fn();
   await render({onRuntime});
-  const { focusPaperFill } = onRuntime.mock.calls[0][0];
+  const { focusPaperFill, timeScale } = onRuntime.mock.calls[0][0];
   const scale = mockCharts[0].timeScale();
+  expect(timeScale).toBe(scale);
   scale.timeToIndex.mockReturnValue(32);
   scale.setVisibleLogicalRange.mockClear();
   expect(focusPaperFill((bars[0].time - 1) * 1000)).toBe(false);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { chartTradingApi } from "../../lib/chartTradingApi";
 import { entryPayload, initialTicket } from "../../lib/chartTradingModel";
 
@@ -16,9 +16,9 @@ export default function useChartTrading(instrument, { paired = false } = {}) {
   const [pending, setPending] = useState(null), [busy, setBusy] = useState(false);
   const [instantContext, setInstantContext] = useState(null);
   const raw = response?.scope === scope ? response.data : null;
-  const metadata = paired && raw?.supported && !matchesOrderContract(instrument, raw.contract)
+  const metadata = useMemo(() => paired && raw?.supported && !matchesOrderContract(instrument, raw.contract)
     ? { supported: false, live_available: false, reason: "Order contract does not match the pinned option. Reopen the option chain." }
-    : raw;
+    : raw, [paired, raw, instrument]);
   const instant = instantContext?.scope === scope && instantContext?.mode === mode;
   const context = useRef({ scope, mode, generation: 0 });
   const mutationLock = useRef(false);
