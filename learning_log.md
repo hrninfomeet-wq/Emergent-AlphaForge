@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-24 — Shared ASTRA spot regimes
+
+- Lesson. A responsive label is not an entry edge. Only 146 of 318 expanding held breaks moved favorably after ten minutes. The filter lost ₹247.78 more than S3 alone on the subset without known earlier option gaps.
+- Worked. Freeze one rule, share session and receipt validation, then compare regime labels from truncated and extended tapes. Verify the same accepted dates independently and include zero returns for skipped opportunities. See the [v1 evidence](docs/astra/market-regime-v1.md).
+- Avoid. Promoting a filter because it traded less and lost less overall. Exclude the closing auction even when session bounds include it. Never replace the existing master priority field with an unvalidated research label.
+
 ## 2026-12-24 — S3 premium compression
 
 - Lesson. A feedback rule can look profitable because a short winning cluster both turns it on and pays for its later losses. Without five October puts the rolling control never selected a trade. See the [S3 evidence and replay](docs/astra/s3-adaptation-20261224.md).

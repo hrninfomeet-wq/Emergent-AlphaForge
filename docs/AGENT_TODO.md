@@ -10,6 +10,11 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA · Shared market regime v1 · 24 December 2026
+
+- [x] [Classifier, S3 gate and matched backtest](astra/market-regime-v1.md). The experimental filter lost ₹15,137.61 over 81 priced setups. The apparent improvement disappeared without sessions affected by gaps. Keep v1 descriptive only. No alert, deployment, retention or schedule changes. The full ASTRA suite passed 1,378 tests.
+- [ ] Continue the 28, 29 and 31 December checks below. Any later prospective S3 comparison must preserve first setups and original book clocks. Do not enable this filter on the installed master or tune it against these results.
+
 ### ASTRA · S3 adaptive review · 24 December 2026
 
 - [x] [Reproduced the compression ledger and tested two adaptive controls](astra/s3-adaptation-20261224.md). Both failed the promotion criteria. The rolling control opened only in 2026 Q4 and never admitted a trade when five October puts were left out of its input history. The observer now consumes the first setup even on a quote failure in research source only. No deployment.

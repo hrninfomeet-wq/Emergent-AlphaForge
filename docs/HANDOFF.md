@@ -8,6 +8,11 @@ source of truth; this file says where to look and what will bite you. Rewritten 
 live work board) → the domain doc you need from [§5](#5-where-to-go-deep). Before trusting any number
 the app produces, read [`BACKTEST_INTEGRITY_AUDIT.md`](BACKTEST_INTEGRITY_AUDIT.md).
 
+**2026-12-24 · [Shared spot regime v1](astra/market-regime-v1.md).** Source only.
+The master exposes market context separately from the legacy priority score. S3 compression
+was the first research consumer. Reject the expanding held-break filter for confirmation.
+The installed paired release and scheduled checkpoints are unchanged.
+
 **2026-12-24 · [S3 adaptive review](astra/s3-adaptation-20261224.md).** Keep both tested
 controls in research. See the leave-one-month replays and the first-setup quote correction.
 The installed paired app and scheduled validations are unchanged.
