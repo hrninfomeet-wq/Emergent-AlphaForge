@@ -15,6 +15,11 @@
 - [x] Stage the [two dated observation studies](astra/preopen-study.md). On 23 December the isolated rehearsal matched all 15,600 selected prior minutes and exercised both signal directions for S2 and S6. Earlier full regression recorded 8,142 passes and four expected failures. Final focused run passed 625 checks. React passed 426 checks and Node passed 64. The production client compiled.
 - [ ] After renewing Upstox before 08:45 IST, confirm the actual session master, 24 December expiry, both studies and live feed before 09:15. Check S5 at 09:20:10, S1 at 09:30, S6 constituent prefixes, S2 comparison and ranking from 11:00, VIX at 13:55 and S3/S4 books from 14:00. Keep strict and research results separate.
 
+### Paired Charts · staged 24 December 2026
+
+- [x] [Release candidate 744e301](chart-terminal/paired-workspace.md) on codex/charts-pair. Both Docker images match. The read-only UI is on port 3301. Phase U on port 3000 was left running.
+- [ ] After the 24 December O2 report, check for intervening changes before promoting a matched pair. Keep the outstanding genuine confirmation check. Trading tests used fixtures. No order was sent.
+
 ### ASTRA Phase U · Bid tracking and laptop recovery · 23 December 2026
 
 - [x] [Phase U](astra/phase-u.md) tracks fresh, dated bids after confirmed journal writes. It retains compact outcomes, flags offline intervals and warms eligible local research after wake or a late sign-in. Keep the separate Phase T minute measurements and strict O2 receipts unchanged.

@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-24 — Paired Charts implementation
+
+- Core lesson. Focus selects chart tools. The pinned, verified dated option owns the trade ticket. Never let focus or a reused venue token transfer an Instant preview.
+- Confirmed approach. Start on the installed ASTRA revision. Test delayed previews across unmounts and history. Use the same archived S5 decision to check Journal, both candle markers and Why. At 1440 × 900 the side inspector preserved 650 px on each plot. The final 744e301 run passed 559 frontend tests in 55 suites.
+- Avoid. A stacked inspector reduced plot height. Long data notes broke vertical alignment. A frontend-only production swap would change the O2 browser path and produce a source mismatch. Keep the paired preview on port 3301 and the existing app on port 3000 until the scheduled study is reconciled. Recheck a genuine Phase U receipt separately.
+
 ## 2026-12-23 — ASTRA Phase U
 
 - Core lesson. Track the bid at the first committed confirmation and keep the decision immutable. An unchanged last-trade time can conceal multiple bid changes. A simulated target, reversal and stop with the same quote millisecond survived on both indices. The existing minute path alone cannot recover their order.
