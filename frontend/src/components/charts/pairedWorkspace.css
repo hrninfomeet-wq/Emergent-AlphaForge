@@ -138,6 +138,31 @@ main:has(.paired-terminal[data-markets=false]) [data-testid=market-header] { dis
 .pair-charts .chart-indicator-legend { min-height: 30px; }
 .pair-charts .chart-footer-actions button { font-size: 11px; padding: 3px 7px; }
 .pair-edge { flex: none; }
+.paired-terminal .pair-notices {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #e5bc79;
+  padding: 2px 5px;
+  font-size: 10px;
+  border-radius: 4px;
+  background: #2e271d;
+}
+.pair-inspector:empty { display: none; }
+.pair-inspector { flex: none; max-height: 38dvh; overflow: auto; }
+.pair-inspector:not(:empty) + .pair-panel:not(:has(.ct-dialog)) { display: none; }
+.pair-inspection > section {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: 16px;
+  align-items: start;
+  position: relative;
+  padding-right: 42px;
+}
+.pair-evidence { min-width: 0; }
+.pair-evidence > div:first-child { margin-top: 0; padding-top: 0; border: 0; }
+.pair-inspection button[aria-label="Close ASTRA signal details"] { position: absolute; top: 8px; right: 8px; }
+.paired-terminal .pair-evidence code { font-size: 10px; color: #9eb2d0; }
 .pair-empty {
   display: flex;
   flex-direction: column;

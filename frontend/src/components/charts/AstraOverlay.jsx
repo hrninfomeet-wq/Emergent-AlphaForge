@@ -154,7 +154,8 @@ export function useAstraOverlay(subject, bars, now, replay, historyCandle, pair)
   const [selected, select] = useState(null);
   const [marker, hover] = useState(null);
   const [chip, hoverChip] = useState(null);
-  const hovered = chip ?? marker;
+  // A pinned decision stays open while scanning the paired candles.
+  const hovered = pair ? null : chip ?? marker;
   useEffect(() => {
     if (!enabled) return undefined;
     const refresh = event => {

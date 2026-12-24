@@ -88,7 +88,8 @@ export function useLiveOverlay(subject, bars, now, replay, historyCandle, pair) 
   const [selected, select] = useState(null);
   const [marker, hover] = useState(null);
   const [chip, hoverChip] = useState(null);
-  const hovered = chip ?? marker;
+  // A pinned decision stays open while scanning the paired candles.
+  const hovered = pair ? null : chip ?? marker;
   const [prefs] = useAstraPreferences();
   const scope = enabled && s5Window(subject, now, replay, historyCandle);
   const expired = scope && subject.option && subject.expiry < scope.session;

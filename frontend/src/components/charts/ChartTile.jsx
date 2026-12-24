@@ -73,7 +73,8 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
   const detailsId = useId();
   const compactHeader = paired || maximized || expanded;
   const toolsVisible = tile.drawingToolsVisible ?? !compactHeader;
-  const warningsHidden = tile.warningsHidden === true;
+  const [noticesOpen, setNoticesOpen] = useState(false);
+  const warningsHidden = paired ? !noticesOpen : tile.warningsHidden === true;
   const warningButton = useRef(null);
   const restoreWarningFocus = useRef(false);
 
@@ -85,6 +86,7 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
 
   const toggleWarnings = () => {
     restoreWarningFocus.current = true;
+    if (paired) { setNoticesOpen(value => !value); return; }
     onChange({ warningsHidden: warningsHidden ? undefined : true });
   };
   const analysisSettings = useMemo(() => normalizeAnalysisSettings(tile.analysis) || defaultAnalysisSettings(), [tile.analysis]);
@@ -283,6 +285,9 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
           <span className="chart-instrument-badge">{paired ? (index ? 'OPTION' : 'INDEX') : selected.exchange}</span><div><h2>{paired ? (index ? `${tile.instrument.strike} ${tile.instrument.option_type} · ${tile.instrument.expiry}` : tile.instrument.name) : selected.symbol}</h2><p>{instrumentDescription}</p></div>
         </div>
         <div className="chart-instrument-price"><strong>{headerPrice === null ? '—' : priceText(headerPrice)}</strong>{!historyOnly && (!paired || quote.change != null) && <span aria-label="Session change" title={quote.title} className={quote.change > 0 ? 'chart-positive' : quote.change < 0 ? 'chart-negative' : ''}>{quote.text}</span>}</div>
+        {paired && !historyOnly && warnings.length > 0 && <button type="button" ref={warningButton}
+          className="pair-notices" aria-expanded={!warningsHidden} aria-label={warningsHidden ? "Show data warnings" : "Collapse data warnings"}
+          title={warnings.join(" · ")} onClick={toggleWarnings}><TriangleAlert size={13}/>Data note</button>}
         {historyOnly ? <div className="chart-status chart-replay-badge">{replaying ? 'Bar replay' : 'Historical view'}</div>
           : <div className={`chart-status ${freshness.tone}`} title={paired ? `History source · ${readable(data.source)}` : undefined}><i />{freshness.label}{freshness.age != null && <small>· {Math.floor(freshness.age / 1000)}s</small>}</div>}
       </div>
@@ -359,7 +364,7 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
           <span aria-hidden="true" className="chart-switch-track" />{compactHeader ? 'Patterns' : 'Live pattern analysis'}
         </label>}
         {!compactHeader && <>{patternStatus}{signalDisplay}</>}
-        {!historyOnly && warningsHidden && warnings.length > 0 && <button type="button" className="chart-show-warnings" ref={warningButton} onClick={toggleWarnings}>
+        {!paired && !historyOnly && warningsHidden && warnings.length > 0 && <button type="button" className="chart-show-warnings" ref={warningButton} onClick={toggleWarnings}>
           <TriangleAlert size={13} />Show warnings
         </button>}
         {paired && <>{backgroundControl}{signalDisplay}{patternStatus}{refreshControl}</>}
@@ -404,13 +409,13 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
     {!historyOnly && data.error && <div className="chart-inline-warning" role="status">{data.error}</div>}
     {!historyOnly && !warningsHidden && warnings.length > 0 && <div className="chart-inline-warning chart-warning-banner">
       <span role="status">{warnings.join(' · ')}</span>
-      <button type="button" className="chart-hide-warnings" ref={warningButton} aria-label="Hide warnings" title="Hide warnings" onClick={toggleWarnings}>
+      <button type="button" className="chart-hide-warnings" ref={paired ? undefined : warningButton} aria-label="Hide warnings" title="Hide warnings" onClick={toggleWarnings}>
         <X size={15} />
       </button>
     </div>}
-    {target && live.enabled && <AstraSignalDock statusHost={statusHost} Status={AstraLiveStatus} layer={live}
+    {target && live.enabled && <AstraSignalDock dockHost={pair?.inspector} statusHost={statusHost} Status={AstraLiveStatus} layer={live}
       model={liveCard} visible={!inspectReplay && !pair?.hidden} />}
-    {target && astra.enabled && <AstraSignalDock statusHost={statusHost} Status={AstraStatus} layer={astra}
+    {target && astra.enabled && <AstraSignalDock dockHost={pair?.inspector} statusHost={statusHost} Status={AstraStatus} layer={astra}
       model={replayCard} visible={inspectReplay && !pair?.hidden} replay />}
     <ReversalZoneSummary model={reversalModel} />
     <ChartCanvas paired={paired} reversalModel={reversalModel} chartBackground={chartBackground} showDrawingTools={toolsVisible && !picking && !replaying} showFullscreenControl={false}

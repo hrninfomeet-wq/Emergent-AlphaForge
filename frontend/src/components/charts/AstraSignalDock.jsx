@@ -7,7 +7,7 @@ import { label } from "./astraInspection";
 
 // Keep previews out of chart layout. Only an explicit click/tap/Enter pins a
 // card with interactive links. Pointer movement over the canvas remains free.
-export default function AstraSignalDock({ statusHost, layer, model, Status, visible, replay = false }) {
+export default function AstraSignalDock({ dockHost, statusHost, layer, model, Status, visible, replay = false }) {
   const host = useRef(null);
   const floating = useRef(null);
   const panel = useId();
@@ -16,13 +16,18 @@ export default function AstraSignalDock({ statusHost, layer, model, Status, visi
   const pinned = selected != null && (hovered == null || hovered === selected ||
     (Array.isArray(hovered) && Array.isArray(selected) && hovered.length === selected.length &&
       hovered.every((id, i) => selected[i] === id)));
-  const open = visible && !!(model || choices?.length);
+  const paired = dockHost !== undefined;
+  const open = visible && (!paired || (pinned && dockHost)) && !!(model || choices?.length);
   const close = () => { select(null); hover(null); hoverChip(null); };
   // A chart can occupy one narrow tile or scroll partly off screen. Anchor
   // within the viewport so a clipped tile cannot cut the stop or target off.
-  const portal = host.current?.isConnected && (document.fullscreenElement || document.body);
+  const portal = dockHost || (host.current?.isConnected && (document.fullscreenElement || document.body));
   useLayoutEffect(() => {
     if (!open) return undefined;
+    if (dockHost) {
+      dockHost.scrollIntoView?.({ block: "nearest" });
+      return undefined;
+    }
     const place = () => {
       const rect = host.current.getBoundingClientRect();
       const node = floating.current;
@@ -39,7 +44,7 @@ export default function AstraSignalDock({ statusHost, layer, model, Status, visi
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
     };
-  }, [open, portal]);
+  }, [open, portal, dockHost]);
   useEffect(() => {
     if (!open && selected == null) return undefined;
     const clear = () => { select(null); hover(null); hoverChip(null); };
@@ -77,8 +82,8 @@ export default function AstraSignalDock({ statusHost, layer, model, Status, visi
   return <div ref={host} className="relative">
     {statusHost === undefined ? status : statusHost && createPortal(status, statusHost)}
     {open && renderPanel(<div ref={floating} id={panel} data-testid="astra-inspection" data-pinned={pinned}
-      className={`fixed z-[120] max-h-[min(90dvh,460px)] w-[330px] max-w-[calc(100vw-16px)] overscroll-contain rounded-lg ${pinned ? "overflow-y-auto" : "pointer-events-none overflow-hidden"}`}>
-      {model ? <AstraSignalCard key={model.event.id} model={pinned ? model : { ...model, preview: true, links: [] }}
+      className={paired ? "pair-inspection" : `fixed z-[120] max-h-[min(90dvh,460px)] w-[330px] max-w-[calc(100vw-16px)] overscroll-contain rounded-lg ${pinned ? "overflow-y-auto" : "pointer-events-none overflow-hidden"}`}>
+      {model ? <AstraSignalCard docked={paired} key={model.event.id} model={pinned ? model : { ...model, preview: true, links: [] }}
         onClose={pinned ? close : undefined} /> :
         <div className="space-y-1 rounded-lg border border-slate-600 bg-slate-900 p-3 text-xs text-slate-100">
           <strong>Shared point · {pinned ? "Choose a signal" : "Click the marker to inspect"}</strong>

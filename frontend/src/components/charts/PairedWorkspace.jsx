@@ -33,6 +33,7 @@ export default function PairedWorkspace({ onClassic }) {
   const [panel, setPanel] = useState(null);
   const [toolbar, setToolbar] = useState(null);
   const [footer, setFooter] = useState(null);
+  const [inspector, setInspector] = useState(null);
   const [research, setResearch] = useState(null);
   const [indicators, setIndicators] = useState(null);
   const [timeline] = useState(pairedTimeline);
@@ -228,16 +229,17 @@ export default function PairedWorkspace({ onClassic }) {
             onData={receive} onRuntime={runtime => timeline.attach(pane, runtime)}
             onCrosshair={time => timeline.crosshair(pane, time)} origin={origin} showPositions={showPositions}
             trading={trading} tradingRows={rows}
-            pair={{ toolbar, footer, research, indicators, panel: visiblePanel, toggle, hidden,
+            pair={{ toolbar, footer, inspector, research, indicators, panel: visiblePanel, toggle, hidden,
               option: verified, tradable, historyOnly, replaying: !!(spot?.replaying || premium?.replaying),
               onOpenChain: openChain, onShowSignals: showSignals, liveChoice, setLiveChoice, replayChoice, setReplayChoice }} />
         </div>;
       })}
     </div>
     <div className="pair-edge" ref={setFooter}/>
+    <div ref={setInspector} className="pair-inspector"/>
     {visiblePanel && <section className="pair-panel" aria-label={PANELS[visiblePanel]}>
       <header><h2>{PANELS[visiblePanel]} <span>· {visiblePanel === "trade" ? optionName : focusName}</span></h2>
-        <button type="button" aria-label="Close panel" disabled={locked} onClick={() => setPanel(null)}><X size={16}/></button>
+        <button type="button" aria-label="Close panel" disabled={locked} onClick={() => { setSelectionError(""); setPanel(null); }}><X size={16}/></button>
       </header>
       {visiblePanel === "symbols" && <div className="pair-symbol-panel">
         <div>
