@@ -205,7 +205,7 @@ def _s5_events(s, doc, cutoff):
     return rows, replay["expiry"]
 
 
-def master_decisions(s, events, cutoff):
+def master_decisions(s, events, cutoff, observed=None):
     """Adjudicate the visible-as-of index tape before chart or strategy filters.
 
     S5 can publish before its contemporaries. Keep both original clocks and all
@@ -220,6 +220,7 @@ def master_decisions(s, events, cutoff):
         minute = (event["decision_ms"] - s.at(0)) // MINUTE
         groups.setdefault(minute, []).append(event)
     decisions = []
+    required = {False, True} if local_enabled() else {False}
     for minute, rows in sorted(groups.items()):
         verdict = arbitrate([
             {field: e[field] for field in ("id", "strategy", "side", "contract_key")} for e in rows
@@ -227,9 +228,11 @@ def master_decisions(s, events, cutoff):
         # Explicit per-lane vetoes also survive a missing peer projection.
         if any("SIDE_CONFLICT" in (e.get("arbitration"), e.get("reason")) for e in rows):
             verdict.update(side=None, reason="SIDE_CONFLICT")
+        pending = (observed is not None and verdict["side"] is not None
+                   and not required.issubset(observed.get(minute, set())))
         decisions.append(dict(
             minute=minute, decision_ms=max(e["decision_ms"] for e in rows),
-            reason=verdict["reason"], side=verdict["side"],
+            reason=verdict["reason"], side=None if pending else verdict["side"], pending=pending,
             signal_ids=[v["id"] for v in verdict["candidates"]],
             strategies=sorted({e["strategy"] for e in rows}),
         ))
@@ -244,6 +247,7 @@ def _project(s, cutoff, strict, local, s5):
     if s5:
         diagnostics.s5_prefix(s5, cutoff)
     decisions, coverage, gaps = [], None, []
+    observed = {}
     by_id = {e["id"]: e for e in events}
     for doc, is_local in ((strict, False), (local, True)):
         if not doc:
@@ -268,6 +272,7 @@ def _project(s, cutoff, strict, local, s5):
             result = step["result"]
             if result["decision_ms"] > cutoff:
                 break
+            observed.setdefault(result["minute"], set()).add(is_local)
             diagnostics.observe(result, is_local)
             for name in result.get("view_gaps", []):
                 gaps.append(
@@ -316,7 +321,7 @@ def _project(s, cutoff, strict, local, s5):
         expiry=front,
         as_of_ms=cutoff,
         events=sorted(by_id.values(), key=lambda e: (e["decision_ms"], e["id"])),
-        master_decisions=master_decisions(s, by_id.values(), cutoff),
+        master_decisions=master_decisions(s, by_id.values(), cutoff, observed),
         decisions=decisions,
         view_gaps=gaps,
         coverage=coverage,

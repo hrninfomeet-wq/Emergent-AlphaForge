@@ -43,3 +43,19 @@ def test_master_cannot_count_two_lanes_as_two_strategies_or_revive_a_veto():
         assert group["side"] == (None if reason == "SIDE_CONFLICT" else "CE")
         assert len(group["signal_ids"]) == len(rows)
         assert [group] == live_view.master_decisions(s, rows[::-1], s.at(631))
+
+
+def test_early_s5_waits_for_both_expected_journals_at_the_same_minute(monkeypatch):
+    s = SENSEX
+    e = _event(s, "S5", "CE")
+    monkeypatch.setattr(live_view, "local_enabled", lambda: True)
+    now = e["decision_ms"]
+    observed = {629: {True, False}, 630: {False}}
+    pending, = live_view.master_decisions(s, [e], now, observed)
+    assert pending["pending"] and pending["side"] is None
+    observed[630].add(True)
+    done, = live_view.master_decisions(s, [e], now + 10_000, observed)
+    assert not done["pending"] and done["side"] == "CE"
+    monkeypatch.setattr(live_view, "local_enabled", lambda: False)
+    strict, = live_view.master_decisions(s, [e], now, {630: {False}})
+    assert not strict["pending"] and strict["side"] == "CE"

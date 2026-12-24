@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { optionId } from "../../lib/pairedContract";
 import { resolvePairedReceipts, selectionKey } from "./pairedReceipts";
 import { matchesAstra, useAstraLive, useAstraPreferences } from "../../lib/astraLive";
-import { bidEvidence, conflictedSignals } from "../../lib/astraDecision";
+import { bidEvidence, conflictedSignals, pendingSignals } from "../../lib/astraDecision";
 import { observationSource } from "../../lib/astraVariants";
 import { journalTime } from "../../lib/s5JournalTime";
 import { s5Window } from "./S5Observations";
@@ -38,11 +38,16 @@ export function liveView(data, subject, scope, bars, now, prefs, tickFrame, tick
   const updates = new Map(), lifecycle = [];
   const { rows, activeIds, tickTracking } = bidEvidence(data, through, watchFor, streaming, tickFrame?.as_of_ms);
   const conflicts = conflictedSignals(data, through, activeIds);
+  const pending = pendingSignals(data, through);
   const signals = [], times = new Set(bars.map(b => b.time));
-  let missing = false;
+  let missing = false, waiting = 0;
   for (const raw of data.events) {
     if (raw.decision_ms > through || !matchesAstra(raw, prefs) ||
         (subject.option && !optionMatches(raw, subject))) continue;
+    if (raw.kind === "signal" && pending.has(raw.id) && !conflicts.has(raw.id)) {
+      waiting = Math.max(raw.decision_ms, waiting);
+      continue;
+    }
     const time = Math.floor(raw.decision_ms / step) * step / 1000;
     const value = subject.option ? raw.premium : raw.spot;
     if (!times.has(time) || !price(value)) { missing = true; continue; }
@@ -76,7 +81,10 @@ export function liveView(data, subject, scope, bars, now, prefs, tickFrame, tick
       }
     }
   }
-  return { signals, through, updates, activeIds, tickTracking, lifecycle, message: missing
+  const hold = waiting && !signals.some(row => row.event.kind === "signal" && row.event.decision_ms > waiting);
+  return { signals, through, updates, activeIds, tickTracking, lifecycle,
+    ...(hold ? { rejectedAt: waiting } : {}), message: hold
+      ? (through - waiting <= 60000 ? "Waiting for ASTRA checks" : "Incomplete ASTRA checks") : missing
     ? "Some receipts lack a matching candle or price." : signals.length ? "" : "No matching observations." };
 }
 

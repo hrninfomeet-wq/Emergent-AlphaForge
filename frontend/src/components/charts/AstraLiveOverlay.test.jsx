@@ -40,6 +40,16 @@ const event = { ...params, id: "test:live", signal_id: "test:live", strategy: "S
 const data = { ...params, expiry: session, status: "ENABLED", events: [event], decisions: [], as_of_ms: event.decision_ms };
 const history = { instrument: option, bars: mockBars, timeframe: "1m", candle_time: start / 1000 };
 
+test("partial consensus never promotes a direction but leaves early Watches visible", () => {
+  const watch = { ...event, strategy: "S6", kind: "armed", id: "watch", signal_id: null };
+  const partial = { ...data, events: [watch, event], master_decisions: [
+    { signal_ids: [event.id], decision_ms: event.decision_ms, pending: true }] };
+  const view = liveView(partial, subject(option), params, mockBars, now, preferences());
+  expect(view.signals.map(r => r.event)).toEqual([watch]);
+  expect(view.message).toMatch(/Waiting for ASTRA/);
+  expect(view.rejectedAt).toBe(event.decision_ms);
+});
+
 test("a hidden opposing receipt vetoes the marker and Why at its own decision time only", () => {
   const opposing = { ...event, strategy: "S5", mode: "strict", side: "PE", decision_ms: now,
     instrument_key: "BSE_FO|455", contract_key: "BSE_FO|455|" + session, id: "pe", signal_id: "pe" };

@@ -14,6 +14,16 @@ export const hasGap = (event, gaps, now) => Array.isArray(gaps) && gaps.some(g =
   g?.strategy === event.strategy && g.mode === event.mode &&
   g.decision_ms >= event.decision_ms && g.decision_ms <= now);
 
+export function pendingSignals(data, through) {
+  const ids = new Set();
+  for (const row of Array.isArray(data?.master_decisions) ? data.master_decisions : []) {
+    if (row?.pending !== true || !validMs(row.decision_ms) || row.decision_ms > through ||
+        !Array.isArray(row.signal_ids)) continue;
+    for (const id of row.signal_ids) ids.add(id);
+  }
+  return ids;
+}
+
 // The full index votes before projecting either pane. Older servers lack the
 // master view, so raw contradictions remain vetoes on every client version.
 export function conflictedSignals(data, through, activeIds) {

@@ -133,6 +133,18 @@ test("equivalent strict and local confirmations notify once per cut across refre
     on, seen, stamp + 60000)).toHaveLength(1);
 });
 
+test("partial polls wait for consensus and never announce an early S5 contradiction", () => {
+  const on = preferences({ alerts: true });
+  for (const blocked of [true, false]) {
+    const seen = new Set();
+    const read = (pending, reason) => newSignals([signal], on, seen, stamp, { ...data,
+      master_decisions: [{ reason, decision_ms: stamp, signal_ids: [id], pending }] });
+    expect(read(true, "OBSERVATION_ONLY")).toEqual([]);
+    expect(read(false, blocked ? "SIDE_CONFLICT" : "OBSERVATION_ONLY")).toEqual(blocked ? [] : [signal]);
+    expect(read(false, "OBSERVATION_ONLY")).toEqual([]);
+  }
+});
+
 test("ambiguous, stale, missing, recovered and gapped batches cannot alert", () => {
   const on = preferences({ alerts: true });
   for (const event of [{ ...signal, arbitration: "SIDE_CONFLICT" }, { ...signal, reason: "SIDE_CONFLICT" },

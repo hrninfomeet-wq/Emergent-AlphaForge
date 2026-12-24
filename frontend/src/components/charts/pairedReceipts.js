@@ -25,7 +25,7 @@ export function resolvePairedReceipts(view, local, peer) {
   if (!rejected.size) return view;
   return {
     ...view, message: "S5 receipt mismatch. Check the journal.",
-    rejectedAt: Math.max(...Array.from(rejected, id => visible.get(id).decision_ms)),
+    rejectedAt: Math.max(view.rejectedAt ?? 0, ...Array.from(rejected, id => visible.get(id).decision_ms)),
     signals: view.signals.filter(({ event }) => !rejected.has(event.id)),
     lifecycle: view.lifecycle?.filter(({ event }) => !rejected.has(event.signal_id)),
     updates: view.updates && new Map([...view.updates].filter(([id]) => !rejected.has(id))),
