@@ -10,6 +10,11 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA · Historical review · 24 December 2026
+
+- [x] [Six-strategy replay and previous expiry review](astra/history-20261224.md). Screened 109 dated expiries per index and reconciled 131 baseline setups, 129 priced, plus 25 separate sensitivity results. Local report at `%LOCALAPPDATA%/AlphaForge/astra-history-20261224/report/index.html`. Preserved the raw journals, input supplements and per-day results. No deployment or signal promotion.
+- [ ] For the existing live checks below, prioritize S5 quote eligibility. Keep S3 bid continuity separate from the close test. Attribute follow-on expiry sequence errors to the initial state loss. Evaluate S2 strike coverage and per-contract S3 volume history in research before changing any rule.
+
 ### ASTRA · Adaptive inputs installed · next session Monday 28 December 2026
 
 - [x] [Release record and validation handoff](chart-terminal/astra-adaptive.md). Installed backend and frontend `78e6468` on 24 December after close. Preserved the paired app configuration, enabled adaptive inputs, compared raw dated journals and checked both S5 signal IDs before and after rollout. Kept the prior images.

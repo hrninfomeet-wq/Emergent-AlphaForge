@@ -1,0 +1,40 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ASTRA · Historical review</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f7;color:#162537;font:15px/1.5 system-ui,sans-serif}header{background:#102236;color:#fff;border-top:4px solid #4fd8bf}main,header div{max-width:1200px;margin:auto;padding:24px}h1{font-size:clamp(23px,3.8vw,36px);letter-spacing:-1px;margin:7px 0}h2{font-size:20px;margin:0}p{margin:6px 0 12px}header p{color:#ccdae4;margin:0}small,label{font-size:12px;font-weight:650;letter-spacing:.3px}header small{color:#70e2cc;letter-spacing:1.5px}section{background:white;border:1px solid #dce3e8;border-radius:12px;margin:0 0 18px;padding:19px}select{display:block;min-width:130px;background:white;border:1px solid #acbbc7;padding:8px 12px;border-radius:6px;color:inherit;font:500 14px system-ui;margin-top:4px}.filters{display:flex;gap:12px;flex-wrap:wrap;margin:10px 0 16px}.note{display:grid;grid-template-columns:1fr 1fr;gap:16px}.note article{padding:14px 17px;background:#e6f4ef;border-radius:8px}.note article+article{background:#fff3dc}.scroll{overflow:auto}table{border-spacing:0;width:100%;font-size:14px;white-space:nowrap;font-variant-numeric:tabular-nums}th,td{padding:9px;border-bottom:1px solid #e6ebef;text-align:right}th{font-size:12px;color:#506074;background:#f5f8fb;position:sticky;top:0}td:first-child,th:first-child{text-align:left}tbody tr:hover{background:#eff6fa}.win{color:#006f5d}.loss{color:#ae3631}.muted{color:#53647a;font-size:13px}#entries{max-height:430px}summary{cursor:pointer;font-weight:650}b{font-weight:650}a{color:#135675}#hint{min-height:1.4em}@media(max-width:700px){.note{grid-template-columns:1fr}main,header div{padding:12px}section{padding:12px}}
+</style><header><div><small>ASTRA &nbsp; / &nbsp; RESEARCH ONLY &nbsp; / &nbsp; 24 DEC 2026</small>
+<h1>What survived the historical test?</h1><p>One-lot candle simulations for NIFTY 50 and SENSEX. No confirmed live fills. All times are IST.</p></div></header>
+<main><section><div class="note"><article><b>S5 merits another test</b><br>The recent result was positive on both indices. Earlier data was sparse and loss-making. A ten-minute exit reversed both recent results.</article><article><b>Keep expiry signals in research</b><br>The S3 close trigger never fired. None of the 44 S4 candidates had a usable archived book at its decision cutoff.</article></div>
+<div class="filters">
+<label>Period<select id="period"><option value="recent">Sep – 24 Dec 2026</option><option value="prior">Sep – Nov 2026</option><option value="later">1 – 24 Dec 2026</option><option value="older">Nov 2024 – Aug 2026</option><option value="full">Full expiry history · S3/S4</option></select></label>
+<label>Index<select id="idx"><option value="">Both indices</option><option>NIFTY</option><option>SENSEX</option></select></label>
+<label>Strategy<select id="arm"><option value="">All strategies</option><option>S1</option><option>S2</option><option>S3</option><option>S4</option><option>S5</option><option>S6</option></select></label>
+</div><div class="scroll"><table><thead><tr><th>Strategy · index</th><th>Setups</th><th>Priced</th><th>Wins</th><th>Net ₹</th><th>2 ticks ₹</th><th>10 min ₹</th></tr></thead><tbody id="groups"></tbody></table></div>
+<p class="muted" id="hint"></p><p class="muted">Each setup is evaluated independently. Do not add rows to infer portfolio returns. A dash means no priced outcome. Limited input coverage can suppress setups.</p></section>
+<section><h2>Baseline signal ledger</h2><p id="count" class="muted"></p><div class="scroll" id="entries"><table><thead><tr><th>Session</th><th>Time</th><th>Arm</th><th>Index</th><th>Strike</th><th>Side</th><th>Entry ₹</th><th>Exit ₹</th><th>Fees ₹</th><th>Net ₹</th><th>Exit / issue</th></tr></thead><tbody id="ledger"></tbody></table></div>
+<p class="muted"><a href="signals.csv">All signals and alternative tests</a> &nbsp; · &nbsp; <a href="expiry-checks.csv">Expiry checks by session</a></p></section>
+<section><details open><summary>Execution assumptions and limitations</summary><p>One dated lot at the first complete minute open after a trigger. The baseline applies a ₹0.05 adverse tick per side, ₹20 brokerage per order and the app’s dated cost calculation. Two ticks doubles the price penalty at the same exit time. The ten-minute test caps the holding period at base cost. Stops are evaluated on bars and exit at the following open. There are no partial sales, live queue modelling or portfolio constraints.</p>
+<p>The early S5 study pinned only 17 of 438 NIFTY sessions and 19 of 438 SENSEX sessions. The recent four-month study used 78 regular dates per index. S1 and S2 use sampled chains with some estimated receipt times. S6 uses a fixed five-stock basket. S3 and S4 use reconstructed books and assumed field clocks. The expiry study screened 218 index-expiry dates and had complete opening inputs on 216. S3’s continuous bid-hold branch remains untested on historical candles.</p></details></section></main>
+<script>
+const data=__DATA__,names={S1:"Straddle VWAP",S2:"AVWAP + OI",S3:"Expiry reclaim",S4:"Theta trap",S5:"Premium breakout",S6:"Divergence"};
+const get=id=>document.getElementById(id), money=n=>Number(n).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
+const cell=(s,cls="")=>'<td class="'+cls+'">'+s+'</td>',amount=n=>n===null?cell("—"):cell(money(n),n<0?"loss":"win");
+function render(){
+ const p=get("period").value, idx=get("idx").value,arm=get("arm").value;
+ const bounds={recent:["2026-09-01","2026-12-24"],prior:["2026-09-01","2026-11-30"],later:["2026-12-01","2026-12-24"],older:["2024-11-25","2026-08-31"],full:["2024-11-25","2026-12-24"]}[p];
+ const allowed=p==="full"?["S3","S4"]:p==="older"?["S3","S4","S5"]:Object.keys(names);
+ const a=allowed.filter(s=>!arm||arm===s), symbols=["NIFTY","SENSEX"].filter(i=>!idx||i===idx);
+ const chosen=data.filter(e=>a.includes(e.strategy)&&symbols.includes(e.symbol)&&e.date>=bounds[0]&&e.date<=bounds[1]);
+ const lines=[];
+ for(const s of a)for(const i of symbols){
+ const r=chosen.filter(e=>e.strategy===s&&e.symbol===i), b=r.filter(e=>e.net_inr!=="");
+ const sum=k=>b.length&&b.every(e=>e[k]!=="")?b.reduce((t,e)=>t+Math.round(Number(e[k])*100),0)/100:null;
+ lines.push("<tr>"+cell("<b>"+s+"</b> "+names[s]+" · "+i)+cell(r.length)+cell(b.length)+cell(b.length?b.filter(e=>+e.net_inr>0).length:"—")+amount(sum("net_inr"))+amount(sum("stress_net_inr"))+amount(sum("ten_minute_net_inr"))+"</tr>");
+ }
+ get("groups").innerHTML=lines.join("");
+ get("hint").textContent=!lines.length?"This strategy was outside the selected study. Change the period or select another strategy.":p==="full"?"109 expiry dates per index. One incomplete opening per index.":p==="older"?"Earlier data covers only S3, S4 and S5. Strike coverage is sparse.":"Independent one-lot outcomes after fees. See the ledger below.";
+ get("count").textContent=chosen.length+" reconstructed setups · "+chosen.filter(e=>!e.net_inr).length+" unpriced";
+ get("ledger").innerHTML=chosen.map(e=>"<tr>"+[e.date,e.signal_minute_ist,e.strategy,e.symbol,e.strike,e.side,e.entry_inr||"—",e.exit_inr||"—",e.costs_inr||"—"].map(v=>cell(v)).join("")+amount(e.net_inr||null)+cell(e.outcome)+"</tr>").join("");
+}
+document.querySelectorAll("select").forEach(e=>e.addEventListener("change",render));render();
+</script></html>

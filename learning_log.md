@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-24 — Historical ASTRA decisions and expiry coverage
+
+- Lesson. Count each stage separately. Of 218 expiry sessions, S3 had enough volume history on both legs on only 11. The close variant never fired. Neither that result nor the 44 simulated S4 entries establishes what a live bid would have done.
+- Worked. Replay raw journals separately, use dated contracts, isolate discovery data from later targeted downloads, check both archives at the decision time and reconcile each priced row after costs. See the [dated review](docs/astra/history-20261224.md).
+- Avoid. Holding the 14:00 S3 pair restored six signals but all six lost. Counting 49 follow-on S4 sequence gaps as independent failures obscured the original range veto. Keep the first cause and leave unpriced attempts visible.
+
 ## 2026-12-24 — ASTRA futures coverage and the next cycle
 
 - Lesson. Separate a provider candle, a timely receipt and actual trading activity. On the dated SENSEX future, 344 chart rows included 151 unchanged, explicitly zero-volume minutes. The older observer's ten accepted minutes measure a different property.
