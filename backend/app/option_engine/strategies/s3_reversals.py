@@ -8,6 +8,7 @@ FAILED = "failed_breakout"
 SWEEP = "wick_sweep"
 FAMILIES = (FAILED, SWEEP)
 VERSION = "s3-reversals-v1"
+LOOKBACK = 15
 
 
 def pattern(s, minute, spot, clock):
@@ -45,19 +46,7 @@ def confirm(s, minute, setup, pair, series):
             and ctx["version"] == market_regime.VERSION and ctx["symbol"] == s.symbol
             and ctx["session"] == s.day and ctx["end_ms"] == s.at(minute)
             and ctx["as_of_ms"] == s.at(minute)+GRACE_MS, "WRONG_SETUP")
-    require(set(pair) == set(SIDES) and pair["CE"]["strike_paise"] == pair["PE"]["strike_paise"]
-            and pair["CE"]["lot_size"] == pair["PE"]["lot_size"], "INVALID_PAIR")
-    for name, term in pair.items():
-        token, key = term["instrument_key"], term["contract_key"]
-        require(term["side"] == name and key == token+"|"+s.day
-                and token.startswith(s.study.segment+"|"), "INVALID_PAIR")
-        s3_morning._window(s, minute, series.get(key, []), key, 15, tick=term["tick_paise"])
-    opposite = series[pair["PE" if side == "CE" else "CE"]["contract_key"]]
-    require(opposite[-1]["close"] < opposite[9]["close"], "NO_OPPOSITE_WEAKNESS")
-    chosen = pair[side]
-    key = chosen["contract_key"]
-    floor = s3_morning.premium(s, minute, chosen, series[key][-5:])
-    return dict(setup, contract_key=key, floor_paise=floor)
+    return s3_morning.confirm_pair(s, minute, setup, pair, series)
 
 
 async def observe(cut, seen):

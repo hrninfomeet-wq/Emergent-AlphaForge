@@ -80,7 +80,8 @@ def test_no_second_try_for_an_unpriced_setup(monkeypatch, initial, expected, gap
     monkeypatch.setattr(study.rule, "pattern", lambda *args: dict(side="PE",family=FAILED))
     attempts = []
 
-    def select(db, root, s, m, setup, anchor, terms, paths):
+    def select(db, root, s, m, setup, anchor, terms, paths, model):
+        assert model is study.rule
         attempts.append(m)
         assert anchor["end_ms"] == s.at(m-15)
         if initial and m == M:

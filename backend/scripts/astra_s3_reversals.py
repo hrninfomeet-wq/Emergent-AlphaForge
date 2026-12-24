@@ -22,20 +22,23 @@ from app.option_engine.terms import MissingEvidence, require, stamp
 from scripts import astra_history_expiry as market, astra_history_price as price
 from scripts import astra_s3_compression as pricing
 from scripts.astra_s3_morning import SPLIT, bar
-from scripts.astra_s3_regime import proxy, recorded
+from scripts.astra_s3_regime import recorded
 
 CUTS = range(base.FIRST, base.LAST+1, 5)
 VETOES = {"NO_OPPOSITE_WEAKNESS", "NO_PREMIUM_STRENGTH"}
 LEDGER_SHA = "c81818652a44629f44c5b438cbeb64360c0eadb5c3994f103e6fd3a913e28430"
 
 
-def timed_match(db, s, m, spot):
+def timed_match(db, s, m, spot, width=16):
     """Require all original index bars, including the earlier strike anchor."""
+    require(16 <= width <= 2 * market_regime.WINDOW, "INVALID_RECEIPT_WINDOW")
     docs = list(db.candles_1m.find(dict(instrument=s.symbol,
-        ts={"$gte":s.at(m-16), "$lt":s.at(m)})))
-    anchor = [r for r in recorded(s, docs, m-1) if r["end_ms"] == s.at(m-15)]
-    rows = anchor + recorded(s, docs, m)
-    if len(rows) != 16 or len({row["end_ms"] for row in rows}) != 16:
+        ts={"$gte":s.at(m-width), "$lt":s.at(m)})))
+    first_end = m - width + market_regime.WINDOW
+    rows = recorded(s, docs, first_end)
+    rows.extend(r for r in recorded(s, docs, m) if r["end_ms"] > s.at(first_end))
+    expected = {s.at(i) for i in range(m-width+1, m+1)}
+    if len(rows) != width or {row["end_ms"] for row in rows} != expected:
         return "MISSING_CLOCK"
     for row in rows:
         if not row["end_ms"] <= row["received_ms"] <= row["end_ms"] + GRACE_MS:
@@ -46,7 +49,7 @@ def timed_match(db, s, m, spot):
     return "INDEX_VERIFIED"
 
 
-def first_candidate(db, root, s, m, setup, anchor, terms, paths):
+def first_candidate(db, root, s, m, setup, anchor, terms, paths, model=rule):
     """No post-decision values are passed to the signal rules."""
     pair = base.pin(s, m, anchor, terms, s.at(OPEN))
     series = {}
@@ -57,7 +60,7 @@ def first_candidate(db, root, s, m, setup, anchor, terms, paths):
             paths[key] = price.series(db, root, meta, s)
         path = paths[key]
         series[key] = [bar(s, i+1, key, path[i]) for i in range(m-15, m) if i in path]
-    return pair, rule.confirm(s, m, setup, pair, series)
+    return pair, model.confirm(s, m, setup, pair, series)
 
 
 def warehouse_clocks(db, s, m, keys):
@@ -75,7 +78,7 @@ def warehouse_clocks(db, s, m, keys):
     return len(required & timely)
 
 
-def price_event(db, s, m, spot, pair, candidate, paths):
+def price_event(db, s, m, spot, pair, candidate, paths, width=16):
     t = pair[candidate["side"]]
     path = paths[t["contract_key"]]
     keys = [v["contract_key"] for v in pair.values()]
@@ -84,22 +87,24 @@ def price_event(db, s, m, spot, pair, candidate, paths):
                  level_paise=candidate["level_paise"], activity=candidate["context"]["activity"],
                  structural_stop_paise=candidate["floor_paise"], premium_paise=path[m-1][3],
                  pair_keys=keys, warehouse_timely=warehouse_clocks(db, s, m, keys),
-                 index_versions=timed_match(db, s, m, spot),
+                 index_versions=timed_match(db, s, m, spot, width),
                  books=pricing.archive(db, s, m, pair, candidate))
     return pricing.score(s, event, path)
 
 
-def replay(db, history, s):
+def replay(db, history, s, model=rule):
     require(s.regular, "IRREGULAR_SESSION")
     spot = market.rows(db, s, s.symbol, history)
     root = history / "evaluation"
     terms = list(market.ladder(db, s, root).values())
     paths = {}
     arms = {k:dict(event=None, counts=Counter(), gaps=Counter(), patterns=[])
-            for k in rule.FAMILIES}
+            for k in model.FAMILIES}
     for m in CUTS:
         try:
-            setup = rule.pattern(s, m, proxy(s, m, spot), s.at(m)+GRACE_MS)
+            window = [bar(s, i, s.index_key, spot[i])
+                      for i in range(m-model.LOOKBACK+1, m+1) if i in spot]
+            setup = model.pattern(s, m, window, s.at(m)+GRACE_MS)
         except MissingEvidence as exc:
             for arm in arms.values():
                 if not arm["event"]:
@@ -119,13 +124,13 @@ def replay(db, history, s):
         try:
             require(m-15 in spot, "MISSING_ANCHOR")
             anchor = bar(s, m-15, s.index_key, spot[m-15])
-            pair, candidate = first_candidate(db, root, s, m, setup, anchor, terms, paths)
+            pair, candidate = first_candidate(db, root, s, m, setup, anchor, terms, paths, model)
         except MissingEvidence as exc:
             reason = str(exc)
             arm["counts" if reason in VETOES else "gaps"][reason] += 1
             continue
         # An unpriced path or bad archive book still consumes this arm's first setup.
-        arm["event"] = price_event(db, s, m, spot, pair, candidate, paths)
+        arm["event"] = price_event(db, s, m, spot, pair, candidate, paths, max(16, model.LOOKBACK))
         arm["counts"]["SETUP"] += 1
     return dict(symbol=s.symbol, day=s.day, arms=arms)
 
@@ -143,9 +148,9 @@ def compression_arm(baseline, d):
     return dict(event=ref["event"], gaps=ref["counts"].get("MISSING_BARS", 0))
 
 
-def common_panel(days, baseline):
-    """All three must have known first-opportunity outcomes on the very same dates."""
-    names = (*rule.FAMILIES, "compression")
+def common_panel(days, baseline, model=rule):
+    """All candidates and the baseline must have known outcomes on the same dates."""
+    names = (*model.FAMILIES, "compression")
     totals = {k: dict(trades=0, net=0) for k in names}
     count = 0
     for d in days:
@@ -229,7 +234,7 @@ def score_rows(days, name):
                 spot_first=spot_summary([a["patterns"][0] for a in arms if a["patterns"]]))
 
 
-def report(days, baseline):
+def report(days, baseline, model=rule):
     samples = defaultdict(list)
     for d in days:
         when, symbol = date.fromisoformat(d["day"]), d["symbol"]
@@ -240,13 +245,13 @@ def report(days, baseline):
             samples["no_october"].append(d)
             samples[period+"/no_october"].append(d)
     groups = {}
-    for name in rule.FAMILIES:
+    for name in model.FAMILIES:
         groups[name] = {k:dict(score_rows(v, name), matched=comparison(
             v, name, baseline, draws=10000 if k=="all" else 0)) for k,v in samples.items()}
-    return dict(version=rule.VERSION, regime=market_regime.VERSION, units="paise except basis points",
+    return dict(version=model.VERSION, regime=market_regime.VERSION, units="paise except basis points",
                 split=SPLIT, cuts=len(CUTS)*len(days), baseline_sha256=LEDGER_SHA,
                 observation_only=True, groups=groups,
-                common={k: common_panel(samples[k], baseline) for k in ("all","NIFTY","SENSEX")})
+                common={k: common_panel(samples[k], baseline, model) for k in ("all","NIFTY","SENSEX")})
 
 
 def export(days, folder):
@@ -265,8 +270,8 @@ def export(days, folder):
                                          delay_state=e["delayed"]["state"], delay_net=e["delayed"].get("net")))
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(model=rule, description=__doc__):
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("history", type=Path)
     parser.add_argument("compression", type=Path)
     parser.add_argument("output", type=Path)
@@ -282,13 +287,13 @@ def main():
     days = []
     with MongoClient("mongodb://127.0.0.1:27017", retryWrites=False, serverSelectionTimeoutMS=3000) as client:
         for day, symbol in sorted(dates):
-            days.append(replay(client.alphaforge, args.history, Session(symbol, day)))
+            days.append(replay(client.alphaforge, args.history, Session(symbol, day), model))
             if len(days) % 20 == 0:
                 market.write(args.output/"days.json", days)
                 print(len(days), "sessions", flush=True)
     market.write(args.output/"days.json", days)
     export(days, args.output)
-    results = report(days, baseline)
+    results = report(days, baseline, model)
     market.write(args.output/"summary.json", results)
     for name, groups in results["groups"].items():
         for key in ("all", "NIFTY", "SENSEX", "earlier", "later"):

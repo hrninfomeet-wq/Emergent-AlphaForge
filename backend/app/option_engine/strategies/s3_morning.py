@@ -4,7 +4,7 @@ The two directions after a pullback are separate research hypotheses. A historic
 setup is never routed through the live book gate or reported as an executable fill.
 """
 
-from ..config import GRACE_MS, OPEN
+from ..config import GRACE_MS, OPEN, SIDES
 from ..terms import require, stamp
 from . import expiry
 
@@ -79,6 +79,25 @@ def premium(s, minute, term, bars):
     require(close > bars[0]["open"] and 3 * close * sum(r["volume"] for r in bars) > turnover,
             "NO_PREMIUM_STRENGTH")
     return ((4 * close + 5 * tick - 1) // (5 * tick)) * tick
+
+
+def confirm_pair(s, minute, setup, pair, series):
+    """Shared midday check on 15 traded minutes of both pinned legs."""
+    side = setup["side"]
+    require(side in SIDES, "INVALID_PAIR")
+    require(set(pair) == set(SIDES) and pair["CE"]["strike_paise"] == pair["PE"]["strike_paise"]
+            and pair["CE"]["lot_size"] == pair["PE"]["lot_size"], "INVALID_PAIR")
+    for name, term in pair.items():
+        token, key = term["instrument_key"], term["contract_key"]
+        require(term["side"] == name and key == token+"|"+s.day
+                and token.startswith(s.study.segment+"|"), "INVALID_PAIR")
+        _window(s, minute, series.get(key, []), key, 15, tick=term["tick_paise"])
+    opposite = series[pair["PE" if side == "CE" else "CE"]["contract_key"]]
+    require(opposite[-1]["close"] < opposite[9]["close"], "NO_OPPOSITE_WEAKNESS")
+    chosen = pair[side]
+    key = chosen["contract_key"]
+    floor = premium(s, minute, chosen, series[key][-5:])
+    return dict(setup, contract_key=key, floor_paise=floor)
 
 
 def gate(term, floor, book, cut):
