@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-24 — Paired ASTRA and S5 reconciliation
+
+- Lesson. A filtered list is insufficient for deciding whether another layer may draw a signal. The paired canvas now has one owner when ASTRA Live is enabled.
+- Confirmed approach. Reproduce hidden, delayed and conflicting observations in the actual chart component. Preserve standalone S5 detail while matching receipt identity, suppressing disputed lifecycle marks and checking both real marker targets. The final isolated run passed all 576 frontend tests.
+- Avoid. A new callback on every quote can detach marker listeners. A blanket conflict warning can mask unrelated valid signals. Check that a failure to refresh cannot erase a known disagreement.
+
 ## 2026-12-24 — Paired Charts rollout
 
 - Lesson. Check the latest cutoff of every tracked option before a future restart. The expiry report and the headline feed had closed while NIFTY still had an observer through 15:45.

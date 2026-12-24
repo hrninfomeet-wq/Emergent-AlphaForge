@@ -2,6 +2,10 @@
 
 All notable changes to AlphaForge Trading Lab.
 
+## Development · ASTRA and S5 observations
+
+- On codex/astra-paired-receipts only, paired Live controls the visible S5 markers and inspection. Invalid receipt identities are suppressed. The separate S5 journal remains available. [Scope and checks](docs/chart-terminal/phase-2.md).
+
 ## 2026-12-24 · Paired Charts · local installation
 
 - Installed the paired index and exact dated option workspace with synchronized charts, compact ASTRA observations, Why and a Classic layout switch. See the [release record](docs/chart-terminal/phase-2.md) for verification and limitations. Strategy eligibility and broker code are unchanged.

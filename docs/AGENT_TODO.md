@@ -13,14 +13,15 @@
 ### ASTRA · SENSEX pre-open studies · 24 December 2026
 
 - [x] Stage the [two dated observation studies](astra/preopen-study.md). On 23 December the isolated rehearsal matched all 15,600 selected prior minutes and exercised both signal directions for S2 and S6. Earlier full regression recorded 8,142 passes and four expected failures. Final focused run passed 625 checks. React passed 426 checks and Node passed 64. The production client compiled.
-- [ ] After renewing Upstox before 08:45 IST, confirm the actual session master, 24 December expiry, both studies and live feed before 09:15. Check S5 at 09:20:10, S1 at 09:30, S6 constituent prefixes, S2 comparison and ranking from 11:00, VIX at 13:55 and S3/S4 books from 14:00. Keep strict and research results separate.
+- [x] [Closing report](chart-terminal/phase-2-close.md) completed with gaps. The first saved monitor check was after the open. Early login time and full coverage were not established. Original checklist follows. After renewing Upstox before 08:45 IST, confirm the actual session master, 24 December expiry, both studies and live feed before 09:15. Check S5 at 09:20:10, S1 at 09:30, S6 constituent prefixes, S2 comparison and ranking from 11:00, VIX at 13:55 and S3/S4 books from 14:00. Keep strict and research results separate.
 
-### Paired Charts · staged 24 December 2026
+### Paired Charts · local release and separate development · 24 December 2026
 
 - [x] [Release candidate 744e301](chart-terminal/paired-workspace.md) on codex/charts-pair. Both Docker images match. The read-only UI is on port 3301. Phase U on port 3000 was left running.
 - [x] [Phase 2 readiness](chart-terminal/phase-2.md). A genuine 09:46 SENSEX S5 decision matched across Journal, spot, option and stored bids. Both paired markers and Why resolved to its ID in an isolated browser. Both dry runs stayed within the two app services. Trading controls were tested with fixtures.
 - [x] 24 December O2 and Phase U reconciled with input gaps. Installed 744e301 at 15:43 IST and verified both indices, paired markers, Journal and release settings. NIFTY closed at 15:45 with seven recorded gaps. Flattrade reported HTTP 401. Upstox remained authenticated. No broker actions.
-- [ ] Isolate the first ASTRA and S5 resolver with tests. Keep this change outside the installed pair.
+- [x] First paired ASTRA and S5 resolver tested separately in 6cd18ba on codex/astra-paired-receipts. No changes to the installed 744e301. The development checkout is Emergent-AlphaForge-astra-receipts. React passed 576 tests and Node passed 65. Both index and option checks passed on isolated browser pages.
+- [ ] Investigate missing futures and minute inputs, S5 rate limits and the difference between feed shutdown and individual option cutoffs. Keep strategy qualification and deployment review separate.
 
 ### ASTRA Phase U · Bid tracking and laptop recovery · 23 December 2026
 
