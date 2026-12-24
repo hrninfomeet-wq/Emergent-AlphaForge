@@ -1,5 +1,6 @@
 """Read-only expiry compression research. No live router integration."""
 
+from .. import market_regime
 from ..config import GRACE_MS, SIDES
 from ..terms import require
 from . import expiry, s3_morning
@@ -68,7 +69,25 @@ def gate(pair, books, candidate, cut):
             expiry._book(term, books.get(key), cut)
 
 
-async def observe(cut, seen):
+def regime_check(s, minute, side, spot, clock):
+    """One frozen S3 hypothesis. Use only the data known at this specific cut."""
+    require(s.regular and FIRST <= minute <= LAST and minute % 5 == 0
+            and clock == s.at(minute) + GRACE_MS and side in SIDES, "INVALID_REGIME_CUT")
+    context = market_regime.classify(s, spot, minute, clock)
+    if context["structure"] == "UNKNOWN":
+        reason = context["reason"]
+    elif context["structure"] != "HELD_BREAK":
+        reason = context["structure"]
+    elif context["break_direction"] != ("UP" if side == "CE" else "DOWN"):
+        reason = "OPPOSING_BREAK"
+    elif context["activity"] != "EXPANDING":
+        reason = "NO_RANGE_EXPANSION"
+    else:
+        reason = "ALIGNED_EXPANSION"
+    return dict(context=context, eligible=reason == "ALIGNED_EXPANSION", reason=reason)
+
+
+async def observe(cut, seen, *, require_regime=False):
     """Consume the first setup even if the quote check fails, like the historical study."""
     from .. import expiry_data
     from ..market_inputs import MinuteSeries
@@ -93,9 +112,12 @@ async def observe(cut, seen):
     if (s.symbol, s.day) in seen:
         return None
     seen.add((s.symbol, s.day))
+    assessment = regime_check(s, m, side, spot, cut.now)
+    if require_regime:
+        require(assessment["eligible"], assessment["reason"])
     terms = [dict(t, expiry=s.day) for t in pair.values()]
     ticks = await expiry_data._ticks(cut, {t["instrument_key"] for t in terms}, cut.now)
     books = expiry_data._books(terms, ticks)
     gate(pair, books, result, cut.now)
-    return dict(result, minute=m, ask_paise=books[result["contract_key"]]["ask_paise"],
+    return dict(result, minute=m, regime=assessment, ask_paise=books[result["contract_key"]]["ask_paise"],
                 horizon_minutes=HORIZON, observation_only=True)

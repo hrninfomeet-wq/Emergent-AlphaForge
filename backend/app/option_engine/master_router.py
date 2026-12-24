@@ -1,48 +1,12 @@
 """Read-only projection over a verified live_view. No new signals, fills or persisted state."""
 
-from .config import GRACE_MS, MINUTE, OPEN, REFERENCE
+from .config import MINUTE, OPEN, REFERENCE
+from .market_regime import master_view as _regime
 from .diagnostics import category
 from .local_fields import MODE, NAMES
 from .policy import PRIORITY, WINDOWS
 from .preopen_study import DAILY_CASH, valid_variant
 from .terms import paise, stamp
-
-
-def _regime(s, bars, minute, clock):
-    """Describe a closed 15-minute window. Neither impute gaps nor infer VIX or breadth."""
-    end = s.at(minute)
-    by_end = {}
-    for bar in bars or ():
-        if not isinstance(bar, dict):
-            continue
-        t = stamp(bar.get("end_ms"))
-        if not s.at(OPEN) < t <= end or (end - t) % MINUTE:
-            continue
-        prices = [stamp(bar.get(field)) for field in ("open", "high", "low", "close")]
-        start, high, low, close = prices
-        valid = (bar.get("key") == s.index_key and bar.get("final") is True
-                 and t <= stamp(bar.get("received_ms")) <= min(clock, t + GRACE_MS)
-                 and 0 < low <= min(start, close) <= max(start, close) <= high)
-        by_end[t] = prices if valid and t not in by_end else None
-
-    result = dict(state="UNKNOWN")
-    opening = [by_end.get(s.at(m)) for m in range(OPEN + 1, REFERENCE + 1)]
-    if all(opening):
-        result.update(opening_high_paise=max(b[1] for b in opening), opening_low_paise=min(b[2] for b in opening))
-    window = [by_end.get(end - i * MINUTE) for i in reversed(range(15))]
-    if not all(window):
-        return result
-    first, mid, last = window[0][0], window[-6][3], window[-1][3]
-    span = max(b[1] for b in window) - min(b[2] for b in window)
-    moves = [abs(b[3] / a[3] - 1) for a, b in zip(window, window[1:])]
-    state = "TREND_UP" if first < mid < last else "TREND_DOWN" if first > mid > last else "RANGE"
-    result.update(state=state, end_ms=end, range_bps=round(10_000 * span / first, 2),
-                  mean_move_bps=round(10_000 * sum(moves) / len(moves), 2),
-                  change_bps=round(10_000 * (last - first) / first, 2))
-    if all(opening):
-        result["opening_range"] = ("ABOVE" if last > result["opening_high_paise"] else
-                                   "BELOW" if last < result["opening_low_paise"] else "INSIDE")
-    return result
 
 
 def _lane(row):

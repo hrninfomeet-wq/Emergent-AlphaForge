@@ -135,8 +135,13 @@ async def test_only_one_observation_on_session(monkeypatch, first_book):
         return
     got = await rule.observe(cut, seen)
     assert got["observation_only"] and got["contract_key"] == PAIR["CE"]["contract_key"]
+    assert got["regime"]["reason"] == "INITIAL_BREAK"
     assert got["horizon_minutes"] == 10
     assert await rule.observe(cut, seen) is None
+    challenger = set()
+    with pytest.raises(MissingEvidence, match="INITIAL_BREAK"):
+        await rule.observe(cut, challenger, require_regime=True)
+    assert await rule.observe(cut, challenger, require_regime=True) is None
 
 
 def test_ten_minute_horizon_and_delay():
