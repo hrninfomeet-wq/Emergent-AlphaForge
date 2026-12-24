@@ -172,15 +172,15 @@ class MarketCut:
     async def spot_bars(self):
         if "spot" in self.cache:
             return self.cache["spot"]
-        from .market_inputs import prefixes
+        from .market_inputs import MinuteSeries
 
         s = self.s
-        observed = await prefixes(self, [s.index_key])
-        if observed:
-            self.cache["spot"] = observed[s.index_key]
+        series = await MinuteSeries.read(self, [s.index_key])
+        if not series.missing:
+            self.cache["spot"] = series.complete()[s.index_key]
             return self.cache["spot"]
         try:
-            return await self._warehouse_spot()
+            return await self._warehouse_spot(series)
         except MissingEvidence:
             from .recovery_inputs import warm
 
@@ -190,25 +190,28 @@ class MarketCut:
             self.cache["spot"] = recovered[s.index_key]
             return self.cache["spot"]
 
-    async def _warehouse_spot(self):
+    async def _warehouse_spot(self, series):
         s = self.s
         query = {"instrument": s.symbol, "ts": {"$gte": s.at(OPEN), "$lt": self.end}}
         rows = await self.db.candles_1m.find(query).sort("ts", 1).to_list(length=self.minute - OPEN + 1)
-        require(len(rows) == self.minute - OPEN, "INCOMPLETE_SPOT_PREFIX")
-        bars = []
-        for i, row in enumerate(rows):
-            start = s.at(OPEN + i)
+        require(len(rows) <= self.minute - OPEN, "INVALID_SPOT_PREFIX")
+        for row in rows:
+            start = stamp(row.get("ts"))
+            if not series.uncovered(s.index_key, start):
+                continue
             end = start + MINUTE
             bar = asof_candle(row, end + GRACE_MS)
             require(
                 bar
                 and bar.get("instrument") == s.symbol
                 and stamp(bar.get("ts")) == start
-                and stamp(bar.get("bar_end_ts", end)) == stamp(bar.get("bar_end_ms", end)) == end
+                and stamp(row.get("bar_end_ts", end)) == stamp(bar.get("bar_end_ms", end)) == end
                 and end <= stamp(bar.get("available_ms")) <= end + GRACE_MS,
                 "INVALID_SPOT_PREFIX",
             )
-            bars.append(_minute(s.index_key, bar, end, stamp(bar["available_ms"])))
+            series.add(_minute(s.index_key, bar, end, stamp(bar["available_ms"])))
+        bars = series.complete().get(s.index_key)
+        require(bars, "INCOMPLETE_SPOT_PREFIX")
         self.cache["spot"] = bars
         return bars
 
@@ -220,31 +223,30 @@ class MarketCut:
             OPEN <= start < self.minute and len(keys) <= 16 and set(keys) <= terms.keys(),
             "WRONG_OPTION_SCOPE",
         )
-        from .market_inputs import prefixes
+        from .market_inputs import MinuteSeries
 
-        observed = await prefixes(self, keys, start)
-        keys = [key for key in keys if key not in observed]
+        series = await MinuteSeries.read(self, keys, start)
+        keys = series.missing
         if not keys:
-            return observed
+            return series.complete()
         n = self.minute - start
-        result = {k: [] for k in keys}
         query = {"contract_key": {"$in": list(keys)}, "ts": {"$gte": self.s.at(start), "$lt": self.end}}
-        limit = n * len(result)
+        limit = n * len(keys)
         docs = await self.db.options_1m.find(query).sort("ts", 1).to_list(length=limit + 1)
         require(len(docs) <= limit, "AMBIGUOUS_OPTION_MINUTE")
         for row in docs:
             key = row["contract_key"]
-            if key not in result:
+            ts = stamp(row.get("ts"))
+            if not series.uncovered(key, ts):
                 continue
-            ts = self.s.at(start + len(result[key]))
             try:
                 receipt = option_bar(self.s, terms[key], row, ts, ts + MINUTE + GRACE_MS)
                 bar = _minute(key, row, ts + MINUTE, receipt["received_ms"])
                 require(int(row["volume"]) == row["volume"], "INVALID_OPTION_VOLUME")
-                result[key].append(dict(bar, volume=int(row["volume"])))
+                series.add(dict(bar, volume=int(row["volume"])))
             except MissingEvidence:
-                result.pop(key)
-        observed.update({k: rows for k, rows in result.items() if len(rows) == n})
+                continue
+        observed = series.complete()
         if start == OPEN:
             from .recovery_inputs import warm
 

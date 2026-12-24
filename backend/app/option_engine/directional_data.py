@@ -91,21 +91,23 @@ def _minute(key, end, row, received):
 
 async def _support_bars(cut, keys):
     """One indexed read for the dated front future and optional cash constituents."""
-    from .market_inputs import prefixes
+    from .market_inputs import MinuteSeries
 
-    observed = await prefixes(cut, keys)
-    keys = [key for key in keys if key not in observed]
+    series = await MinuteSeries.read(cut, keys)
+    keys = series.missing
     if not keys:
-        return observed
+        return series.complete()
     start = cut.s.at(OPEN)
     query = {"instrument": {"$in": keys}, "ts": {"$gte": start, "$lt": cut.end}}
     limit = len(keys) * (cut.minute - OPEN)
     docs = await cut.db.candles_1m.find(query).sort("ts", 1).to_list(length=limit + 1)
     require(len(docs) <= limit, "AMBIGUOUS_SUPPORT_BARS")
-    bars = {k: [] for k in keys}
     for doc in docs:
         key = doc["instrument"]
-        end = start + (len(bars[key]) + 1) * MINUTE
+        ts = stamp(doc.get("ts"))
+        if not series.uncovered(key, ts):
+            continue
+        end = ts + MINUTE
         deadline = min(end + GRACE_MS, cut.now)
         bar = asof_candle(doc, deadline)
         # A later revision's volume metadata cannot describe a prior version.
@@ -114,14 +116,19 @@ async def _support_bars(cut, keys):
             mode = doc.get("volume_mode", mode)
         if (
             not bar
+            or bar.get("instrument") != key
             or stamp(bar.get("ts")) != end - MINUTE
             or stamp(bar.get("available_ms")) < end
+            or stamp(doc.get("bar_end_ts", end)) != end
             or stamp(bar.get("bar_end_ms", end)) != end
             or mode != "minute_delta"
         ):
             continue
-        bars[key].append(_minute(key, end, bar, stamp(bar["available_ms"])))
-    observed.update({k: rows for k, rows in bars.items() if len(rows) == cut.minute - OPEN})
+        candidate = _minute(key, end, bar, stamp(bar["available_ms"]))
+        if (candidate["volume"] and 0 < candidate["low"] <= min(candidate["open"], candidate["close"])
+                <= max(candidate["open"], candidate["close"]) <= candidate["high"]):
+            series.add(candidate)
+    observed = series.complete()
     observed.update(await recovery_inputs.warm(cut, [k for k in keys if k not in observed]))
     return observed
 

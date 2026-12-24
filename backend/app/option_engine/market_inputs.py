@@ -293,7 +293,7 @@ async def capture_once(db, day, minute, *, reader=None, clock=now_ms, sleep=asyn
                 break
             require(clock() < limit - 750 and market_inputs(), "S5_CAPTURE_PENDING")
             await sleep(0.15)
-    async with admission(db, limit, clock, sleep, allowed=market_inputs) as (started, left):
+    async with admission(db, limit, clock, sleep, allowed=market_inputs, wait_for_cooldown=True) as (started, left):
         require(started >= end + SLOT_MS, "INPUT_SLOT_MISSED")
         raw = await asyncio.wait_for((reader or MarketData()).previous(keys), min(3, left))
         received = clock()
@@ -364,7 +364,7 @@ async def run_fields(db):
 
 
 async def prefixes(cut, keys, start=OPEN, *, previous=None, close=None, sparse=False):
-    """Strict reads require a complete series. Only restart planning requests individual receipts."""
+    """Only current-session assembly and restart planning may read individual receipts."""
     if not market_inputs() or not keys:
         return {}
     s, stop = (previous, close) if previous else (cut.s, cut.minute)
@@ -441,3 +441,39 @@ async def prefixes(cut, keys, start=OPEN, *, previous=None, close=None, sparse=F
         else:
             result[key] = rows
     return result
+
+
+class MinuteSeries:
+    """Keep sealed I1 receipts. Fill only uncovered whole minutes from a timed second source."""
+
+    @classmethod
+    async def read(cls, cut, keys, start=OPEN):
+        rows = await prefixes(cut, keys, start, sparse=True)
+        return cls(cut, keys, start, rows)
+
+    def __init__(self, cut, keys, start, rows):
+        self.first = cut.s.at(start)
+        self.end = cut.end
+        self.size = cut.minute - start
+        self.slots = {k: {r["end_ms"]: r for r in rows.get(k, ())} for k in keys}
+        self.missing = [k for k, slots in self.slots.items() if len(slots) != self.size]
+        self.seen = set()
+        self.ambiguous = set()
+
+    def uncovered(self, key, ts):
+        if key not in self.slots or not (self.first <= ts < self.end) or (ts - self.first) % MINUTE:
+            return False
+        if (key, ts) in self.seen:
+            self.ambiguous.add(key)
+            return False
+        if ts + MINUTE in self.slots[key]:
+            return False
+        self.seen.add((key, ts))
+        return True
+
+    def add(self, bar):
+        self.slots[bar["key"]][bar["end_ms"]] = bar
+
+    def complete(self):
+        return {k: [slots[end] for end in sorted(slots)] for k, slots in self.slots.items()
+                if k not in self.ambiguous and len(slots) == self.size}
