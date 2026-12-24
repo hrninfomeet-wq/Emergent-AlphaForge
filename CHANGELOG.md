@@ -2,6 +2,11 @@
 
 All notable changes to AlphaForge Trading Lab.
 
+## 2026-12-24 · Paired Charts · S5 data continuity
+
+- Installed `2812f1ed` on both app services. Added recovery from a verified same-minute option pair and timely spot after specified S5 capture failures. Original failures remain visible in the audit.
+- Added the [observation-only S4 expiry checker and S3 backtests](docs/astra/continuity-20261224.md). The new candidates do not publish calls or change order handling. Forward research files use the existing 56-day retention task.
+
 ## Development · ASTRA and S5 observations
 
 - On codex/astra-paired-receipts only, paired Live controls the visible S5 markers and inspection. Invalid receipt identities are suppressed. The separate S5 journal remains available. [Scope and checks](docs/chart-terminal/phase-2.md).

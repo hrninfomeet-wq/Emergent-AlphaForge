@@ -10,6 +10,12 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA · S5 continuity and S4 expiry observations · 24 December 2026
+
+- [x] [Deployment, backtests and review instructions](astra/continuity-20261224.md). Paired apps serve `2812f1ed`. Sealed alternate S5 option pairs require timely index evidence. All original quote-aware replays matched. No S3 candidate passed the full-period test. Keep the three alternatives outside live calls.
+- [ ] **Monday 28 December**. Use the existing all-strategy checkpoints. Check both indices' `journals.s5_continuity` primary failures, recovered sources and skipped reasons. Verify restored signals have the original pin and receipt clocks. If no failures occur, leave recovery effectiveness unmeasured. Also check S2 reserve coverage.
+- [ ] **Tuesday 29 December NIFTY and Thursday 31 December SENSEX**. Both one-day Windows tasks are registered. Separate thread reviews are scheduled at 08:12, 13:12 and 15:12 IST. Check actual expiry and quote coverage. Report gap vs veto vs no setup and the ten-minute S4 rejection result using the dated instructions above. Do not promote.
+
 ### ASTRA · Live input coverage deployed · 24 December 2026
 
 - [x] [Change review, historical results, risks and reproduction](astra/live-study-20261224.md). Installed `2bd7a8e1` for both app services. Paired journals and signals matched after rollout. S2 now attempts a bounded prior-history reserve. The S3 and S4 challengers remain isolated research code. S5 thresholds and capture rules remain unchanged.

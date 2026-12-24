@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-24 — S5 continuity and expiry checks
+
+- Lesson. A missing primary spot row can reflect a failed combined request. Both indices had timely warehouse spot on all 95 blocked minutes each. A usable paired option receipt remained for only 15 NIFTY minutes in the conditional drill.
+- Worked. Preserve the failed batch, verify a single independent paired receipt at its original cutoff and compare the signal IDs through replay. Count actual recoveries separately in the next session. The [verified rollout and schedule](docs/astra/continuity-20261224.md) include S4 exit observations beyond the last decision time.
+- Avoid. Calling absent expired evidence a proven outage or fresh candles a guaranteed fill. The S3 compression test gained ₹8,351.06 in the later sample and lost ₹16,390.19 overall. Stop selection here and keep all three alternatives in research.
+
 ## 2026-12-24 — ASTRA live inputs and historical challenge
 
 - Lesson. Better input coverage can expose a weak rule. S2 reached 229 post-warm-up evaluations versus 140 before, while the extra candidate lost ₹673.24. S3 reached 29 volume-ready sessions versus 11 and lost on each simplified trigger.
