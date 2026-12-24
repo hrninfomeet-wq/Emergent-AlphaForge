@@ -364,7 +364,7 @@ def _reclaim(cut, key, days, tick):
             require(rows and spec.open_min == OPEN and spec.expected_candles == spec.close_min - OPEN
                     and spec.expected_candles % 5 == 0, "ANCHOR_INCOMPLETE")
             if cut.frame["cycle"].get("variant") == study.CYCLE:
-                session_bars = study.prior_bars(cut, day, rows)
+                session_bars = study.prior_bars(cut, day, rows, key=key)
             else:
                 session_bars = _bars(Session(cut.s.symbol, day), rows, key, spec.close_min, cut.cut)
         previous = None

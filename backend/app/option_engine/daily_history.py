@@ -15,6 +15,11 @@ from .terms import MissingEvidence, paise, require, stamp
 # fromisoformat silently truncates sub-microsecond fractions. Check exact minute boundaries first.
 _ISO_MINUTE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:00(?:\.0+)?(?:Z|[+-]\d\d:?\d\d)")
 
+# Only definite absence/conflict in the individual series can be isolated.
+# Service, identity, clock and authentication faults retain the daily retry path.
+LEG_GAPS = frozenset({"INCOMPLETE_PRIOR_SESSION", "EMPTY_PRIOR_SESSION", "CONFLICTING_PRIOR_BAR",
+                      "BAD_PRIOR_BAR", "WRONG_PRIOR_MINUTE"})
+
 
 def _sessions(s, expiry, days):
     require(
@@ -195,3 +200,24 @@ async def history(db, s, book, days, terms, reader, clock):
         raise
     except (KeyError, TypeError, ValueError, AttributeError, ArithmeticError) as exc:
         raise MissingEvidence("INVALID_HISTORY_RESPONSE") from exc
+
+
+async def available(db, s, book, days, terms, reader, clock):
+    """Preserve complete contracts only. Never join different tokens or pad missing minutes."""
+    _identity(s, book, terms)
+    complete, totals, missing = {}, {}, {}
+    for term in terms:
+        try:
+            contracts, counts = await history(db, s, book, days, [term], reader, clock)
+        except MissingEvidence as exc:
+            if str(exc) not in LEG_GAPS:
+                raise
+            missing[term["contract_key"]] = str(exc)
+            continue
+        complete.update(contracts)
+        for name, value in counts.items():
+            totals[name] = value if name == "archived_ms" else totals.get(name, 0) + value
+    require(complete, "INCOMPLETE_PRIOR_SESSION")
+    if missing:
+        totals["missing_histories"] = missing
+    return complete, totals

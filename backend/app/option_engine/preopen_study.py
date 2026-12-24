@@ -126,16 +126,23 @@ def freeze(s, book, cycle, days, payload):
     return history
 
 
-def prior_bars(cut, day, info):
+def prior_bars(cut, day, info, *, key=None):
     """Rebuild exact VWAP ratios. A whole empty interval breaks crossing continuity."""
     session = Session(cut.s.symbol, day)
     spec = session_spec(day, OPTIONS, index_expiry=cut.expiry)
     cycle = cut.frame["cycle"]
     published = stamp(cycle["provenance"]["published_ms"])
+    reserve = cycle.get("reserve", {})
+    received = stamp(cycle["provenance"]["received_ms"])
+    known = stamp(cycle["known_ms"])
+    if key in reserve.get("keys", ()):
+        require(key not in cycle["provenance"]["keys"] and 0 < published <= received <= known
+                <= stamp(reserve["known_ms"]) < cut.s.at(OPEN), "INVALID_FROZEN_HISTORY")
+        published = received = known = stamp(reserve["known_ms"])
     require(
         cut.local and cycle.get("variant") == CYCLE and day < cut.s.day
         and session.at(spec.close_min) <= stamp(info["downloaded_ms"]) <= published
-        <= stamp(cycle["provenance"]["received_ms"]) <= stamp(cycle["known_ms"]) <= cut.s.at(OPEN)
+        <= received <= known <= cut.s.at(OPEN)
         and len(info["groups"]) * 5 == spec.expected_candles,
         "INVALID_FROZEN_HISTORY",
     )

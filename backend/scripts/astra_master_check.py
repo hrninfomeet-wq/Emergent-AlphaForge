@@ -403,7 +403,17 @@ def support(db, s, minute, expiry, now_ms):
     manifest = db.astra_directional_manifest.find_one(
         dict(scope, _id=f"{s.symbol}:{s.day}", schema="astra-manifest-v1",
              known_ms={"$gte": s.at(0), "$lte": min(s.at(OPEN), now_ms)}),
-        {"basket.keys": 1, "cycle.keys": 1}, max_time_ms=1500) or {}
+        {"basket.keys": 1, "cycle.keys": 1, "cycle.preopen_sha256": 1,
+         "cycle.acquisition.missing_histories": 1}, max_time_ms=1500) or {}
+    cycle = manifest.get("cycle") or {}
+    if cycle.get("preopen_sha256"):
+        from app.option_engine import s2_reserve
+        extra = db[BOOKS].find_one({"_id": s2_reserve._id(s, cycle), "payload.expiry": book["expiry"],
+                                    "payload.known_ms": {"$gte": s.at(0), "$lt": min(s.at(OPEN), now_ms + 1)}},
+                                   {"status": 1}, max_time_ms=1500)
+        result["s2_prior"] = dict(
+            core_missing=len(cycle.get("acquisition", {}).get("missing_histories", {})),
+            reserve=(extra or {}).get("status"))
     cash = (manifest.get("basket") or {}).get("keys", [])
     keys = {"spot": s.index_key, "future": (book.get("future") or {}).get("contract_key")}
     for i in range(5):

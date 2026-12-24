@@ -12,7 +12,7 @@ from app.chain_snapshot import CHAIN_SOURCE
 from app.nse_calendar import trading_days_in_range
 from app.session_spec import OPTIONS, session_spec
 
-from . import field_clocks, preopen_study as study, recovery_inputs, snapshot_rank
+from . import field_clocks, preopen_study as study, recovery_inputs, s2_reserve, snapshot_rank
 from .config import GRACE_MS, MINUTE, OPEN, SIDES, Session, preopen_study
 from .evidence import opening_context, option_bar
 from .strategies.directional import SCHEMA, listed_wings, strike_grid
@@ -264,9 +264,20 @@ async def _history(cut, terms):
     )
     if local_cycle:
         frozen = cycle.get("frozen")
+        expected = set(keys)
+        if cycle.get("source") == "daily-cycle" and cycle.get("version") == study.DAILY_CYCLE_VERSION:
+            omitted = set(cycle.get("acquisition", {}).get("missing_histories", {}))
+            require(omitted < expected, "ANCHOR_INCOMPLETE")
+            expected -= omitted
         require(isinstance(frozen, dict) and sorted(frozen) == days[:-1]
-                and all(set(series) == set(keys) for series in frozen.values()), "ANCHOR_INCOMPLETE")
-        return dict(result, history=frozen, variant=study.CYCLE, preopen_sha256=cycle["preopen_sha256"])
+                and all(set(series) == expected for series in frozen.values()), "ANCHOR_INCOMPLETE")
+        core = dict(result, history=frozen, variant=study.CYCLE, preopen_sha256=cycle["preopen_sha256"])
+        try:
+            return await s2_reserve.extend(cut, cycle, core)
+        except BAD_INPUT + READ_ERROR:
+            # An optional reserve cannot invalidate the independently checked original.
+            # Calls outside that original still fail the exact-key check in _reclaim.
+            return dict(core, reserve_unavailable=True)
     for day in days[:-1]:
         s = Session(cut.s.symbol, day)
         spec = session_spec(day, OPTIONS, index_expiry=cut.expiry)

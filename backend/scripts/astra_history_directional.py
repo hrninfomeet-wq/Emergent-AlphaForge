@@ -334,7 +334,7 @@ def replay(args):
     return result
 
 
-def replay_day(root, db, s, result, wide=False):
+def replay_day(root, db, s, result, wide=False, *, cycle_builder=cycle, arms=ARMS):
     symbol, day = s.symbol, s.day
     expiries = sorted(db.option_contracts.distinct("expiry_date", dict(underlying=symbol)))
     expiry = next((d for d in expiries if d >= day), None)
@@ -368,8 +368,8 @@ def replay_day(root, db, s, result, wide=False):
                   inferred_receipts=sum(c["inferred_receipt"] for c in chains.values()))
     try:
         require(chains, "MISSING_REST_CHAIN")
-        anchor = cycle(db, s, book, previous, previous_close, known, root,
-                       result.setdefault("sensitivity", {}) if wide else None)
+        anchor = cycle_builder(db, s, book, previous, previous_close, known, root,
+                               result.setdefault("sensitivity", {}) if wide else None)
     except MissingEvidence as exc:
         fault["S2"] = str(exc)
     result["input_gates"] = fault
@@ -383,7 +383,7 @@ def replay_day(root, db, s, result, wide=False):
     states = {arm: {} for arm in ARMS}
     options = {}
     for m in range(570, 885, 5):
-        active = [arm for arm in ARMS if m in cuts(arm)]
+        active = [arm for arm in arms if m in cuts(arm)]
         if not active:
             continue
         n = m - OPEN

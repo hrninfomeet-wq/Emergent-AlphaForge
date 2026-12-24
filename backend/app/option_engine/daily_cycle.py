@@ -12,7 +12,7 @@ from app.chain_snapshot import CHAIN_SOURCE
 from app.nse_calendar import is_trading_day, trading_days_in_range
 from app.session_spec import SPOT, session_spec
 
-from . import daily_history, manifest, preopen_study as study
+from . import daily_history, future_windows, manifest, preopen_study as study
 from .config import MINUTE, OPEN, Session
 from .strategies.directional import _identity, listed_wings, strike_grid
 from .terms import MissingEvidence, paise, require, stamp
@@ -110,7 +110,13 @@ def _freeze(s, book, part, days, contracts):
     payload = dict(schema=study.CYCLE, symbol=s.symbol, session=s.day, expiry=book["expiry"],
                    previous_expiry=part["previous_expiry"], contracts=contracts)
     digest = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    frozen = study.freeze(s, book, part, days, payload) if len(days) > 1 else {}
+    evidence = part
+    if len(days) > 1 and set(contracts) != set(part["keys"]):
+        require(contracts and set(contracts) < set(part["keys"]) and
+                set(part["keys"]) - set(contracts) == set(part.get("acquisition", {}).get("missing_histories", {})),
+                "WRONG_PRIOR_SCOPE")
+        evidence = dict(part, keys=sorted(contracts))
+    frozen = study.freeze(s, book, evidence, days, payload) if len(days) > 1 else {}
     return dict(part, variant=study.CYCLE, preopen_sha256=digest, frozen=frozen)
 
 
@@ -127,6 +133,7 @@ async def build(db, s, book, reader, clock):
     validated = await manifest._cycle(db, s, book, part)
     contracts, counts = {}, {}
     if len(days) > 1:
-        contracts, counts = await daily_history.history(db, s, book, days, terms, reader, clock)
+        acquire = daily_history.available if future_windows.enabled() else daily_history.history
+        contracts, counts = await acquire(db, s, book, days, terms, reader, clock)
     validated.update(published_ms=clock(), reference=reference, previous_source=source, acquisition=counts)
     return await asyncio.to_thread(_freeze, s, book, validated, days, contracts)
