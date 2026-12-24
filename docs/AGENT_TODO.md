@@ -10,6 +10,11 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA · S3 controlled pullback · 25 December 2026
+
+- [x] [Frozen classifier and premium-confirmed pullback](astra/s3-pullback-20261225.md). Across 218 expiries, 32 priced trades earned ₹5,817.50 net, one was unpriced. Both control intervals crossed zero. The ASTRA suite passed 1,450 tests. Keep this candidate offline.
+- [ ] For any future S3 evaluation use new dates and original index, option and book receipts. Do not optimize against this ledger. The existing 28, 29 and 31 December checkpoints remain unchanged.
+
 ### ASTRA · S3 reversal tests · 25 December 2026
 
 - [x] [Frozen failed breakout and wick sweep studies](astra/s3-reversals-20261225.md). Replayed 109 expiry sessions per index. Neither rule passed the cost and stability criteria. The full ASTRA suite passed 1,418 tests. No replacement enabled. Keep regime v1 unchanged.

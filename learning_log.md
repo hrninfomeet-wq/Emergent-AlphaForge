@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-25 — S3 controlled pullback
+
+- Lesson. A price revision can create a pullback. On 22 December the historical NIFTY move of 0.30 points was flat on the originally recorded closes. This was the only [pullback](docs/astra/s3-pullback-20261225.md) with two qualifying decision books.
+- Worked. Freeze the earlier breakout at its own decision clock. Audit the entire 25-minute window, rerun shared pricing against prior ledgers and independently reconcile every signal. All 32 priced trades matched. Removing April 2026 left ₹23.37.
+- Avoid. Do not round an off-tick path into a fill, optimize thresholds against revised candles, or assume the 1 September split is unseen. Preserve the historical result and separately score prospectively observed evidence.
+
 ## 2026-12-25 — S3 failed breakouts and wick sweeps
 
 - Lesson. Across the [166 common expiry sessions](docs/astra/s3-reversals-20261225.md), wick sweeps lost ₹1,578.55 less than premium compression and still lost ₹8,820.42. Require a comparison against staying out as well as the previous strategy.

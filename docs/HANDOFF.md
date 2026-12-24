@@ -8,6 +8,10 @@ source of truth; this file says where to look and what will bite you. Rewritten 
 live work board) → the domain doc you need from [§5](#5-where-to-go-deep). Before trusting any number
 the app produces, read [`BACKTEST_INTEGRITY_AUDIT.md`](BACKTEST_INTEGRITY_AUDIT.md).
 
+**2026-12-25 · [S3 controlled pullback](astra/s3-pullback-20261225.md).** Research only.
+Positive historical net depended on two winners. The sole setup with both decision books
+failed on the originally recorded index closes. Keep v1 frozen. No live routing changes.
+
 **2026-12-25 · [S3 reversal tests](astra/s3-reversals-20261225.md).** Reject both failed
 breakouts and wick sweeps. Both lost across the two indices before friction. Market
 regime v1 remains frozen. The isolated studies leave live routing and scheduled work unchanged.
