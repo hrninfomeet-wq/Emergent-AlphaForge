@@ -134,6 +134,7 @@ async def run(db):
     if enabled():
         workers = [_watch(db, symbol) for symbol in STUDIES]
         if capturing():
-            from .capture import watch
-            workers.extend(watch(db, symbol) for symbol in STUDIES)
+            from .capture import MarketData, watch
+            reader = MarketData()
+            workers.extend(watch(db, symbol, reader) for symbol in STUDIES)
         await asyncio.gather(*workers)

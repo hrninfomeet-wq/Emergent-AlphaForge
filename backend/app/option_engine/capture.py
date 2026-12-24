@@ -15,7 +15,7 @@ from app.chain_snapshot import CHAIN_SOURCE, normalize_chain_response
 from .budget import admission
 from .config import (CAPTURES, DISCOVERY, DISCOVERY_END, END, GRACE_MS, IST,
                      MAX_PER_SIDE, MINUTE, REFERENCE, SIDES, VERSION, Session, capture_index, capturing,
-                     opening_retry, pair_only)
+                     opening_retry, pair_only, shared_enabled)
 from .journal import checkpoint
 from .evidence import option_bar
 from .terms import MissingEvidence, freeze, front, paise, require, stamp
@@ -32,6 +32,10 @@ def now_ms():
 
 class MarketData:
     """Use the app's existing authenticated GET transport. No login or shared quote lease."""
+
+    def __init__(self):
+        # Shared only by the two S5 workers of a single coordinator.
+        self.waiting = {}
 
     @staticmethod
     async def _get(path, query):
@@ -166,6 +170,50 @@ def _extract(s, pending, payload, end, requested, received):
     return found, issues
 
 
+async def _read_previous(db, reader, attempt, deadline, offset, timeout, clock, sleep):
+    """Join only overlapping, independently claimed S5 reads for the same cut."""
+    async def send(group):
+        keys = sorted(key for item in group for key in item["keys"])
+        require(len(keys) == len(set(keys)), "AMBIGUOUS_INPUT_BATCH")
+        async with admission(db, deadline, clock, sleep, wait_for_cooldown=True) as (started, left):
+            for item in group:
+                item["requested_ms"] = started
+            payload = await asyncio.wait_for(reader.previous(keys), min(timeout, left))
+            return started, clock(), payload
+
+    if not shared_enabled() or not isinstance(reader, MarketData):
+        return await send([attempt])
+
+    # Never share a completed response with a late caller. Each reader's
+    # extraction and retries still use only its own outstanding exact tokens.
+    key = (id(db), deadline, offset, timeout)
+    peer = reader.waiting.pop(key, None)
+    if peer:
+        group, task = peer
+        group.append(attempt)
+    else:
+        group = [attempt]
+
+        async def dispatch():
+            try:
+                if clock() + 500 < deadline:
+                    await sleep(0.05)
+            finally:
+                reader.waiting.pop(key, None)
+            return await send(group)
+
+        task = asyncio.create_task(dispatch())
+        reader.waiting[key] = group, task
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        group.remove(attempt)
+        if not group:
+            task.cancel()
+            reader.waiting.pop(key, None)
+        raise
+
+
 async def _batch(db, s, universe, minute, reader, clock, sleep):
     end = s.at(minute)
     deadline = end + GRACE_MS
@@ -197,10 +245,8 @@ async def _batch(db, s, universe, minute, reader, clock, sleep):
         attempt = {"queued_ms": started, "keys": sorted(keys)}
         attempts.append(attempt)
         try:
-            async with admission(db, deadline, clock, sleep) as (started, left):
-                attempt["requested_ms"] = started
-                payload = await asyncio.wait_for(reader.previous(attempt["keys"]), min(2.5 if extra else 3.5, left))
-                received = clock()
+            started, received, payload = await _read_previous(
+                db, reader, attempt, deadline, offset, 2.5 if extra else 3.5, clock, sleep)
             attempt["received_ms"] = received
             require(started <= received <= deadline, "LATE_OHLC")
             found, issues = _extract(s, pending, payload, end, started, received)
@@ -312,13 +358,13 @@ async def capture_once(db, s: Session, *, clock=now_ms, sleep=asyncio.sleep, rea
     return update.modified_count == 1
 
 
-async def watch(db, symbol):
+async def watch(db, symbol, reader=None):
     """Wake once per eligible minute. Run independently of the decision worker."""
     while capturing():
         now = now_ms()
         s = Session(symbol, datetime.fromtimestamp(now / 1000, IST).date().isoformat())
         try:
-            await asyncio.wait_for(capture_once(db, s), timeout=75 if now < s.at(REFERENCE) else 10)
+            await asyncio.wait_for(capture_once(db, s, reader=reader), timeout=75 if now < s.at(REFERENCE) else 10)
         except Exception as exc:
             log.warning("S5 input checkpoint failed for %s (%s)", s.key, type(exc).__name__)
         now = now_ms()
