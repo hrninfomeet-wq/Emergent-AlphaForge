@@ -488,6 +488,10 @@ async def run(db, stream=None):
         jobs.extend(local_ws.run(db, stream, symbol) for symbol in STUDIES)
     if collect_inputs():
         jobs.append(market_inputs.run(db, stream))
+        from . import future_windows, snapshot_rank
+        from .config import preopen_study
+        if future_windows.enabled() and preopen_study():
+            jobs.append(snapshot_rank.run(db))
         if tick_watch_enabled() and local_enabled():
             from . import recovery
             jobs.append(recovery.run(db, stream))

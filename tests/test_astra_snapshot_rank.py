@@ -169,3 +169,157 @@ async def test_no_snapshot_or_unavailable_reader():
     find.side_effect = TimeoutError()
     with pytest.raises(MissingEvidence, match="RANK_READ_UNAVAILABLE"):
         await snapshot_rank.read(cut, cut.terms)
+
+
+def _quotes(cut):
+    from datetime import datetime
+    from app.option_engine.config import IST
+
+    when = datetime.fromtimestamp((cut.end - 40_000) / 1000, IST).isoformat()
+    return dict(status="success", data={
+        str(i): dict(instrument_token=t["instrument_key"], oi=i, timestamp=when)
+        for i, t in enumerate(cut.terms)
+    })
+
+
+async def test_full_quote_rank_is_one_whole_response_with_real_zero_and_real_clocks():
+    cut = _cut("NIFTY", oi=99)
+    cut.doc["strikes"][0]["pe"] = None
+    with pytest.raises(MissingEvidence, match="INCOMPLETE_RANK_SNAPSHOT"):
+        await snapshot_rank.read(cut, cut.terms)
+    row = snapshot_rank.from_quotes(cut.s, cut.expiry, cut.end, cut.terms, _quotes(cut),
+                                    cut.end - 41_000, cut.end - 39_000)
+    assert list(_replay(cut, BSON.encode(row).decode()).values()) == [0, 1, 2, 3]
+    assert all("oi_updated_ms" not in leg for leg in row["legs"])
+    for field, value in (("source", CHAIN_SOURCE), ("schema", snapshot_rank.SCHEMA),
+                         ("received_at_ms", cut.end + 1), ("captured_at_ms", cut.end - 91_000)):
+        with pytest.raises(MissingEvidence):
+            _replay(cut, dict(row, **{field: value}))
+
+
+@pytest.mark.parametrize("issue", ["partial", "extra", "duplicate", "unknown", "null", "boolean",
+                                   "stale", "future", "undated"])
+async def test_full_quotes_fail_closed(issue):
+    cut = _cut(oi=0)
+    payload = _quotes(cut)
+    rows = payload["data"]
+    if issue == "partial":
+        rows.pop("0")
+    elif issue == "extra":
+        rows["extra"] = rows["0"]
+    else:
+        rows["0"].update({
+            "duplicate": dict(instrument_token=rows["1"]["instrument_token"]),
+            "unknown": dict(instrument_token="NSE_FO|1111"),
+            "null": dict(oi=None), "boolean": dict(oi=True),
+            "stale": dict(timestamp="2026-12-23T09:01:00+05:30"),
+            "future": dict(timestamp="2026-12-23T11:00:01+05:30"),
+            "undated": dict(timestamp="2026-12-23T10:59:20"),
+        }[issue])
+    with pytest.raises(MissingEvidence):
+        snapshot_rank.from_quotes(cut.s, cut.expiry, cut.end, cut.terms, payload,
+                                  cut.end - 41_000, cut.end - 39_000)
+
+
+@pytest.mark.parametrize("case", ["missing", "incomplete", "complete", "wrong_master", "strict", "late_seal",
+                                  "late", "partial", "unprepared", "outside", "oversize", "cooldown"])
+async def test_pre_cut_rank_capture_is_single_scoped_and_budgeted(monkeypatch, case):
+    import asyncio
+    from urllib.parse import parse_qs, urlsplit
+    from uuid import uuid4
+
+    from motor.motor_asyncio import AsyncIOMotorClient
+    from tests import disposable_mongo_url
+    from app import upstox_client
+    from app.option_engine import preopen_study
+    from app.option_engine.market import BOOKS
+
+    client = AsyncIOMotorClient(disposable_mongo_url())
+    db = client["test_rank_" + uuid4().hex]
+    cut = _cut("NIFTY", oi=99)
+    cut.db = db
+    cut.local = {}
+    cut.master_ms = cut.s.at(540)
+    now = [cut.end - 40_000]
+    monkeypatch.setattr(snapshot_rank, "preopen_study", lambda: True)
+    monkeypatch.setattr(upstox_client, "market_read_pressure", lambda: (False, 60 if case == "cooldown" else 0))
+    monkeypatch.setattr(upstox_client, "_base_url", lambda: "https://unit.invalid")
+    payload = _quotes(cut)
+    if case == "partial":
+        payload["data"].pop("0")
+
+    async def get(url, *, retry_429):
+        assert not retry_429
+        assert urlsplit(url).path == "/v2/market-quote/quotes"
+        assert parse_qs(urlsplit(url).query)["instrument_key"] == [",".join(t["instrument_key"] for t in cut.terms)]
+        now[0] = cut.end - (15_000 if case == "late" else 39_000)
+        return payload
+
+    provider = AsyncMock(side_effect=get)
+    monkeypatch.setattr(upstox_client, "_authenticated_get", provider)
+    try:
+        if case == "outside":
+            now[0] = cut.end - 14_999
+        if case == "oversize":
+            cut.terms *= 126
+        common = dict(symbol=cut.s.symbol, session=cut.s.day, expiry=cut.expiry, known_ms=cut.master_ms)
+        await db[BOOKS].insert_one(dict(_id=f"market-v1:NIFTY:{cut.s.day}", terms=cut.terms, **common))
+        if case != "unprepared":
+            await db.astra_directional_manifest.insert_one(dict(
+                _id=f"NIFTY:{cut.s.day}", schema="astra-manifest-v1",
+                cycle=dict(variant=preopen_study.CYCLE, **common), **common))
+        if case in ("incomplete", "complete"):
+            cut.doc.update(captured_at_ms=cut.end - 60_000, received_at_ms=cut.end - 59_000)
+            if case == "incomplete":
+                cut.doc["strikes"][0]["pe"] = None
+            await db.chain_snapshots.insert_one(cut.doc)
+        attempts = await asyncio.gather(*(snapshot_rank.capture(db, cut.s, 660, lambda: now[0]) for _ in range(2)))
+        assert sum(bool(x) for x in attempts) <= 1
+        if case in ("unprepared", "outside", "oversize", "cooldown", "complete"):
+            provider.assert_not_awaited()
+        else:
+            provider.assert_awaited_once()
+        if case == "strict":
+            cut.local = None
+        if case == "wrong_master":
+            cut.master_ms += 1
+        if case == "late_seal":
+            await db[BOOKS].update_one({"status": "SEALED"}, {"$set": {"sealed_ms": cut.end}})
+        if case in ("missing", "incomplete", "complete"):
+            rank = await snapshot_rank.read(cut, cut.terms)
+            if case == "complete":
+                assert rank["source"] == CHAIN_SOURCE
+                assert "CHAIN_COMPLETE" in attempts
+            else:
+                assert "SEALED" in attempts
+                assert rank["source"] == snapshot_rank.QUOTE_SOURCE
+                assert list(_replay(cut, rank).values()) == [0, 1, 2, 3]
+                if case == "missing":
+                    await db.chain_snapshots.insert_one(cut.doc)
+                    assert (await snapshot_rank.read(cut, cut.terms))["source"] == CHAIN_SOURCE
+        else:
+            with pytest.raises(MissingEvidence):
+                await snapshot_rank.read(cut, cut.terms)
+    finally:
+        await client.drop_database(db.name)
+        client.close()
+
+
+async def test_rank_watcher_uses_both_indices_once_per_pre_cut_window(monkeypatch):
+    from app.option_engine import coordinator
+
+    s = _cut().s
+    moments = [s.at(580) - 41_000, s.at(585) - 40_000, s.at(585) - 35_000,
+               s.at(590) - 15_000, s.at(865) - 45_000, s.at(870) - 45_000]
+    async def advance(_):
+        moments.pop(0)
+
+    monkeypatch.setattr(snapshot_rank, "preopen_study", lambda: bool(moments))
+    monkeypatch.setattr(coordinator, "now_ms", lambda: moments[0])
+    monkeypatch.setattr(snapshot_rank.asyncio, "sleep", advance)
+    capture = AsyncMock()
+    monkeypatch.setattr(snapshot_rank, "capture", capture)
+    await snapshot_rank.run(object())
+    assert [(call.args[1].symbol, call.args[2]) for call in capture.await_args_list] == [
+        ("NIFTY", 585), ("SENSEX", 585), ("NIFTY", 865), ("SENSEX", 865)
+    ]
