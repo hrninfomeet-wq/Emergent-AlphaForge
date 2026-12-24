@@ -18,7 +18,8 @@
 ### Paired Charts · staged 24 December 2026
 
 - [x] [Release candidate 744e301](chart-terminal/paired-workspace.md) on codex/charts-pair. Both Docker images match. The read-only UI is on port 3301. Phase U on port 3000 was left running.
-- [ ] After the 24 December O2 report, check for intervening changes before promoting a matched pair. Keep the outstanding genuine confirmation check. Trading tests used fixtures. No order was sent.
+- [x] [Phase 2 readiness](chart-terminal/phase-2.md). A genuine 09:46 SENSEX S5 decision matched across Journal, spot, option and stored bids. Both paired markers and Why resolved to its ID in an isolated browser. Both dry runs stayed within the two app services. Trading controls were tested with fixtures.
+- [ ] Reconcile the 24 December O2 and Phase U session after 15:31 IST. Record the missed wakes, recovered 7 CE and 7 PE sample and all later gaps. A device follow-up is scheduled for 15:40 IST. Verify the installed base, promote and check the matched pair only after reconciliation, then begin the ASTRA and S5 resolver on a separate branch. No strategy promotion.
 
 ### ASTRA Phase U · Bid tracking and laptop recovery · 23 December 2026
 

@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-24 — Phase 2 release preparation
+
+- Lesson. A dated study depends on the installed build and its chart routes. A scheduled wake alone cannot establish completion.
+- Confirmed approach. Compare the original decision digest and bid ledger first. Then click both paired markers and Why with the same cutoff. The SENSEX 82700 PE check matched all three IDs. The historical projection held one sample while the separate live checkpoint had 1,083. The stale-level guard stayed active.
+- Avoid. Keep recovered data and missed monitor wakes visible. Compare Windows build paths as paths while checking image identities and other Compose settings exactly. Keep the matched rollback pair.
+
 ## 2026-12-24 — Paired Charts implementation
 
 - Core lesson. Focus selects chart tools. The pinned, verified dated option owns the trade ticket. Never let focus or a reused venue token transfer an Instant preview.

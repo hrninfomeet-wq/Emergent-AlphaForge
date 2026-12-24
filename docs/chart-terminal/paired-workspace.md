@@ -44,7 +44,7 @@ Review assignments were limited to the renderer, the signal summary and the depl
 
 ## Release and rollback
 
-**Confirmed:** The 24 December O2 monitor checks backend revision prefix `21c16822` and reads port 3000. Its local guide requests reconciliation at or after 15:31 IST. See `%LOCALAPPDATA%/AlphaForge/phase-u/o2-sensex-20261224/watch.py` and `GUIDE.md`. The installed bundle was still `main.f946ded4.js` after testing. No switch is scheduled.
+**Confirmed:** The 24 December O2 monitor checks backend revision prefix `21c16822` and reads port 3000. Its local guide requests reconciliation at or after 15:31 IST. See `%LOCALAPPDATA%/AlphaForge/phase-u/o2-sensex-20261224/watch.py` and `GUIDE.md`. The installed bundle was still `main.f946ded4.js` after testing. The [Phase 2 checkpoint](phase-2.md) records the genuine 24 December S5 check and the conditional 15:40 IST follow-up. Release is pending the final report.
 
 - The two local candidate images are `alphaforge-frontend:pair-744e301-20261224` and `alphaforge-backend:pair-744e301-20261224`. Both were built from the tracked Phase U source scope. The candidate client is `main.ceb2d515.js`. The backend image was inspected without starting its worker.
 - The local preview on port 3301 uses a separate same-origin frontend build with a [read-only Nginx configuration](paired-checks/readonly.conf). Ports have separate browser storage. The preview container is temporary. Its files, test captures, build logs and restart script are in `%LOCALAPPDATA%/AlphaForge/previews/charts-pair-20261224`.
