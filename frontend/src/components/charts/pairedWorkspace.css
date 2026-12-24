@@ -181,6 +181,12 @@ main:has(.paired-terminal[data-markets=false]) [data-testid=market-header] { dis
 .pair-research > p, .pair-research h3 { padding: 8px 12px; color: #b3c8e2; }
 .pair-research .chart-research-actions { flex-wrap: wrap; white-space: normal; padding: 10px 12px; gap: 8px 14px; }
 .pair-panel .chart-indicator-settings, .pair-panel .ct-panel, .pair-panel .chart-positions { margin: 0; }
+.pair-symbol-panel { display: flex; gap: 12px; align-items: flex-start; padding: 8px 12px; flex-wrap: wrap; }
+.pair-symbol-panel > div { flex: 1; min-width: min(100%, 280px); }
+.pair-symbol-panel p { color: #acbed6; padding: 10px 0; }
+.pair-symbol-panel .chart-watchlist { flex: 1; position: static; max-width: none; max-height: none; width: auto; }
+.pair-symbol-panel .chart-search { width: min(100%, 540px); }
+.pair-symbol-panel .chart-search-menu { position: relative; top: 0; width: 100%; }
 button.chart-pair-switch { padding: 7px 10px; color: #bbdaff; border: 1px solid #3a5270; background: #192b42; border-radius: 5px; }
 @media (min-width: 881px) and (max-height: 820px) {
   main:has(.paired-terminal) [data-testid=app-topbar] { height: 38px; }

@@ -7,6 +7,8 @@ import { readPair, savePair } from "../../lib/pairedLayout";
 import { pairedTimeline } from "../../lib/pairedTimeline";
 import ChartTile from "./ChartTile";
 import ChartOptionChain from "./ChartOptionChain";
+import ChartWatchlist from "./ChartWatchlist";
+import InstrumentSearch from "./InstrumentSearch";
 import ChartPositions from "./ChartPositions";
 import ChartTrading from "./ChartTrading";
 import useChartTrading from "./useChartTrading";
@@ -14,7 +16,7 @@ import { matchingPositions, sessionQuote, TIMEFRAMES } from "./chartPresentation
 import "./pairedWorkspace.css";
 
 const SHORTCUTS = ["1m", "5m"];
-const PANELS = { signals: "Signals & research", indicators: "Indicators", trade: "Trade" };
+const PANELS = { symbols: "Watchlist & search", signals: "Signals & research", indicators: "Indicators", trade: "Trade" };
 
 export default function PairedWorkspace({ onClassic }) {
   const { systemTheme } = useTheme();
@@ -75,7 +77,7 @@ export default function PairedWorkspace({ onClassic }) {
   const trading = useChartTrading(tradable ? verified : null, { paired: true });
   const locked = trading.busy || !!trading.pending;
   const rows = tradable ? markChartOrders(trading.rows, premium.snapshot, trading.asOf, now, trading.stale) : [];
-  const visiblePanel = trading.pending ? "trade" : historyOnly && panel === "trade" ? null : panel;
+  const visiblePanel = trading.pending ? "trade" : historyOnly && ["trade", "symbols"].includes(panel) ? null : panel;
   const toggle = name => setPanel(previous => previous === name ? null : name);
   const quote = tradable ? sessionQuote(premium.snapshot, verified.instrument_key, premium.bars?.at(-1), now) : null;
 
@@ -83,7 +85,7 @@ export default function PairedWorkspace({ onClassic }) {
   useLayoutEffect(() => { timeline.sync(hasBoth); }, [timeline, hasBoth, timeframe, symbol, option]);
   useEffect(() => {
     if (historyOnly || !option) {
-      setPanel(value => value === "trade" ? null : value);
+      setPanel(value => value === "trade" || (historyOnly && value === "symbols") ? null : value);
       setExpanded(value => !option && value === 1 ? null : value);
     }
   }, [historyOnly, option]);
@@ -145,6 +147,25 @@ export default function PairedWorkspace({ onClassic }) {
     setFocused(1);
     timeline.lead(0);
   };
+  const routeInstrument = (instrument, chainOnly = false) => {
+    if (historyOnly || locked) return;
+    const underlying = PAIR_INDICES.find(item => item.instrument_key === instrument?.instrument_key ||
+      validPin(item, instrument));
+    if (!underlying) {
+      setSelectionError("This instrument opens in Classic layout. The current pair is unchanged.");
+      return;
+    }
+    if (underlying.symbol !== symbol && instrument.kind === "option" && !chainOnly) {
+      setSelectionError("Select " + underlying.name + " first to pair this option. The current pair is unchanged.");
+      return;
+    }
+    setSelectionError("");
+    setPanel(null);
+    if (chainOnly || instrument.kind === "index") {
+      switchIndex(underlying.symbol);
+      if (chainOnly) setChain(true);
+    } else selectOption(instrument);
+  };
   const showSignals = () => toggle("signals");
   const focusName = active ? option?.strike + " " + option?.option_type : index.name;
   const optionName = option && symbol + " " + option.strike + " " + option.option_type + " · " + option.expiry;
@@ -169,6 +190,8 @@ export default function PairedWorkspace({ onClassic }) {
       </div>
       <div ref={setToolbar} className="pair-tools" aria-label={"Chart tools for " + focusName} />
       <div className="pair-secondary">
+        <button type="button" aria-expanded={visiblePanel === "symbols"} disabled={historyOnly || locked}
+          title="Watchlist and instrument search" onClick={() => toggle("symbols")}>Watchlist</button>
         <button type="button" aria-pressed={markets} onClick={() => setMarkets(value => !value)}>Markets</button>
         <button type="button" onClick={onClassic} disabled={locked} title="Open saved layouts, watchlist and instrument search">
           <Columns2 size={14}/>Classic layout</button>
@@ -216,6 +239,14 @@ export default function PairedWorkspace({ onClassic }) {
       <header><h2>{PANELS[visiblePanel]} <span>· {visiblePanel === "trade" ? optionName : focusName}</span></h2>
         <button type="button" aria-label="Close panel" disabled={locked} onClick={() => setPanel(null)}><X size={16}/></button>
       </header>
+      {visiblePanel === "symbols" && <div className="pair-symbol-panel">
+        <div>
+          <InstrumentSearch onSelect={item => routeInstrument(item)} label="Search for index or option"/>
+          <p>Choose an index for the left pane or a listed {symbol} option for the right. Other instruments are available in Classic layout.</p>
+        </div>
+        <ChartWatchlist activeInstrument={active ? option : index} onSelect={item => routeInstrument(item)}
+          onOptionChain={item => routeInstrument(item, true)}/>
+      </div>}
       {visiblePanel === "signals" && <div className="pair-research" ref={setResearch}>
         {!SHORTCUTS.includes(timeframe) && <p>Choose 1m or 5m for ASTRA observations and strategy research.</p>}
       </div>}

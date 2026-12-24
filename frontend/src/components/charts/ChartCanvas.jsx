@@ -331,6 +331,7 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
           const bar = crosshairTarget(latest.current.bars, time, timeframe);
           // The library omits crosshair events for programmatically positioned cursors.
           cursor.logical = bar ? chart.timeScale().timeToIndex(bar.time) : null;
+          if (paired) setHover(bar);
           if (bar) chart.setCrosshairPosition(bar.close, bar.time, candles);
           else chart.clearCrosshairPosition();
         } finally { syncing.current = false; }

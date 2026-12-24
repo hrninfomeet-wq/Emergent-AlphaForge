@@ -48,7 +48,7 @@ export default function useChartData(instrument, timeframe, { positionsEnabled =
       if (data?.instrument?.instrument_key !== key || data.timeframe !== timeframe || derivativeMismatch || parentMismatch) {
         identityRejected = true;
         stream?.close();
-        publish({ bars: [], positions: [], positionsAt: 0, snapshot: null, transport: "error", hasMore: false });
+        publish({ instrument: null, bars: [], positions: [], positionsAt: 0, snapshot: null, transport: "error", hasMore: false });
         throw new Error("Chart response did not match the selected instrument and timeframe.");
       }
     };

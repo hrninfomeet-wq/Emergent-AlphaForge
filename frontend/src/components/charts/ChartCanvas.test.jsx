@@ -511,3 +511,15 @@ test("mouse leave clears synchronized cursors without relaying programmatic clea
  await act(async () => onRuntime.mock.calls[0][0].setCrosshair(null));
  expect(onCrosshair).not.toHaveBeenCalled();
 });
+
+test("paired cursor reports the peer's own OHLC and clears on a missing bar", async () => {
+  const onRuntime = jest.fn();
+  await render({ paired: true, onRuntime });
+  const { setCrosshair } = onRuntime.mock.calls[0][0];
+  await act(async () => setCrosshair(bars[4].time));
+  expect(container.querySelector(".chart-ohlc").textContent).toContain("105.00");
+  expect(mockCharts[0].setCrosshairPosition).toHaveBeenCalledWith(105, bars[4].time, expect.anything());
+  await act(async () => setCrosshair(bars[0].time - 60));
+  expect(mockCharts[0].clearCrosshairPosition).toHaveBeenCalled();
+  expect(container.querySelector(".chart-ohlc").textContent).toContain("140.00");
+});

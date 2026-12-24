@@ -179,7 +179,7 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
   const symbol = journalSymbol(selected, tile.timeframe);
   const showJournal = journalOpen && !!symbol && !viewingHistory;
   const canShowResearchStatus = !historyOnly && !!symbol && !showJournal;
-  const journal = useOptionSignalJournal(historyOnly ? null : symbol, showJournal && !historyOnly);
+  const journal = useOptionSignalJournal(historyOnly || (paired && !showJournal) ? null : symbol, showJournal && !historyOnly);
   const sessionDay = journalDay(now) || journal.snapshot?.current_session;
   const sessionKey = symbol + '/' + sessionDay;
   const history = showJournal && historyKey === sessionKey;
@@ -284,7 +284,7 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
         </div>
         <div className="chart-instrument-price"><strong>{headerPrice === null ? '—' : priceText(headerPrice)}</strong>{!historyOnly && (!paired || quote.change != null) && <span aria-label="Session change" title={quote.title} className={quote.change > 0 ? 'chart-positive' : quote.change < 0 ? 'chart-negative' : ''}>{quote.text}</span>}</div>
         {historyOnly ? <div className="chart-status chart-replay-badge">{replaying ? 'Bar replay' : 'Historical view'}</div>
-          : <div className={`chart-status ${freshness.tone}`}><i />{freshness.label}{freshness.age != null && <small>· {Math.floor(freshness.age / 1000)}s</small>}</div>}
+          : <div className={`chart-status ${freshness.tone}`} title={paired ? `History source · ${readable(data.source)}` : undefined}><i />{freshness.label}{freshness.age != null && <small>· {Math.floor(freshness.age / 1000)}s</small>}</div>}
       </div>
       {slot(pair?.toolbar, <div className="chart-timeframe-bar">
         {!paired && <div className="chart-timeframes" role="group" aria-label={`Chart ${index + 1} timeframe`}>{TIMEFRAMES.map(value => <button type="button" key={value}
@@ -432,7 +432,7 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
       premiumSignals={displayedSignals}
       s5Signals={independent} onSelectS5={s5.select}
       liveSignals={live.signals} onSelectLive={live.select} onHoverLive={live.hover}
-      liveLifecycle={live.lifecycle} guideModel={inspectReplay ? replayCard : liveCard}
+      liveLifecycle={!paired || live.detail || pair.panel === 'signals' ? live.lifecycle : null} guideModel={inspectReplay ? replayCard : liveCard}
       astraSignals={astra.signals} onSelectAstra={astra.select} astraSynthetic={astra.synthetic}
       onHoverAstra={astra.hover} astraLifecycle={astra.lifecycle}
       strategyTick={liveSpot != null ? data.snapshot.tick : null}
