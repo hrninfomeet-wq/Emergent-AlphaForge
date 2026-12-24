@@ -364,7 +364,8 @@ async def watch(db, symbol, reader=None):
         now = now_ms()
         s = Session(symbol, datetime.fromtimestamp(now / 1000, IST).date().isoformat())
         try:
-            await asyncio.wait_for(capture_once(db, s, reader=reader), timeout=75 if now < s.at(REFERENCE) else 10)
+            capture = capture_once(db, s) if reader is None else capture_once(db, s, reader=reader)
+            await asyncio.wait_for(capture, timeout=75 if now < s.at(REFERENCE) else 10)
         except Exception as exc:
             log.warning("S5 input checkpoint failed for %s (%s)", s.key, type(exc).__name__)
         now = now_ms()
