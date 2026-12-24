@@ -10,6 +10,11 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA · S3 reversal tests · 25 December 2026
+
+- [x] [Frozen failed breakout and wick sweep studies](astra/s3-reversals-20261225.md). Replayed 109 expiry sessions per index. Neither rule passed the cost and stability criteria. The full ASTRA suite passed 1,418 tests. No replacement enabled. Keep regime v1 unchanged.
+- [ ] Continue the existing 28, 29 and 31 December reviews below. Leave S3 research out of live confirmations. Avoid retuning these two rejection patterns on the same history.
+
 ### ASTRA · Shared market regime v1 · 24 December 2026
 
 - [x] [Classifier, S3 gate and matched backtest](astra/market-regime-v1.md). The experimental filter lost ₹15,137.61 over 81 priced setups. The apparent improvement disappeared without sessions affected by gaps. Keep v1 descriptive only. No alert, deployment, retention or schedule changes. The full ASTRA suite passed 1,378 tests.

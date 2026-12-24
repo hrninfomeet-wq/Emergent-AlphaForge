@@ -8,6 +8,10 @@ source of truth; this file says where to look and what will bite you. Rewritten 
 live work board) → the domain doc you need from [§5](#5-where-to-go-deep). Before trusting any number
 the app produces, read [`BACKTEST_INTEGRITY_AUDIT.md`](BACKTEST_INTEGRITY_AUDIT.md).
 
+**2026-12-25 · [S3 reversal tests](astra/s3-reversals-20261225.md).** Reject both failed
+breakouts and wick sweeps. Both lost across the two indices before friction. Market
+regime v1 remains frozen. The isolated studies leave live routing and scheduled work unchanged.
+
 **2026-12-24 · [Shared spot regime v1](astra/market-regime-v1.md).** Source only.
 The master exposes market context separately from the legacy priority score. S3 compression
 was the first research consumer. Reject the expanding held-break filter for confirmation.

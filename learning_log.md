@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-25 — S3 failed breakouts and wick sweeps
+
+- Lesson. Across the [166 common expiry sessions](docs/astra/s3-reversals-20261225.md), wick sweeps lost ₹1,578.55 less than premium compression and still lost ₹8,820.42. Require a comparison against staying out as well as the previous strategy.
+- Worked. Freeze the two patterns, rescan every boundary, preserve first opportunities and compare dates with sufficient inputs. Independent checks matched all 292 simulated paths. Use explicit string type and existence constraints for partial-index queries on the dated option key. MongoDB explain showed the index scan after the change.
+- Avoid. A wick cannot prove a liquidity event. Do not promote the near-break-even NIFTY subset, infer live fills from candle opens or retune the regime classifier against these results.
+
 ## 2026-12-24 — Shared ASTRA spot regimes
 
 - Lesson. A responsive label is not an entry edge. Only 146 of 318 expanding held breaks moved favorably after ten minutes. The filter lost ₹247.78 more than S3 alone on the subset without known earlier option gaps.
