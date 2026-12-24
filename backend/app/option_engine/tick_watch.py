@@ -24,6 +24,19 @@ _active = None
 MAX_QUEUE = 8192
 
 
+def needs_feed(stream, now):
+    """Only a verified, still-open track can extend its own shared quote socket."""
+    owner = _active
+    if owner is None or owner.stream is not stream or not tick_watch_enabled():
+        return False
+    # The immutable track spec already carries the dated, contract-specific
+    # close. A saved BID_GAP still needs the socket so fresh bids may resume.
+    return any(
+        item.active and item.spec["decision_ms"] <= now < item.spec["close"]
+        for item in owner.tracks.values()
+    )
+
+
 def master(db, s, book):
     if _active is not None and _active.db is db:
         _active.books[s.symbol] = book

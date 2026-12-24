@@ -93,10 +93,17 @@ def compute_feed_health(*, now_ist, now_ms: int, is_trading_day: bool,
 
 
 def decide_feed_actions(*, market_open: bool, token_ok: bool, stream_running: bool,
-                        roller_running: bool, suppressed: bool) -> List[str]:
+                        roller_running: bool, suppressed: bool, observation_open: bool = False) -> List[str]:
     """Pure reconciler decision: what to do this tick. Idempotent — `start_*` map
     to managers' start() which no-op when already running."""
     if not market_open:
+        # A non-expiring option can outlive the index session. Keep only
+        # the existing quote socket supervised during that observation.
+        if observation_open and token_ok and not suppressed:
+            actions = [] if stream_running else ["start_stream"]
+            if roller_running:
+                actions.append("stop_roller")
+            return actions
         return ["stop_feed"] if (stream_running or roller_running) else []
     if not token_ok:
         return ["blocked_needs_login"]   # human OAuth required; supervisor can't fix
@@ -144,6 +151,8 @@ async def execute_feed_actions(actions: List[str], *, stream_manager, roller,
                 await stream_manager.start(instrument_keys=instrument_keys, mode=mode, persist=True)
             elif action == "start_roller":
                 await roller.start()
+            elif action == "stop_roller":
+                await roller.stop()
             elif action == "stop_feed":
                 await roller.stop()
                 await stream_manager.stop()
@@ -156,7 +165,7 @@ async def execute_feed_actions(actions: List[str], *, stream_manager, roller,
 
 
 async def supervise_once(*, market_open: bool, token_ok: bool, stream_manager, roller,
-                         instrument_keys, mode, state: Dict[str, Any]) -> List[str]:
+                         instrument_keys, mode, state: Dict[str, Any], observation_open: bool = False) -> List[str]:
     """One reconciler tick: decide actions from the managers' live status, reset
     manual suppression at session end, then execute. Returns the actions taken."""
     actions = decide_feed_actions(
@@ -165,8 +174,9 @@ async def supervise_once(*, market_open: bool, token_ok: bool, stream_manager, r
         stream_running=bool((stream_manager.status() or {}).get("running")),
         roller_running=bool((roller.status() or {}).get("running")),
         suppressed=bool(state.get("suppressed")),
+        observation_open=observation_open,
     )
-    if not market_open:
+    if not market_open and not observation_open:
         state["suppressed"] = False
     await execute_feed_actions(actions, stream_manager=stream_manager, roller=roller,
                                instrument_keys=instrument_keys, mode=mode, state=state)
