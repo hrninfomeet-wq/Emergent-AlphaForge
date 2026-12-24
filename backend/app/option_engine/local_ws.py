@@ -379,6 +379,19 @@ async def watch(db, stream, tracker, clock=now_ms):
                 if len(set(stream.status()["instrument_keys"]) | set(batch)) > LIMIT - RESERVE:
                     break
                 leases.append(await asyncio.wait_for(stream.acquire_quote_batch(batch), 3))
+        # Reserve option coverage first. A failed optional viewer cannot tear down the
+        # OI/delta viewer or change its denominator, persistent keys, or tick filter.
+        from .config import market_inputs
+        if market_inputs():
+            from .market_inputs import _manifest, support_tokens
+            try:
+                manifest = await asyncio.wait_for(_manifest(db, tracker.s, tracker.expiry), 0.5)
+                support = support_tokens(tracker.s, tracker.book, manifest)
+                existing = set(stream.status().get("instrument_keys", ()))
+                if len(existing | support.keys()) <= LIMIT - RESERVE:
+                    leases.append(await asyncio.wait_for(stream.acquire_quote_batch(sorted(support)), 2))
+            except Exception as exc:
+                log.warning("ASTRA %s optional support viewer unavailable (%s)", tracker.s.key, type(exc).__name__)
         tracker.subscribed = len(tracker.keys.keys() & set(stream.status().get("instrument_keys", ())))
         # This filter is process-local. It also sees independently owned chart and expiry viewers.
         queue = stream.subscribe(max_queue=8192, instrument_keys=set(tracker.keys))

@@ -487,7 +487,7 @@ async def run(db, stream=None):
     if stream is not None and local_enabled():
         jobs.extend(local_ws.run(db, stream, symbol) for symbol in STUDIES)
     if collect_inputs():
-        jobs.append(market_inputs.run(db))
+        jobs.append(market_inputs.run(db, stream))
         if tick_watch_enabled() and local_enabled():
             from . import recovery
             jobs.append(recovery.run(db, stream))

@@ -12,6 +12,7 @@ import math
 import struct
 import time
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional
 
@@ -430,14 +431,7 @@ def _ltpc_from_feed(feed: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _day_ohlc_from_feed(feed: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """Pull the day (1d) OHLC bucket from a feed's marketOHLC, if present.
-
-    Only `full`/`full_d30` stream modes carry marketOHLC; `ltpc` does not. We
-    pick the bucket whose interval denotes a full day ("1d"/"1day"/"I1") so the
-    header tile can draw a session low->high range bar. Returns None when no
-    day bucket is available.
-    """
+def _ohlc_buckets(feed):
     full_feed = feed.get("fullFeed") or {}
     market_ohlc = (
         feed.get("marketOHLC")
@@ -446,18 +440,15 @@ def _day_ohlc_from_feed(feed: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         or {}
     )
     rows = market_ohlc.get("ohlc") if isinstance(market_ohlc, dict) else None
-    if not rows:
-        return None
-    day_markers = {"1d", "1day", "i1", "day"}
-    chosen = None
-    for row in rows:
-        interval = str(row.get("interval") or "").lower()
-        if interval in day_markers:
-            chosen = row
-            break
+    return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+
+
+def _day_ohlc_from_feed(feed: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Only explicit daily buckets describe session range. V3 I1 is one minute."""
+    chosen = next((r for r in _ohlc_buckets(feed)
+                   if str(r.get("interval")).lower() in ("1d", "1day", "day")), None)
     if chosen is None:
-        # Fall back to the last bucket (Upstox orders intraday then day).
-        chosen = rows[-1]
+        return None
     high = _to_float(chosen.get("high"))
     low = _to_float(chosen.get("low"))
     open_ = _to_float(chosen.get("open"))
@@ -627,6 +618,7 @@ class UpstoxMarketStreamManager:
         self._task: Optional[asyncio.Task] = None
         self._stop_event: Optional[asyncio.Event] = None
         self._latest_ticks: Dict[str, Dict[str, Any]] = {}
+        self._i1_windows = {}
         self._required_keys: set[str] = set()
         self._baseline_keys: set[str] = set()
         # Temporary viewers do not become execution subscriptions. A lease is
@@ -713,6 +705,42 @@ class UpstoxMarketStreamManager:
         """Copy only the requested quote for an in-process market-data consumer."""
         tick = self._latest_ticks.get(instrument_key)
         return dict(tick) if tick else None
+
+    @contextmanager
+    def watch_i1(self, keys, start):
+        """Observe one specified exchange bucket privately. Does not subscribe or publish ticks."""
+        handle, rows = object(), {}
+        self._i1_windows[handle] = (frozenset(keys), start, rows)
+        try:
+            yield rows
+        finally:
+            self._i1_windows.pop(handle, None)
+
+    def _clear_i1(self):
+        for _, _, rows in self._i1_windows.values():
+            rows.clear()
+
+    def _observe_i1(self, tick, feed):
+        token = tick["instrument_key"]
+        frame, seen = tick.get("received_ts"), tick.get("ingest_ts")
+        if (tick.get("initial_snapshot") is not False or tick.get("inferred_clock")
+                or tick.get("mode") != "full" or tick.get("source") != "upstox_ws_v3"
+                or not tick.get("stream_connection") or type(frame) is not int or type(seen) is not int
+                or not 0 < tick.get("stream_connected_ms", 0) <= frame <= seen):
+            return
+        for keys, start, rows in self._i1_windows.values():
+            if token not in keys or frame < start + 60_000:
+                continue
+            matches = [r for r in _ohlc_buckets(feed) if r.get("interval") == "I1" and r.get("ts") == start]
+            if not matches:
+                continue
+            row = matches[0]
+            bar = {k: row.get(k) for k in ("open", "high", "low", "close", "ts")}
+            bar["volume"] = row.get("vol")
+            if len(matches) != 1 or (token in rows and (not rows[token] or rows[token]["bar"] != bar)):
+                rows[token] = None  # Conflicting updates cannot be selected after the fact.
+            elif token not in rows:
+                rows[token] = dict(bar=bar, frame_ms=frame, received_ms=seen)
 
     async def ensure_instruments(self, instrument_keys: List[str]) -> None:
         """Add held/conditional instruments without restarting the shared feed.
@@ -992,6 +1020,7 @@ class UpstoxMarketStreamManager:
                 async with connector as websocket:
                     attempt = 0
                     connection_id = uuid.uuid4().hex
+                    self._clear_i1()
                     connected_ms = int(time.time() * 1000)
                     self._session["running"] = True
                     self._session["connected"] = True
@@ -1027,6 +1056,8 @@ class UpstoxMarketStreamManager:
                             tick["stream_connection"] = connection_id
                             tick["stream_connected_ms"] = connected_ms
                             tick["initial_snapshot"] = decoded.get("type") in ("", "initial_feed")
+                            if self._i1_windows and decoded.get("type") == "live_feed":
+                                self._observe_i1(tick, decoded["feeds"][tick["instrument_key"]])
                             self._latest_ticks[tick["instrument_key"]] = tick
                         self._session["tick_count"] = int(self._session.get("tick_count") or 0) + len(ticks)
                         self._session["last_tick_at"] = _now_iso()
@@ -1035,9 +1066,11 @@ class UpstoxMarketStreamManager:
                         if self._session.get("persist"):
                             await persist_ticks(self._db_factory(), self._persistent_ticks(ticks), str(self._session["session_id"]))
             except asyncio.CancelledError:
+                self._clear_i1()
                 self._active_websocket = None
                 raise
             except Exception as exc:
+                self._clear_i1()
                 self._active_websocket = None
                 attempt += 1
                 self._session["running"] = False

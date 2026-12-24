@@ -1,4 +1,4 @@
-"""Opt-in one-minute evidence. One shared GET, with no subscriptions or S5 writes."""
+"""Opt-in one-minute evidence. One shared GET plus an isolated local stream observation."""
 
 from __future__ import annotations
 
@@ -35,6 +35,7 @@ from .terms import MissingEvidence, paise, require, stamp
 
 log = logging.getLogger(__name__)
 SOURCE = "astra-prev-I1-v1"
+WS_SOURCE = "astra-ws-I1-v1"
 MAX_BATCH = 144
 # Allow the current S5 writers to claim first. Never compete with their retries.
 SLOT_MS = 3_000
@@ -68,6 +69,43 @@ def nearest(book, price, count):
     return {t["contract_key"] for t in book["terms"] if t["strike_paise"] in chosen}
 
 
+async def _manifest(db, s, expiry):
+    return (
+        await db.astra_directional_manifest.find_one(
+            {
+                "_id": f"{s.symbol}:{s.day}",
+                "symbol": s.symbol,
+                "session": s.day,
+                "expiry": expiry,
+                "schema": "astra-manifest-v1",
+                "known_ms": {"$gte": s.at(0), "$lte": s.at(OPEN)},
+            }
+        )
+        or {}
+    )
+
+
+def support_tokens(s, book, manifest):
+    """The shared REST plan and optional local viewer use the very same dated identities."""
+    tokens = {s.index_key: s.index_key}
+    future = book.get("future")
+    if future and future.get("front"):
+        from .directional_data import front_future
+
+        future = front_future(s, future)
+        tokens[future["instrument_key"]] = future["contract_key"]
+    basket = manifest.get("basket", {})
+    members = basket.get("keys", [])
+    if preopen_study() and basket.get("variant") in CASH_VARIANTS:
+        for key in fixed_keys(s, basket):
+            tokens[key] = key
+    if basket.get("adjusted") is True and len(members) == 5:
+        for key in members:
+            require(key.startswith(s.study.segment[:3] + "_EQ|"), "INVALID_BASKET")
+            tokens[key] = key
+    return tokens
+
+
 async def plan(db, s, minute):
     """Resolve tokens only from the first saved catalogue for this symbol and date."""
     end = s.at(minute)
@@ -82,19 +120,7 @@ async def plan(db, s, minute):
     expiry = book["expiry"]
     if minute >= STOP and expiry == s.day:
         return None
-    manifest = (
-        await db.astra_directional_manifest.find_one(
-            {
-                "_id": f"{s.symbol}:{s.day}",
-                "symbol": s.symbol,
-                "session": s.day,
-                "expiry": expiry,
-                "schema": "astra-manifest-v1",
-                "known_ms": {"$gte": s.at(0), "$lte": s.at(OPEN)},
-            }
-        )
-        or {}
-    )
+    manifest = await _manifest(db, s, expiry)
     options = {t["contract_key"]: t for t in book["terms"]}
     cycle = set(manifest.get("cycle", {}).get("keys", []))
     require(len(cycle) <= 10 and cycle <= options.keys(), "INVALID_CYCLE_KEYS")
@@ -102,26 +128,7 @@ async def plan(db, s, minute):
     keep = cycle if expiry > s.day else set()
     needed, tokens = set(keep), {}
     if minute < STOP:
-        tokens[s.index_key] = s.index_key
-        future = book.get("future")
-        if future and future.get("front"):
-            token = future["instrument_key"]
-            require(
-                future["contract_key"] == token + "|" + future["expiry"]
-                and token.startswith(s.study.segment + "|")
-                and future["expiry"] >= s.day,
-                "INVALID_FUTURE",
-            )
-            tokens[token] = future["contract_key"]
-        basket = manifest.get("basket", {})
-        members = basket.get("keys", [])
-        if preopen_study() and basket.get("variant") in CASH_VARIANTS:
-            for key in fixed_keys(s, basket):
-                tokens[key] = key
-        if basket.get("adjusted") is True and len(members) == 5:
-            for key in members:
-                require(key.startswith(s.study.segment[:3] + "_EQ|"), "INVALID_BASKET")
-                tokens[key] = key
+        tokens.update(support_tokens(s, book, manifest))
         reference = await anchor(db, s, end)
         needed.update(nearest(book, reference, 17))
         needed.update(cycle)
@@ -183,6 +190,19 @@ async def plan(db, s, minute):
     )
 
 
+def _completed(s, key, row, end, received):
+    require(isinstance(row, dict) and stamp(row.get("ts")) == end - MINUTE, "WRONG_MINUTE")
+    bar = _minute(key, row, end, received)
+    if key != s.index_key:
+        vol = row.get("volume")
+        require(
+            isinstance(vol, (int, float)) and not isinstance(vol, bool)
+            and 0 < vol < 10**12 and vol == int(vol), "NO_TRADED_VOLUME",
+        )
+        bar["volume"] = int(vol)
+    return bar
+
+
 def _extract(item, quotes, minute, requested, received):
     """Only the exact completed I1 candle is admissible. Never derive volume from LTP."""
     s = item["s"]
@@ -195,20 +215,7 @@ def _extract(item, quotes, minute, requested, received):
         try:
             require(counts[token], "MISSING_TOKEN")
             require(counts[token] == 1, "DUPLICATE_TOKEN")
-            row = by_key[token]
-            require(isinstance(row, dict) and stamp(row.get("ts")) == end - MINUTE, "WRONG_MINUTE")
-            bar = _minute(key, row, end, received)
-            if token != s.index_key:
-                vol = row.get("volume")
-                require(
-                    isinstance(vol, (int, float))
-                    and not isinstance(vol, bool)
-                    and 0 < vol < 10**12
-                    and vol == int(vol),
-                    "NO_TRADED_VOLUME",
-                )
-                bar["volume"] = int(vol)
-            bars[key] = bar
+            bars[key] = _completed(s, key, by_key[token], end, received)
         except MissingEvidence as exc:
             gaps[key] = str(exc)
     return bars, gaps
@@ -248,7 +255,44 @@ async def _save(db, item, quotes, minute, started, received):
     return len(bars), len(gaps)
 
 
-async def capture_once(db, day, minute, *, reader=None, clock=now_ms, sleep=asyncio.sleep):
+def _ws_key(s, minute):
+    return f"{WS_SOURCE}:{s.symbol}:{s.day}:{minute:04}"
+
+
+async def _observe(db, stream, items, keys, minute, end, clock, sleep):
+    """Sample the existing full feed even when the independent REST budget is blocked."""
+    try:
+        with stream.watch_i1(keys, end - MINUTE) as rows:
+            await _until(end + GRACE_MS - 1_000, clock, sleep)
+        sealed = clock()
+        if not (market_inputs() and local_enabled() and end <= sealed <= end + GRACE_MS):
+            return
+        for item in items:
+            s, bars, gaps = item["s"], {}, {}
+            for token, key in item["tokens"].items():
+                frame = rows.get(token)
+                try:
+                    require(token in rows, "NO_STREAM_MINUTE")
+                    require(frame, "CONFLICTING_STREAM_MINUTE")
+                    published, seen = stamp(frame["frame_ms"]), stamp(frame["received_ms"])
+                    require(end <= published <= seen <= sealed, "LATE_STREAM_MINUTE")
+                    bar = _completed(s, key, frame["bar"], end, seen)
+                    bars[key] = dict(bar, source=WS_SOURCE, frame_ms=published)
+                except MissingEvidence as exc:
+                    gaps[key] = str(exc)
+            try:
+                await db[BOOKS].insert_one(dict(
+                    _id=_ws_key(s, minute), symbol=s.symbol, session=s.day, expiry=item["expiry"],
+                    master_ms=item["master_ms"], source=WS_SOURCE, minute=minute, sealed_ms=sealed,
+                    bars=bars, gaps=gaps, astra_discard_after=discard_after(s, item["expiry"]),
+                ))
+            except DuplicateKeyError:
+                pass
+    except Exception as exc:
+        log.warning("ASTRA optional minute viewer unavailable (%s)", type(exc).__name__)
+
+
+async def capture_once(db, day, minute, *, reader=None, clock=now_ms, sleep=asyncio.sleep, stream=None):
     """One durable slot across indices/processes. Never attempt an earlier minute."""
     sessions = [Session(symbol, day) for symbol in STUDIES]
     first = sessions[0]
@@ -278,6 +322,18 @@ async def capture_once(db, day, minute, *, reader=None, clock=now_ms, sleep=asyn
         await db[BOOKS].insert_one(dict(_id=slot, astra_discard_after=discard_after(first, day)))
     except DuplicateKeyError:
         return {}
+    rest = _request(db, items, keys, sessions, minute, end, reader, clock, sleep)
+    if stream is None or not local_enabled() or minute >= STOP:
+        return await rest
+    _, result = await asyncio.gather(
+        _observe(db, stream, items, keys, minute, end, clock, sleep), rest, return_exceptions=True
+    )
+    if isinstance(result, BaseException):
+        raise result
+    return result
+
+
+async def _request(db, items, keys, sessions, minute, end, reader, clock, sleep):
     await _until(end + SLOT_MS, clock, sleep)
     limit = end + GRACE_MS
     if capturing() and REFERENCE <= minute < END:
@@ -317,14 +373,14 @@ def _close(day):
     return session_spec(day, OPTIONS).close_min
 
 
-async def run(db):
+async def run(db, stream=None):
     while market_inputs():
         now = now_ms()
         today = datetime.fromtimestamp(now / 1000, IST).date().isoformat()
         s = Session(next(iter(STUDIES)), today)
         minute = (now - s.at(0)) // MINUTE
         try:
-            counts = await asyncio.wait_for(capture_once(db, today, minute), 11)
+            counts = await asyncio.wait_for(capture_once(db, today, minute, stream=stream), 11)
             if counts and any(gaps for _, gaps in counts.values()):
                 log.info("ASTRA %s %s accepted and missing minute inputs %s", today, minute, counts)
         except Exception as exc:
@@ -363,15 +419,21 @@ async def run_fields(db):
         await asyncio.sleep(delay)
 
 
-async def prefixes(cut, keys, start=OPEN, *, previous=None, close=None, sparse=False):
+async def prefixes(cut, keys, start=OPEN, *, previous=None, close=None, sparse=False, _ws=False):
     """Only current-session assembly and restart planning may read individual receipts."""
     if not market_inputs() or not keys:
         return {}
     s, stop = (previous, close) if previous else (cut.s, cut.minute)
     archive = previous is not None
-    cache_key = (SOURCE, s.day, start, stop, tuple(sorted(keys)) if archive else None, sparse)
+    local = not archive and sparse and local_enabled() and getattr(cut, "local", None) is not None
+    if _ws and not local:
+        return {}
+    source = WS_SOURCE if _ws else SOURCE
+    cache_key = (source, s.day, start, stop, tuple(sorted(keys)) if archive else None, sparse)
     if cache_key not in cut.cache:
-        query = {"_id": {"$gte": _key(s, start + 1, archive), "$lte": _key(s, stop, archive)}}
+        first, last = ((_ws_key(s, start + 1), _ws_key(s, stop)) if _ws
+                       else (_key(s, start + 1, archive), _key(s, stop, archive)))
+        query = {"_id": {"$gte": first, "$lte": last}}
         docs = await cut.db[BOOKS].find(query).sort("_id", 1).to_list(length=stop - start + 1)
         validated = []
         if archive:
@@ -388,18 +450,18 @@ async def prefixes(cut, keys, start=OPEN, *, previous=None, close=None, sparse=F
                     m = doc.get("minute")
                     require(not archive and type(m) is int and start < m <= stop, "INVALID_RECEIPT_SCOPE")
                 end = s.at(m)
-                received = stamp(doc.get("received_ms"))
+                received = stamp(doc.get("sealed_ms" if _ws else "received_ms"))
                 known = stamp(doc.get("master_ms"))
                 if not (
-                    doc.get("_id") == _key(s, m, archive)
-                    and doc.get("source") == SOURCE
+                    doc.get("_id") == (_ws_key(s, m) if _ws else _key(s, m, archive))
+                    and doc.get("source") == source
                     and doc.get("minute") == m
                     and doc.get("symbol") == s.symbol
                     and doc.get("session") == s.day
                     and doc.get("expiry") == cut.expiry
                     and s.at(0) <= known <= end - MINUTE
                     and (archive or known == cut.master_ms)
-                    and end <= stamp(doc.get("requested_ms")) <= received <= end + GRACE_MS
+                    and end <= (end if _ws else stamp(doc.get("requested_ms"))) <= received <= end + GRACE_MS
                     and isinstance(doc.get("bars"), dict)
                 ):
                     if sparse:
@@ -424,7 +486,9 @@ async def prefixes(cut, keys, start=OPEN, *, previous=None, close=None, sparse=F
                 and row.get("key") == key
                 and row.get("final") is True
                 and stamp(row.get("end_ms")) == end
-                and stamp(row.get("received_ms")) == received
+                and ((row.get("source") == WS_SOURCE
+                      and end <= stamp(row.get("frame_ms")) <= stamp(row.get("received_ms")) <= received)
+                     if _ws else stamp(row.get("received_ms")) == received)
                 and all(
                     type(row.get(f)) is int and 0 < row[f] < 10**12 for f in ("open", "high", "low", "close")
                 )
@@ -440,6 +504,19 @@ async def prefixes(cut, keys, start=OPEN, *, previous=None, close=None, sparse=F
             rows.append(row)
         else:
             result[key] = rows
+    if local and not _ws:
+        missing = [key for key in keys if len(result[key]) < stop - start]
+        if missing:
+            try:
+                observed = await prefixes(cut, missing, start, sparse=True, _ws=True)
+            except (MissingEvidence, PyMongoError, TimeoutError):
+                observed = {}
+            for key, supplemental in observed.items():
+                # A second source never overwrites a sealed primary observation.
+                slots = {bar["end_ms"]: bar for bar in result[key]}
+                for bar in supplemental:
+                    slots.setdefault(bar["end_ms"], bar)
+                result[key] = [slots[t] for t in sorted(slots)]
     return result
 
 
