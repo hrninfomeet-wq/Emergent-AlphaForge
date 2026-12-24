@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { optionId } from "../../lib/pairedContract";
 import { resolvePairedReceipts, selectionKey } from "./pairedReceipts";
 import { matchesAstra, useAstraLive, useAstraPreferences } from "../../lib/astraLive";
+import { bidEvidence } from "../../lib/astraDecision";
 import { observationSource } from "../../lib/astraVariants";
 import { journalTime } from "../../lib/s5JournalTime";
 import { s5Window } from "./S5Observations";
@@ -46,16 +47,12 @@ export function liveView(data, subject, scope, bars, now, prefs, tickFrame, tick
     tickFrame.session === scope.session && tickFrame.as_of_ms > data.as_of_ms &&
     tickFrame.as_of_ms <= cutoff && tickFrame.tick_updates;
   const updates = new Map(), lifecycle = [];
+  const { rows, activeIds, tickTracking } = bidEvidence(data, through, watchFor, streaming, tickFrame?.as_of_ms);
   if (data.chart_updates || data.tick_updates || streaming) {
     for (const { event } of signals) {
-      // The stream contains active trackers. HTTP may also hold saved or
-      // unavailable rows. Never bridge missing tick evidence with a minute sample.
-      const live = streaming && Object.hasOwn(streaming, event.id);
-      const ticks = live || (data.tick_updates && Object.hasOwn(data.tick_updates, event.id));
-      const update = ticks ? watchFor(event, live ? streaming : data.tick_updates, live ? tickFrame.as_of_ms : through, true)
-        : watchFor(event, data.chart_updates, through);
+      const update = rows.get(event.id);
       if (!update) continue;
-      if (ticks && update.active && scope.as_of_ms == null) {
+      if (update.ticks && update.active && scope.as_of_ms == null) {
         update.delayed = tickDelayed;
         update.stale = update.received_ms != null && now - update.received_ms > 5000;
       }
@@ -67,7 +64,7 @@ export function liveView(data, subject, scope, bars, now, prefs, tickFrame, tick
         if (!times.has(time)) continue;
         const point = { time, price: mark.price, event: { ...mark, signal_id: event.id } };
         // Keep all touches and the last trail dot per candle, even on a fast tape.
-        if (ticks && mark.kind === "trail") {
+        if (update.ticks && mark.kind === "trail") {
           if (lifecycle[trailIndex]?.time === time) { lifecycle[trailIndex] = point; continue; }
           trailIndex = lifecycle.length;
         }
@@ -75,7 +72,7 @@ export function liveView(data, subject, scope, bars, now, prefs, tickFrame, tick
       }
     }
   }
-  return { signals, through, updates, lifecycle, message: missing
+  return { signals, through, updates, activeIds, tickTracking, lifecycle, message: missing
     ? "Some receipts lack a matching candle or price." : signals.length ? "" : "No matching observations." };
 }
 

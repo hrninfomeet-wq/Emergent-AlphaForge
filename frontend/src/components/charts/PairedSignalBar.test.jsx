@@ -136,6 +136,48 @@ test("a filtered-out opposing receipt still blocks terms", () => {
   expect(text).not.toMatch(/₹|84000 PE/);
 });
 
+test("equivalent visible modes use one eligible Strict reference and keep both raw rows", () => {
+  const local = { ...signal, mode: "local_ws_v1", id: "ws", signal_id: "ws", decision_ms: signal.decision_ms + 100 };
+  const events = [signal, local];
+  const data = { ...scope, status: "ENABLED", as_of_ms: now, expiry: session, events,
+    tick_updates: { live: bid, ws: { ...bid, signal_id: "ws" } } };
+  const getView = filters => ({ ...liveView(data, { ...scope, timeframe: "1m" }, scope,
+    [{ time: at("10:25:00") / 1000 }], now, preferences(filters)), enabled: true, session, allEvents: events });
+  const both = getView();
+  expect(both.signals.map(row => row.event)).toEqual(events);
+  expect(render(both)).toContain("S1 · Strict");
+  expect(render(getView({ mode: "local_ws_v1" }))).toContain("S1 · Local WS");
+  expect(render({ ...both, gaps: [{ ...signal }] })).toContain("S1 · Local WS");
+});
+
+test("an earlier active opposing bid vetoes even when hidden by filters, missing bars or option scope", () => {
+  const other = { ...signal, id: "other", signal_id: "other", side: "PE", decision_ms: at("10:20:00"),
+    instrument_key: "BSE_FO|457", contract_key: "BSE_FO|457|" + session };
+  const events = [other, signal];
+  const data = { ...scope, status: "ENABLED", as_of_ms: now, expiry: session, events,
+    tick_updates: { live: bid, other: { ...bid, signal_id: "other", contract_key: other.contract_key } } };
+  for (const subject of [{ ...scope, timeframe: "1m" }, { ...scope, ...option, option: true, timeframe: "1m" }]) {
+    const view = liveView(data, subject, scope, [{ time: at("10:25:00") / 1000 }], now, preferences({ direction: "CE" }));
+    expect(view.updates.has("other")).toBe(false);
+    expect(view.signals.map(row => row.event.id)).toEqual(["live"]);
+    const result = render({ ...view, session, enabled: true, allEvents: events });
+    expect(result).toContain("Side conflict");
+    expect(result).not.toMatch(/₹|84000 PE/);
+  }
+});
+
+test("resumption after a recorded bid gap never silently reinstates levels", () => {
+  expect(render(view([signal], { ...bid, gaps: 1, gap_reason: "DISCONNECTED" }))).not.toContain("₹");
+});
+
+test("a missing tick row cannot silently substitute a minute observation for trade levels", () => {
+  const data = { ...scope, status: "ENABLED", as_of_ms: now, expiry: session, events: [signal],
+    tick_updates: {}, chart_updates: { live: bid } };
+  const projection = liveView(data, { ...scope, timeframe: "1m" }, scope, [{ time: at("10:25:00") / 1000 }],
+    now, preferences());
+  expect(render({ ...projection, session, enabled: true, allEvents: [signal] })).not.toContain("₹");
+});
+
 test("pins, cancelled arms, data gaps and conflicting arms cannot appear as Watch", () => {
   const invalid = { ...arm, id: "end", kind: "invalidated", reason: "ARM_INVALIDATED", decision_ms: now - 1 };
   for (const layer of [

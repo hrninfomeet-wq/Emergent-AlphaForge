@@ -1,4 +1,5 @@
 import { observationSource } from "../../lib/astraVariants";
+import { bidBlock, conflict, decisionBlock, decisionKey, fresh, hasGap } from "../../lib/astraDecision";
 import { journalDay, journalSymbol, journalTime, validMs } from "../../lib/s5JournalTime";
 import { optionMatches } from "./AstraLiveOverlay";
 import { liveModel, planFor } from "./astraInspection";
@@ -8,10 +9,8 @@ import "./pairedSignalBar.css";
 const MINUTE = 60000;
 const premiumTargets = { S1: 1, S2: 1, S3: 1, S4: 2, S5: 0, S6: 0 };
 const minute = ms => Math.floor(ms / MINUTE);
-const fresh = (ms, now, age) => validMs(ms) && ms <= now && now - ms <= age;
 const stamp = ms => journalTime(ms, true) + " IST";
 const money = value => "₹" + priceText(value);
-const conflict = e => e.reason === "SIDE_CONFLICT" || e.arbitration === "SIDE_CONFLICT";
 const sameLane = (a, b) => a.mode === b.mode && a.strategy === b.strategy && a.variant === b.variant;
 const matches = (e, option) => option?.kind === "option" && optionMatches(e, option) &&
   journalSymbol({ kind: "index", instrument_key: option.underlying_key }, "1m") === e.symbol;
@@ -35,27 +34,17 @@ function activeArm(e, layer, now) {
 }
 
 function observation(layer, event, option, now) {
-  // Signal IDs are individually verified by useAstraLive. Check unfiltered
-  // receipts as well, since the chart may hide an opposing leg or lack a bar.
-  const opposing = layer.allEvents.some(e => e.kind === "signal" && e.side !== event.side &&
-    e.decision_ms <= now && (minute(e.decision_ms) >= minute(event.decision_ms) ||
-      layer.updates?.get(e.id)?.status === "OBSERVING"));
-  if (conflict(event) || opposing) return { message: "Side conflict" };
-  if (layer.allEvents.some(e => e.kind === "signal" && e.decision_ms > event.decision_ms && e.decision_ms <= now))
-    return { message: "Newer observation outside view" };
+  const veto = decisionBlock(event, layer, now);
+  if (veto) return { message: veto };
   if (!matches(event, option)) return { message: option ? "Different contract pinned" : "Select an option", chain: true };
   const plan = planFor(event);
-  if (!plan?.tick_paise || !plan.stop || !plan.trail.trim() || event.details?.recovered_history ||
+  if (!plan?.tick_paise || !plan.stop || !plan.trail.trim() ||
       plan.targets.length !== premiumTargets[event.strategy] ||
       (event.strategy === "S6" && !(Number.isFinite(plan.spot_target) && plan.spot_target > 0)))
     return { message: "Levels unavailable" };
   const update = layer.updates?.get(event.id);
-  if (update?.status === "STOP_TOUCHED") return { message: "Stop touched" };
-  if (update?.status === "CLOSED") return { message: "Tracking closed" };
-  if (update?.status !== "OBSERVING" || !Number.isSafeInteger(update.samples) || update.samples < 1)
-    return { message: "No verified bid" };
-  if (update.delayed || update.stale || !fresh(update.through_ms, now, MINUTE) ||
-      (update.ticks && (!update.active || !fresh(update.quote_ms, now, 5000)))) return { message: "Bid delayed" };
+  const bidIssue = bidBlock(update, now, layer.tickTracking);
+  if (bidIssue) return { message: bidIssue };
   return { model: liveModel(event, true, update), touched: update.events.filter(m => m.kind === "target").length };
 }
 
@@ -71,12 +60,20 @@ function summary(layer, option, now) {
   if (!validMs(layer.through)) return { message: layer.loading ? "Checking observations…" : layer.message || "Waiting for data" };
   if (!fresh(layer.through, now, 15000) || journalDay(now) !== layer.session) return { event, message: "Observations delayed" };
   if (!Array.isArray(layer.allEvents)) return { event, message: "Receipt history unavailable" };
-  const hasGap = e => Array.isArray(layer.gaps) && layer.gaps.some(g =>
-    g?.strategy === e.strategy && g.mode === e.mode && g.decision_ms >= e.decision_ms && g.decision_ms <= now);
-  const watch = rows.filter(({ event: e }) => activeArm(e, layer, now) && !hasGap(e)).at(-1)?.event;
+  const watch = rows.filter(({ event: e }) => activeArm(e, layer, now) && !hasGap(e, layer.gaps, now)).at(-1)?.event;
   if (disputed) return { watch, message: layer.message };
   if (!event) return { watch, message: watch ? "" : layer.message || "No signal observed" };
-  const result = hasGap(event) ? { message: "Observation gap" } : observation(layer, event, option, now);
+  const result = observation(layer, event, option, now);
+  // Match the alert's Strict preference only when both visible receipts
+  // independently qualify. Never rescue a rejected latest observation.
+  if (result.model && event.mode === "local_ws_v1" && !event.variant) {
+    const key = decisionKey(event);
+    const strict = rows.find(({ event: e }) => e.kind === "signal" && e.mode === "strict" && decisionKey(e) === key)?.event;
+    if (strict) {
+      const preferred = observation(layer, strict, option, now);
+      if (preferred.model) return { event: strict, watch, ...preferred };
+    }
+  }
   return { event, watch, ...result };
 }
 
