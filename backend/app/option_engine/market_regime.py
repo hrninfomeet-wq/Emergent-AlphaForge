@@ -75,7 +75,7 @@ def _context(s, minute, clock, by_end):
         return dict(base, structure="UNKNOWN", activity="UNKNOWN", break_direction=None, reason=reason)
 
     spec = session_spec(s.day)
-    if not s.regular or not spec.contains(minute - 1):
+    if not s.regular or not spec.contains(minute - 1) or spec.in_cas(minute - 1):
         return unknown("OUTSIDE_SESSION")
     if not end <= clock < end + MINUTE:
         return unknown("WRONG_DECISION_MINUTE")
@@ -90,7 +90,7 @@ def _context(s, minute, clock, by_end):
             return unknown("INVALID_OR_DUPLICATE_MINUTE")
         prices, received, bar = by_end[t]
         if (bar.get("symbol", s.symbol) != s.symbol or bar.get("session", s.day) != s.day
-                or any(not isinstance(bar[k], int) or isinstance(bar[k], bool)
+                or any(not isinstance(bar[k], int) or isinstance(bar[k], bool) or bar[k] >= 10**12
                        for k in ("open", "high", "low", "close"))):
             return unknown("INVALID_SPOT_INPUT")
         rows.append(prices)

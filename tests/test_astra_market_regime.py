@@ -66,7 +66,7 @@ def test_inputs_adapt_at_the_next_bar_and_rescale():
 
 @pytest.mark.parametrize("change", [
     {"final":False}, {"key":"other"}, {"session":"2026-12-23"}, {"symbol":"SENSEX"},
-    {"open":True}, {"close":100.0}, {"high":99}, {"low":0}, {"end_ms":CUT+1},
+    {"open":True}, {"close":100.0}, {"high":99}, {"high":10**12}, {"low":0}, {"end_ms":CUT+1},
     {"received_ms":CUT+1}, {"received_ms":S.at(M)-1},
 ])
 def test_bad_candle_veto(change):
@@ -109,3 +109,9 @@ def test_s3_policy_is_separate_and_requires_both_criteria():
     assert regime_check(S, M, "CE", bars((100,100,100,103,105)), CUT)["reason"] == "INITIAL_BREAK"
     with pytest.raises(MissingEvidence, match="INVALID_REGIME_CUT"):
         regime_check(S, M, "CE", bars(), CUT+1)
+
+
+def test_exclude_closing_auction_even_inside_nominal_session():
+    s = Session("NIFTY", "2026-10-27")
+    for m, reason in ((915, "COMPLETE"), (916, "OUTSIDE_SESSION"), (927, "OUTSIDE_SESSION")):
+        assert regime.classify(s, bars(s=s, m=m), m, s.at(m)+500)["reason"] == reason

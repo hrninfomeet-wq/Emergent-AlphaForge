@@ -143,6 +143,21 @@ async def test_only_one_observation_on_session(monkeypatch, first_book):
         await rule.observe(cut, challenger, require_regime=True)
     assert await rule.observe(cut, challenger, require_regime=True) is None
 
+    async def held(cut, keys, start):
+        rows = spot()
+        rows[-2].update(close=10150, high=10150)
+        return MinuteSeries(cut, keys, start, {S.index_key: rows})
+    monkeypatch.setattr(MinuteSeries, "read", held)
+    got = await rule.observe(cut, set(), require_regime=True)
+    assert got["regime"]["eligible"] and got["observation_only"]
+    async def no_quotes(*args):
+        return {}
+    monkeypatch.setattr(expiry_data, "_ticks", no_quotes)
+    blocked = set()
+    with pytest.raises(MissingEvidence, match="MISSING_OR_MISMATCHED_BOOK"):
+        await rule.observe(cut, blocked, require_regime=True)
+    assert await rule.observe(cut, blocked, require_regime=True) is None
+
 
 def test_ten_minute_horizon_and_delay():
     path = {m: (1000, 1010, 990, 1000, 10) for m in range(M-1,M+13)}
