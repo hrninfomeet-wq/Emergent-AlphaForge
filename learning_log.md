@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-24 — Paired Charts rollout
+
+- Lesson. Check the latest cutoff of every tracked option before a future restart. The expiry report and the headline feed had closed while NIFTY still had an observer through 15:45.
+- Confirmed approach. Keep immutable decisions separate from moving bid summaries. The closing projection matched a direct stored-track restore. Both real marker clicks and Why matched the original SENSEX receipt on port 3000.
+- Avoid. Do not hide the additional disconnect gap or infer broker availability from Upstox authentication. Preserve the initial mismatch evidence and the later, settled check.
+
 ## 2026-12-24 — Phase 2 release preparation
 
 - Lesson. A dated study depends on the installed build and its chart routes. A scheduled wake alone cannot establish completion.

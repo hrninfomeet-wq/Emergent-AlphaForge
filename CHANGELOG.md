@@ -2,6 +2,10 @@
 
 All notable changes to AlphaForge Trading Lab.
 
+## 2026-12-24 · Paired Charts · local installation
+
+- Installed the paired index and exact dated option workspace with synchronized charts, compact ASTRA observations, Why and a Classic layout switch. See the [release record](docs/chart-terminal/phase-2.md) for verification and limitations. Strategy eligibility and broker code are unchanged.
+
 ## Unreleased · 2026-12-23 · ASTRA Phase U
 
 - Follow confirmed NIFTY and SENSEX option signals on the existing live quote feed. Chart cards show bid counts, extrema, gaps and premium level touches. The original decision and the earlier minute observations remain separate.

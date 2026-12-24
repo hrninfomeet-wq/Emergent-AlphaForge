@@ -19,7 +19,8 @@
 
 - [x] [Release candidate 744e301](chart-terminal/paired-workspace.md) on codex/charts-pair. Both Docker images match. The read-only UI is on port 3301. Phase U on port 3000 was left running.
 - [x] [Phase 2 readiness](chart-terminal/phase-2.md). A genuine 09:46 SENSEX S5 decision matched across Journal, spot, option and stored bids. Both paired markers and Why resolved to its ID in an isolated browser. Both dry runs stayed within the two app services. Trading controls were tested with fixtures.
-- [ ] Reconcile the 24 December O2 and Phase U session after 15:31 IST. Record the missed wakes, recovered 7 CE and 7 PE sample and all later gaps. A device follow-up is scheduled for 15:40 IST. Verify the installed base, promote and check the matched pair only after reconciliation, then begin the ASTRA and S5 resolver on a separate branch. No strategy promotion.
+- [x] 24 December O2 and Phase U reconciled with input gaps. Installed 744e301 at 15:43 IST and verified both indices, paired markers, Journal and release settings. NIFTY closed at 15:45 with seven recorded gaps. Flattrade reported HTTP 401. Upstox remained authenticated. No broker actions.
+- [ ] Isolate the first ASTRA and S5 resolver with tests. Keep this change outside the installed pair.
 
 ### ASTRA Phase U · Bid tracking and laptop recovery · 23 December 2026
 
