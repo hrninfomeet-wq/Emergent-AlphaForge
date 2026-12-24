@@ -10,6 +10,13 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA · Master signal inputs and conflicts · 24 December 2026
+
+- [x] [Input matrix, fixes, evidence and next validation](chart-terminal/astra-master-inputs.md). Development checkout `Emergent-AlphaForge-astra-receipts`, branch `codex/astra-paired-receipts`, code through `2dfdc13`. The installed paired workspace was left in place.
+- [x] Shared S5 reads, contract-specific feed cutoff, point-in-time minute assembly, local I1 observations and a common cross-journal decision for markers, Why, levels and notifications. Checked the final publication boundary on both dated signals and kept Watch separate.
+- [x] Passed 1,248 backend, 587 frontend and 65 Node checks. Browser and optimized build checks passed. The temporary preview and disposable MongoDB were stopped.
+- [ ] Validate a fresh market session against the candidate. Start with traded front-future minutes and the independently timestamped OI and delta source. Recheck the five cash constituents, ranking, VIX and expiry books. Measure causes before the day cache expires. Keep original vetoes and no-trade minutes intact.
+
 ### ASTRA · SENSEX pre-open studies · 24 December 2026
 
 - [x] Stage the [two dated observation studies](astra/preopen-study.md). On 23 December the isolated rehearsal matched all 15,600 selected prior minutes and exercised both signal directions for S2 and S6. Earlier full regression recorded 8,142 passes and four expected failures. Final focused run passed 625 checks. React passed 426 checks and Node passed 64. The production client compiled.

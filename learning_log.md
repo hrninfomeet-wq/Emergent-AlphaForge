@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-24 — ASTRA master inputs and consensus
+
+- Lesson. A complete decision journal can coexist with severe market input gaps. Count exact dated candles by source and instrument, then measure how many consecutive minutes a strategy could actually use.
+- Confirmed approach. Join whole candles only inside their own receipt deadlines. Keep a separate local stream source. Check the unfiltered journals before displaying or alerting a direction. On both saved indices, the original S5 event led the final observer by about ten seconds. The one-millisecond boundary check caught the period where an early alert was possible.
+- Avoid. Do not let a filter hide an opposing signal, confuse a V3 minute with a day bucket, equate a quote arrival with an OI update, or use a later candle to reconstruct a past decision. Keep per-source gap reasons in the application log before temporary rows expire. See the [master input checklist](docs/chart-terminal/astra-master-inputs.md).
+
 ## 2026-12-24 — Paired ASTRA and S5 reconciliation
 
 - Lesson. A filtered list is insufficient for deciding whether another layer may draw a signal. The paired canvas now has one owner when ASTRA Live is enabled.
