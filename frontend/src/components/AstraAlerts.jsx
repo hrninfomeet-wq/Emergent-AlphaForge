@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { journalDay, journalTime } from "../lib/s5JournalTime";
 import { liveJournalUrl, matchesAstra, useAstraLive, useAstraPreferences } from "../lib/astraLive";
 import { observationSource } from "../lib/astraVariants";
-import { bidBlock, bidEvidence, decisionBlock, decisionKey, fresh } from "../lib/astraDecision";
+import { bidBlock, bidEvidence, conflictedSignals, decisionBlock, decisionKey, fresh } from "../lib/astraDecision";
 import { watchFor } from "./charts/astraInspection";
 
 // First load, settings changes and reconnects cannot re-announce historical receipts.
@@ -13,7 +13,8 @@ export function newSignals(events, prefs, previous, now, batch) {
   const current = !batch || (batch.status === "ENABLED" && fresh(batch.as_of_ms, now, 15000));
   const tracking = batch && (Object.hasOwn(batch, "tick_updates") || Object.hasOwn(batch, "chart_updates"));
   const evidence = tracking && bidEvidence(batch, batch.as_of_ms, watchFor);
-  const layer = { allEvents: events, activeIds: evidence?.activeIds, gaps: batch?.view_gaps };
+  const conflicts = batch && conflictedSignals(batch, Math.min(now, batch.as_of_ms), evidence?.activeIds);
+  const layer = { allEvents: events, activeIds: evidence?.activeIds, gaps: batch?.view_gaps, conflicts };
   for (const event of events) {
     if (previous.has(event.id)) continue;
     previous.add(event.id);

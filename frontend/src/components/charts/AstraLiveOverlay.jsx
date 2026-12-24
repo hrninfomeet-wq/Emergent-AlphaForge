@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { optionId } from "../../lib/pairedContract";
 import { resolvePairedReceipts, selectionKey } from "./pairedReceipts";
 import { matchesAstra, useAstraLive, useAstraPreferences } from "../../lib/astraLive";
-import { bidEvidence } from "../../lib/astraDecision";
+import { bidEvidence, conflictedSignals } from "../../lib/astraDecision";
 import { observationSource } from "../../lib/astraVariants";
 import { journalTime } from "../../lib/s5JournalTime";
 import { s5Window } from "./S5Observations";
@@ -29,17 +29,6 @@ export function liveView(data, subject, scope, bars, now, prefs, tickFrame, tick
     return blank("Outside the recorded current expiry.");
   const cutoff = Math.min(now, scope.as_of_ms ?? now);
   const step = subject.timeframe === "5m" ? 300000 : 60000;
-  const signals = [], times = new Set(bars.map(b => b.time));
-  let missing = false;
-  for (const event of data.events) {
-    if (event.decision_ms > cutoff || !matchesAstra(event, prefs) ||
-        (subject.option && !optionMatches(event, subject))) continue;
-    const time = Math.floor(event.decision_ms / step) * step / 1000;
-    const value = subject.option ? event.premium : event.spot;
-    if (!times.has(time) || !price(value)) { missing = true; continue; }
-    signals.push({ event, time, price: value });
-  }
-  signals.sort((a, b) => a.event.decision_ms - b.event.decision_ms);
   const through = Math.min(data.as_of_ms, cutoff);
   // A stream frame is only bid evidence. It cannot introduce a receipt,
   // move the observation cursor or replace a historical snapshot.
@@ -48,8 +37,23 @@ export function liveView(data, subject, scope, bars, now, prefs, tickFrame, tick
     tickFrame.as_of_ms <= cutoff && tickFrame.tick_updates;
   const updates = new Map(), lifecycle = [];
   const { rows, activeIds, tickTracking } = bidEvidence(data, through, watchFor, streaming, tickFrame?.as_of_ms);
+  const conflicts = conflictedSignals(data, through, activeIds);
+  const signals = [], times = new Set(bars.map(b => b.time));
+  let missing = false;
+  for (const raw of data.events) {
+    if (raw.decision_ms > through || !matchesAstra(raw, prefs) ||
+        (subject.option && !optionMatches(raw, subject))) continue;
+    const time = Math.floor(raw.decision_ms / step) * step / 1000;
+    const value = subject.option ? raw.premium : raw.spot;
+    if (!times.has(time) || !price(value)) { missing = true; continue; }
+    // Card, marker and price guides use a view copy. The journal stays immutable.
+    const event = raw.kind === "signal" && conflicts.has(raw.id) ? { ...raw, arbitration: "SIDE_CONFLICT" } : raw;
+    signals.push({ event, time, price: value });
+  }
+  signals.sort((a, b) => a.event.decision_ms - b.event.decision_ms);
   if (data.chart_updates || data.tick_updates || streaming) {
     for (const { event } of signals) {
+      if (conflicts.has(event.id)) continue;
       const update = rows.get(event.id);
       if (!update) continue;
       if (update.ticks && update.active && scope.as_of_ms == null) {

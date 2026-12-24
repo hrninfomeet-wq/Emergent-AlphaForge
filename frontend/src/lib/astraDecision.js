@@ -14,6 +14,31 @@ export const hasGap = (event, gaps, now) => Array.isArray(gaps) && gaps.some(g =
   g?.strategy === event.strategy && g.mode === event.mode &&
   g.decision_ms >= event.decision_ms && g.decision_ms <= now);
 
+// The full index votes before projecting either pane. Older servers lack the
+// master view, so raw contradictions remain vetoes on every client version.
+export function conflictedSignals(data, through, activeIds) {
+  const result = new Set(), byMinute = new Map(), activeSince = new Map();
+  const signals = data.events.filter(e => e.kind === "signal" && e.decision_ms <= through &&
+    e.symbol === data.symbol && e.session === data.session);
+  for (const e of signals) {
+    const at = minute(e.decision_ms);
+    const prior = byMinute.get(at);
+    byMinute.set(at, conflict(e) || (prior && prior !== e.side) ? "CONFLICT" : e.side);
+    if (activeIds?.has(e.id))
+      activeSince.set(e.side, Math.min(activeSince.get(e.side) ?? Infinity, e.decision_ms));
+  }
+  for (const row of Array.isArray(data.master_decisions) ? data.master_decisions : []) {
+    if (row?.reason !== "SIDE_CONFLICT" || !validMs(row.decision_ms) || row.decision_ms > through ||
+        !Array.isArray(row.signal_ids)) continue;
+    for (const id of row.signal_ids) result.add(id);
+  }
+  for (const e of signals) {
+    if (byMinute.get(minute(e.decision_ms)) === "CONFLICT" ||
+        activeSince.get(e.side === "CE" ? "PE" : "CE") <= e.decision_ms) result.add(e.id);
+  }
+  return result;
+}
+
 // Observe before applying symbol-pane, chart, direction or strategy filters.
 // Hidden events have veto power only. Opening references and Watches never vote.
 export function decisionBlock(event, layer, now) {
@@ -23,7 +48,7 @@ export function decisionBlock(event, layer, now) {
       event.session !== journalDay(event.decision_ms) || event.decision_ms > now ||
       event.details?.recovered_history) return "Levels unavailable";
   if (hasGap(event, layer.gaps, now)) return "Observation gap";
-  if (conflict(event)) return "Side conflict";
+  if (conflict(event) || layer.conflicts?.has(event.id)) return "Side conflict";
   let superseded = false;
   for (const other of layer.allEvents) {
     if (other.kind !== "signal" || other.symbol !== event.symbol || other.session !== event.session ||

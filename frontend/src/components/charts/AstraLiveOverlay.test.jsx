@@ -40,6 +40,18 @@ const event = { ...params, id: "test:live", signal_id: "test:live", strategy: "S
 const data = { ...params, expiry: session, status: "ENABLED", events: [event], decisions: [], as_of_ms: event.decision_ms };
 const history = { instrument: option, bars: mockBars, timeframe: "1m", candle_time: start / 1000 };
 
+test("a hidden opposing receipt vetoes the marker and Why at its own decision time only", () => {
+  const opposing = { ...event, strategy: "S5", mode: "strict", side: "PE", decision_ms: now,
+    instrument_key: "BSE_FO|455", contract_key: "BSE_FO|455|" + session, id: "pe", signal_id: "pe" };
+  const both = { ...data, events: [event, opposing], as_of_ms: now };
+  const view = as_of_ms => liveView(both, subject(option), { ...params, as_of_ms }, mockBars, now,
+    preferences({ direction: "CE" })).signals;
+  expect(view(now - 1)[0].event.arbitration).toBeUndefined();
+  expect(view(now)).toHaveLength(1);
+  expect(view(now)[0].event.arbitration).toBe("SIDE_CONFLICT");
+  expect(event.arbitration).toBeUndefined();
+});
+
 test.each(["1m", "5m"])("%s uses the correct scale, decision bucket, filters and inclusive knowledge cutoff", tf => {
   const time = start / 1000 - (tf === "5m" ? 120 : 0);
   const view = (instrument, cutoff = now, prefs = preferences()) => liveView(data, subject(instrument, tf),

@@ -140,7 +140,9 @@ test("ambiguous, stale, missing, recovered and gapped batches cannot alert", () 
     { ...signal, signal_id: "wrong" }]) {
     expect(newSignals([event], on, new Set(), stamp)).toEqual([]);
   }
-  for (const change of [{ view_gaps: [{ ...signal }] }, { tick_updates: {} }, { as_of_ms: stamp - 16000 },
+  for (const change of [{ view_gaps: [{ ...signal }] },
+    { master_decisions: [{ reason: "SIDE_CONFLICT", decision_ms: stamp, signal_ids: [signal.id] }] },
+    { tick_updates: {} }, { as_of_ms: stamp - 16000 },
     { as_of_ms: stamp + 5000 }, { status: "DISABLED" }]) {
     expect(newSignals([signal], on, new Set(), stamp, { ...data, ...change })).toEqual([]);
   }

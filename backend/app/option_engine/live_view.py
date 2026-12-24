@@ -6,8 +6,9 @@ import asyncio
 from copy import deepcopy
 
 from .chart_levels import price_plan
-from .config import COLLECTION, SHARED_JOURNAL, chart_watch_enabled, local_enabled, readable, shadow_enabled, tick_watch_enabled
+from .config import COLLECTION, MINUTE, SHARED_JOURNAL, chart_watch_enabled, local_enabled, readable, shadow_enabled, tick_watch_enabled
 from .diagnostics import Diagnostics
+from .kernel import arbitrate
 from .local_fields import MODE
 from .readiness import readiness
 from .replay import snapshot
@@ -204,6 +205,37 @@ def _s5_events(s, doc, cutoff):
     return rows, replay["expiry"]
 
 
+def master_decisions(s, events, cutoff):
+    """Adjudicate the visible-as-of index tape before chart or strategy filters.
+
+    S5 can publish before its contemporaries. Keep both original clocks and all
+    IDs. A later result may veto the display only from its own publication time.
+    """
+    groups = {}
+    for event in events:
+        if event["kind"] != "signal" or event["decision_ms"] > cutoff:
+            continue
+        require(event["symbol"] == s.symbol and event["session"] == s.day
+                and event["id"] == event.get("signal_id"), "WRONG_LIVE_SCOPE")
+        minute = (event["decision_ms"] - s.at(0)) // MINUTE
+        groups.setdefault(minute, []).append(event)
+    decisions = []
+    for minute, rows in sorted(groups.items()):
+        verdict = arbitrate([
+            {field: e[field] for field in ("id", "strategy", "side", "contract_key")} for e in rows
+        ])
+        # Explicit per-lane vetoes also survive a missing peer projection.
+        if any("SIDE_CONFLICT" in (e.get("arbitration"), e.get("reason")) for e in rows):
+            verdict.update(side=None, reason="SIDE_CONFLICT")
+        decisions.append(dict(
+            minute=minute, decision_ms=max(e["decision_ms"] for e in rows),
+            reason=verdict["reason"], side=verdict["side"],
+            signal_ids=[v["id"] for v in verdict["candidates"]],
+            strategies=sorted({e["strategy"] for e in rows}),
+        ))
+    return decisions
+
+
 def _project(s, cutoff, strict, local, s5):
     from .observation_store import digest, report
 
@@ -284,6 +316,7 @@ def _project(s, cutoff, strict, local, s5):
         expiry=front,
         as_of_ms=cutoff,
         events=sorted(by_id.values(), key=lambda e: (e["decision_ms"], e["id"])),
+        master_decisions=master_decisions(s, by_id.values(), cutoff),
         decisions=decisions,
         view_gaps=gaps,
         coverage=coverage,
