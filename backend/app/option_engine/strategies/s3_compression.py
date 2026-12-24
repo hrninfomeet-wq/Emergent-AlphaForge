@@ -69,7 +69,7 @@ def gate(pair, books, candidate, cut):
 
 
 async def observe(cut, seen):
-    """At most one fresh paired observation per index and expiry. Never request a new feed."""
+    """Consume the first setup even if the quote check fails, like the historical study."""
     from .. import expiry_data
     from ..market_inputs import MinuteSeries
 
@@ -89,10 +89,13 @@ async def observe(cut, seen):
     result = compression(s, m, side, pair, await cut.option_bars(keys, start=m-15))
     if result["reason"] != "SETUP":
         return None
+    # Claim before the quote read. A missing book must not select a later breakout.
+    if (s.symbol, s.day) in seen:
+        return None
+    seen.add((s.symbol, s.day))
     terms = [dict(t, expiry=s.day) for t in pair.values()]
     ticks = await expiry_data._ticks(cut, {t["instrument_key"] for t in terms}, cut.now)
     books = expiry_data._books(terms, ticks)
     gate(pair, books, result, cut.now)
-    seen.add((s.symbol, s.day))
     return dict(result, minute=m, ask_paise=books[result["contract_key"]]["ask_paise"],
                 horizon_minutes=HORIZON, observation_only=True)

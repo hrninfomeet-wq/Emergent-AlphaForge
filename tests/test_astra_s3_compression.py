@@ -102,7 +102,8 @@ def test_both_books_required_at_cut():
 
 
 @pytest.mark.asyncio
-async def test_only_one_observation_on_session(monkeypatch):
+@pytest.mark.parametrize("first_book", [True, False])
+async def test_only_one_observation_on_session(monkeypatch, first_book):
     async def read(cut, keys, start):
         assert start == M-16
         return MinuteSeries(cut, keys, start, {S.index_key: spot()})
@@ -122,6 +123,16 @@ async def test_only_one_observation_on_session(monkeypatch):
     cut = SimpleNamespace(s=S, minute=M, now=CUT, end=S.at(M), expiry=S.day, terms=TERMS,
                           master_ms=S.at(550), option_bars=options)
     seen = set()
+    if not first_book:
+        async def missing(*args):
+            return {}
+        monkeypatch.setattr(expiry_data, "_ticks", missing)
+        with pytest.raises(MissingEvidence, match="MISSING_OR_MISMATCHED_BOOK"):
+            await rule.observe(cut, seen)
+        monkeypatch.setattr(expiry_data, "_ticks", ticks)
+        assert seen == {(S.symbol, S.day)}
+        assert await rule.observe(cut, seen) is None
+        return
     got = await rule.observe(cut, seen)
     assert got["observation_only"] and got["contract_key"] == PAIR["CE"]["contract_key"]
     assert got["horizon_minutes"] == 10
