@@ -1,6 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Activity, CandlestickChart, LayoutGrid, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import PairedWorkspace from '../components/charts/PairedWorkspace';
+import { MODE_KEY, readMode } from '../lib/pairedLayout';
 import ChartTile from '../components/charts/ChartTile';
 import ChartWatchlist from '../components/charts/ChartWatchlist';
 import ChartOptionChain from '../components/charts/ChartOptionChain';
@@ -31,10 +33,24 @@ export default function ChartTerminal() {
   // A journal link must never load the trading workspace or modify a saved layout.
   return query.has('astra') ? <Suspense fallback={<p role="status">Loading receipt…</p>}>
     <AstraReceiptChart key={search} query={query} />
-  </Suspense> : <Workspace />;
+  </Suspense> : <ChartWorkspace />;
 }
 
-function Workspace() {
+function ChartWorkspace() {
+  const [mode, setMode] = useState(readMode);
+  const [warning, setWarning] = useState('');
+  const switchMode = next => {
+    try { window.localStorage.setItem(MODE_KEY, next); setWarning(''); }
+    catch { setWarning('Workspace choice will last only for this visit.'); }
+    setMode(next);
+  };
+  return <>{warning && <p role="status">{warning}</p>}
+    {mode === 'classic' ? <Workspace onPair={() => switchMode('paired')} />
+      : <PairedWorkspace onClassic={() => switchMode('classic')} />}
+  </>;
+}
+
+function Workspace({ onPair }) {
   const { systemTheme } = useTheme();
   const terminal = useRef(null);
   const [fullscreen, setFullscreen] = useState(false);
@@ -170,6 +186,8 @@ function Workspace() {
   return <div ref={terminal} className={`chart-terminal${maximized ? ' chart-terminal-maximized' : ''}${windowMaximized ? ' chart-terminal-window-maximized' : ''}`} data-testid="chart-terminal">
     <header className="chart-page-heading"><div><div className="chart-eyebrow"><CandlestickChart size={14} /> MARKET WORKSPACE</div><h1>Charts</h1><p>Live context. Your analysis, in one place.</p></div><div className="chart-header-note"><Activity size={15} /><span>Upstox market data<br /><small>Broker positions stay separate</small></span></div></header>
     <div className="chart-command-bar">
+      <button type="button" className="chart-pair-switch" disabled={trading.busy || !!trading.pending}
+        onClick={onPair}>Index + option</button>
       {maximized && <button type="button" className="chart-watchlist-toggle chart-drawer-toggle" aria-label={drawerLabel} title={drawerLabel} aria-expanded={watchlistVisible}
         onClick={() => setState(previous => ({ ...previous, maximizedWatchlistVisible: !(previous.maximizedWatchlistVisible ?? (previous.watchlistVisible !== false)) }))}>
         {watchlistVisible ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}

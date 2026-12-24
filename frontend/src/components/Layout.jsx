@@ -55,7 +55,7 @@ export default function Layout({ children }) {
         data-testid="app-sidebar"
         className="w-[260px] shrink-0 border-r border-line bg-bg-1 flex flex-col"
       >
-        <Link to="/" className="px-4 h-14 flex items-center gap-2 border-b border-line" data-testid="app-logo">
+        <Link to="/" className="px-4 h-14 flex items-center gap-2 border-b border-line" aria-label="AlphaForge home" data-testid="app-logo">
           <div className="w-7 h-7 rounded-md bg-bg-3 border border-line-strong flex items-center justify-center">
             <Zap className="w-4 h-4 text-info" />
           </div>
@@ -73,6 +73,8 @@ export default function Layout({ children }) {
                     key={it.to}
                     to={it.to}
                     data-testid={it.testid}
+                    title={it.label}
+                    aria-label={it.label}
                     end={it.to === "/"}
                     className={({ isActive }) =>
                       [

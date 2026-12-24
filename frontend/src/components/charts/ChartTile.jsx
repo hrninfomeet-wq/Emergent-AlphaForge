@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import PairedSignalBar from './PairedSignalBar';
 import * as Dialog from '@radix-ui/react-dialog';
 import { ChevronDown, ChevronLeft, ChevronUp, Ellipsis, Maximize2, Minimize2, RefreshCw, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
 import ChartCanvas from './ChartCanvas';
@@ -59,13 +61,17 @@ function PremiumReplay({ row, series, clock, pause, background, settings }) {
   </Dialog.Root>;
 }
 
-export default function ChartTile({ tile, chartBackground, index, active, maximized = false, expanded = false, onToggleExpanded, onActivate, onChange, onData, onRuntime, onCrosshair, now, origin, showPositions, trading, tradingRows }) {
-  const data = useChartData(tile.instrument, tile.timeframe, { positionsEnabled: active });
+export default function ChartTile({ tile, pair, chartBackground, index, active, maximized = false, expanded = false, onToggleExpanded, onActivate, onChange, onData, onRuntime, onCrosshair, now, origin, showPositions, trading, tradingRows }) {
+  const paired = !!pair;
+  const tradePane = paired ? index === 1 && pair.tradable : active;
+  const data = useChartData(tile.instrument, tile.timeframe, { positionsEnabled: paired ? index === 1 : active, paired });
+  const slot = (host, content) => !paired ? content : active && host ? createPortal(content, host) : null;
+  const statusHost = paired ? (active ? pair.research : null) : undefined;
   const [settings, setSettings] = useState(false);
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   const [showResearchStatus, setShowResearchStatus] = useState(false);
   const detailsId = useId();
-  const compactHeader = maximized || expanded;
+  const compactHeader = paired || maximized || expanded;
   const toolsVisible = tile.drawingToolsVisible ?? !compactHeader;
   const warningsHidden = tile.warningsHidden === true;
   const warningButton = useRef(null);
@@ -121,8 +127,8 @@ export default function ChartTile({ tile, chartBackground, index, active, maximi
   const reversalModel = useReversalZones({instrument:selected,timeframe:tile.timeframe,bars:reversalBars,configs:tile.configs,now:reversalNow,replay});
   const target = s5Subject(selected, contract, tile.timeframe);
   const s5 = useS5Observations(target, chartBars, now, replay, historyWindow?.candle);
-  const astra = useAstraOverlay(target, chartBars, now, replay, historyWindow?.candle);
-  const live = useLiveOverlay(target, chartBars, now, replay, historyWindow?.candle);
+  const astra = useAstraOverlay(target, chartBars, now, replay, historyWindow?.candle, pair);
+  const live = useLiveOverlay(target, chartBars, now, replay, historyWindow?.candle, pair);
   const liveCard = liveModel(live.detail, target?.option, live.updates?.get(live.detail?.id), live.error);
   const replayCard = replayModel(astra, target?.option);
   const inspectReplay = astra.hovered != null || (live.hovered == null && live.selected == null);
@@ -197,10 +203,13 @@ export default function ChartTile({ tile, chartBackground, index, active, maximi
   const replayPlan = replayPlans?.find(plan => plan.id === replayPlanId);
   const identity = `${JSON.stringify(instrumentIdentity(selected))}|${tile.timeframe}`;
   const { instrument: dataInstrument, snapshot, bars, positions: dataPositions, positionsAt, positionWarnings, positionError } = data;
+  const inspecting = historyOnly || (paired && picking);
   const activePayload = useMemo(() => ({ instrument: dataInstrument, snapshot, bars, positions: dataPositions,
-    positionsAt, positionWarnings, positionError, historyOnly }),
-  [dataInstrument, snapshot, bars, dataPositions, positionsAt, positionWarnings, positionError, historyOnly]);
-  useEffect(() => { if (active) onData(index, tile.instrument.instrument_key, tile.timeframe, activePayload); }, [active, index, tile.instrument.instrument_key, tile.timeframe, activePayload, onData]);
+    positionsAt, positionWarnings, positionError, historyOnly: inspecting, replaying, error: data.error }),
+  [dataInstrument, snapshot, bars, dataPositions, positionsAt, positionWarnings, positionError, inspecting, replaying, data.error]);
+  useLayoutEffect(() => {
+    if (paired || active) onData(index, tile.instrument.instrument_key, tile.timeframe, activePayload);
+  }, [paired, active, index, tile.instrument.instrument_key, tile.timeframe, activePayload, onData]);
   const positions = useMemo(() => matchingPositions(data.positions, selected, origin), [data.positions, selected, origin]);
   const freshness = streamFreshness(data.snapshot, data.transport, data.snapshotAt, now);
   const quote = sessionQuote(data.snapshot, selected.instrument_key, data.bars[data.bars.length - 1], now);
@@ -225,7 +234,7 @@ export default function ChartTile({ tile, chartBackground, index, active, maximi
     : structure?.pattern?.kind === 'converging_triangle'
       ? `Triangle · ${priceText(structure.pattern.lower)}–${priceText(structure.pattern.upper)}`
       : structure?.lines?.length || structure?.event ? 'Structure' : 'Awaiting pivots';
-  const livePlan = !historyOnly && sameInstrument && !(showJournal && history)
+  const livePlan = (!paired || showJournal) && !historyOnly && sameInstrument && !(showJournal && history)
     ? liveBuyPlan(journal, symbol, now, showJournal ? view.setup : "") : null;
   const projection = livePlan || (!historyOnly && sameInstrument && showJournal && reviewedBuyPlan(view.selected, planId, symbol));
   const liveSpot = !historyOnly && freshness.tone === "success" && data.snapshot?.instrument_key === selected.instrument_key
@@ -263,38 +272,43 @@ export default function ChartTile({ tile, chartBackground, index, active, maximi
       <span aria-hidden="true">{analysisSettings.signalBoxTransparency}%</span>
     </label>
   </div>;
-  return <section className={`chart-workspace chart-tile${active ? ' chart-tile-active' : ''}${expanded ? ' chart-tile-fullscreen' : ''}`}
+  return <section className={`chart-workspace chart-tile${active ? ' chart-tile-active' : ''}${expanded && !paired ? ' chart-tile-fullscreen' : ''}`}
     onPointerDownCapture={onActivate} onFocusCapture={onActivate} aria-label={`Chart ${index + 1}: ${selected.symbol}`} data-testid={`chart-tile-${index}`}>
+    {pair?.footer && index === 0 && createPortal(<PairedSignalBar layer={live} option={pair.option}
+      now={now} historyOnly={pair.historyOnly || inspecting} replaying={pair.replaying || replaying}
+      onOpenChain={pair.onOpenChain} onShowSignals={pair.onShowSignals} />, pair.footer)}
     <div className={`chart-tile-header${compactHeader ? ' chart-tile-header-compact' : ''}`}>
       <div className="chart-instrument-header">
         <div className="chart-instrument-title" title={instrumentDescription}>
-          <span className="chart-instrument-badge">{selected.exchange}</span><div><h2>{selected.symbol}</h2><p>{instrumentDescription}</p></div>
+          <span className="chart-instrument-badge">{paired ? (index ? 'OPTION' : 'INDEX') : selected.exchange}</span><div><h2>{paired ? (index ? `${tile.instrument.strike} ${tile.instrument.option_type} · ${tile.instrument.expiry}` : tile.instrument.name) : selected.symbol}</h2><p>{instrumentDescription}</p></div>
         </div>
-        <div className="chart-instrument-price"><strong>{headerPrice === null ? '—' : priceText(headerPrice)}</strong>{!historyOnly && <span aria-label="Session change" title={quote.title} className={quote.change > 0 ? 'chart-positive' : quote.change < 0 ? 'chart-negative' : ''}>{quote.text}</span>}</div>
+        <div className="chart-instrument-price"><strong>{headerPrice === null ? '—' : priceText(headerPrice)}</strong>{!historyOnly && (!paired || quote.change != null) && <span aria-label="Session change" title={quote.title} className={quote.change > 0 ? 'chart-positive' : quote.change < 0 ? 'chart-negative' : ''}>{quote.text}</span>}</div>
         {historyOnly ? <div className="chart-status chart-replay-badge">{replaying ? 'Bar replay' : 'Historical view'}</div>
           : <div className={`chart-status ${freshness.tone}`}><i />{freshness.label}{freshness.age != null && <small>· {Math.floor(freshness.age / 1000)}s</small>}</div>}
       </div>
-      <div className="chart-timeframe-bar">
-        <div className="chart-timeframes" role="group" aria-label={`Chart ${index + 1} timeframe`}>{TIMEFRAMES.map(value => <button type="button" key={value}
-          aria-pressed={tile.timeframe === value} className={tile.timeframe === value ? 'active' : ''} onClick={() => onChange({ timeframe: value })}>{value}</button>)}</div>
+      {slot(pair?.toolbar, <div className="chart-timeframe-bar">
+        {!paired && <div className="chart-timeframes" role="group" aria-label={`Chart ${index + 1} timeframe`}>{TIMEFRAMES.map(value => <button type="button" key={value}
+          aria-pressed={tile.timeframe === value} className={tile.timeframe === value ? 'active' : ''} onClick={() => onChange({ timeframe: value })}>{value}</button>)}</div>}
         <div className="chart-data-actions chart-tile-actions">
-          <button type="button" className="chart-fullscreen-tile" onClick={onToggleExpanded}
+          {(!paired || !inspecting) && <button type="button" className="chart-fullscreen-tile" onClick={onToggleExpanded}
             aria-label={expanded ? `Restore chart ${index + 1} to layout` : `Full screen chart ${index + 1}`}
             aria-pressed={expanded} title={expanded ? 'Restore chart to layout (Esc)' : 'Expand this chart to fill the window'}>
             {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-          </button>
+          </button>}
           {!replaying && <button type="button" className="chart-tools-toggle" aria-label="Drawing tools" aria-expanded={toolsVisible}
             title={toolsVisible ? 'Hide drawing tools' : 'Show drawing tools'}
             onClick={() => onChange({ drawingToolsVisible: !toolsVisible })}>Tools</button>}
-          <button type="button" className={settings ? 'active' : ''} aria-expanded={settings} onClick={() => setSettings(value => !value)}>
+          <button type="button" className={(paired ? pair.panel === 'indicators' : settings) ? 'active' : ''}
+            aria-expanded={paired ? pair.panel === 'indicators' : settings}
+            onClick={() => paired ? pair.toggle('indicators') : setSettings(value => !value)}>
             <SlidersHorizontal size={14} />Indicators <span className="chart-count">{tile.configs.filter(row => row.enabled).length}</span>
           </button>
           {!compactHeader && refreshControl}
           {patternTimeframe && replay.mode === 'live' && <BarReplayControls replay={replay} />}
           {!compactHeader && backgroundControl}
         </div>
-      </div>
-      <div className="chart-data-actions chart-research-actions">
+      </div>)}
+      {slot(pair?.research, <div className="chart-data-actions chart-research-actions">
         <button type="button" aria-expanded={analysisOpen} title={compactHeader ? 'Research overlays & forecast' : undefined}
           onClick={() => setAnalysisOpen(value => !value)}>{compactHeader ? 'Research' : 'Research overlays & forecast'}</button>
         {symbol && !viewingHistory && <button type="button" aria-expanded={showJournal} onClick={() => setJournalOpen(value => !value)}>Option signals</button>}
@@ -348,7 +362,8 @@ export default function ChartTile({ tile, chartBackground, index, active, maximi
         {!historyOnly && warningsHidden && warnings.length > 0 && <button type="button" className="chart-show-warnings" ref={warningButton} onClick={toggleWarnings}>
           <TriangleAlert size={13} />Show warnings
         </button>}
-        {compactHeader && <Dialog.Root>
+        {paired && <>{backgroundControl}{signalDisplay}{patternStatus}{refreshControl}</>}
+        {compactHeader && !paired && <Dialog.Root>
           <Dialog.Trigger asChild><button type="button" className="chart-more-trigger" title="More chart controls">
             <Ellipsis size={15} aria-hidden="true" />More
           </button></Dialog.Trigger>
@@ -364,9 +379,10 @@ export default function ChartTile({ tile, chartBackground, index, active, maximi
             {patternStatus}{refreshControl}
           </Dialog.Content>
         </Dialog.Root>}
-      </div>
+      </div>)}
     </div>
-    {settings && <IndicatorSettings configs={tile.configs} setConfigs={value => onChange({ configs: typeof value === 'function' ? value(tile.configs) : value })} volumeAvailable={data.volumeAvailable} timeframe={tile.timeframe} onClose={() => setSettings(false)} />}
+    {slot(pair?.indicators, (paired || settings) && <IndicatorSettings configs={tile.configs} setConfigs={value => onChange({ configs: typeof value === 'function' ? value(tile.configs) : value })} volumeAvailable={data.volumeAvailable} timeframe={tile.timeframe} onClose={() => paired ? pair.toggle('indicators') : setSettings(false)} />)}
+    {slot(pair?.research, <>
     {analysisOpen && <ChartAnalysisPanel settings={analysisSettings} onChange={value => onChange({ analysis: value })} analysis={analysis} now={chartNow} replaying={replaying} option={selected.kind === 'option'} />}
     {premiumEnabled && <div className="chart-premium-status" role="status">
       <strong>{replaying ? 'Replay research' : 'Paper research'} · {flowStudy ? 'Flow v2 · unproven' : 'Afternoon pullback'}{premiumSubject.option_type ? ` · ${premiumSubject.option_type}` : ''}{strictChop ? ' · Strict sideways filter' : ''}</strong>
@@ -383,6 +399,8 @@ export default function ChartTile({ tile, chartBackground, index, active, maximi
       onScope={past => { setHistoryKey(past ? sessionKey : null); setPlanId(null); }}
       onSelect={setPlanId} onSetup={setJournalSetup} now={now} />)}
     {!analysisOpen && analysis.error && <div className="chart-inline-warning" role="status">{analysis.error}</div>}
+    {target && s5.enabled && <S5Status layer={s5} />}
+    </>)}
     {!historyOnly && data.error && <div className="chart-inline-warning" role="status">{data.error}</div>}
     {!historyOnly && !warningsHidden && warnings.length > 0 && <div className="chart-inline-warning chart-warning-banner">
       <span role="status">{warnings.join(' · ')}</span>
@@ -390,24 +408,25 @@ export default function ChartTile({ tile, chartBackground, index, active, maximi
         <X size={15} />
       </button>
     </div>}
-    {target && s5.enabled && <S5Status layer={s5} />}
-    {target && live.enabled && <AstraSignalDock Status={AstraLiveStatus} layer={live} model={liveCard} visible={!inspectReplay} />}
-    {target && astra.enabled && <AstraSignalDock Status={AstraStatus} layer={astra} model={replayCard} visible={inspectReplay} replay />}
+    {target && live.enabled && <AstraSignalDock statusHost={statusHost} Status={AstraLiveStatus} layer={live}
+      model={liveCard} visible={!inspectReplay && !pair?.hidden} />}
+    {target && astra.enabled && <AstraSignalDock statusHost={statusHost} Status={AstraStatus} layer={astra}
+      model={replayCard} visible={inspectReplay && !pair?.hidden} replay />}
     <ReversalZoneSummary model={reversalModel} />
-    <ChartCanvas reversalModel={reversalModel} chartBackground={chartBackground} showDrawingTools={toolsVisible && !picking && !replaying} showFullscreenControl={false}
+    <ChartCanvas paired={paired} reversalModel={reversalModel} chartBackground={chartBackground} showDrawingTools={toolsVisible && !picking && !replaying} showFullscreenControl={false}
       key={identity + (replaying ? '|replay' : viewingHistory ? '|history' : '')} instrument={selected} timeframe={tile.timeframe} bars={chartBars}
       configs={tile.configs} volumeAvailable={replaying ? replayFrame?.volume_available : historyWindow?.volumeAvailable ?? data.volumeAvailable}
       replaying={replaying} onReplayPick={picking ? replay.pick : undefined}
       replayControls={patternTimeframe && replay.mode !== 'live' && <BarReplayControls replay={{ ...replay, exit: returnLatest }} />}
-      detailsControl={compactHeader && hasChartDetails && <button type="button"
+      detailsControl={!paired && compactHeader && hasChartDetails && <button type="button"
         aria-expanded={detailsExpanded} aria-controls={detailsId} onClick={() => setDetailsExpanded(open => !open)}>
         {detailsExpanded ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}Chart Signals
       </button>}
       onDateJump={goToCandle} onOpenDateJump={replay.pause} historyCandle={viewingHistory ? historyWindow.candle : null}
       onReturnLatest={viewingHistory ? returnLatest : undefined}
-      positions={!historyOnly && active && showPositions ? positions : []}
-      tradingRows={!historyOnly && active ? tradingRows.filter(row => row.instrument_key === selected.instrument_key && row.mode === trading.mode) : []}
-      onOrderChange={!historyOnly && active ? trading.requestChange : undefined} tradingDisabled={trading.stale || trading.busy}
+      positions={!historyOnly && tradePane && showPositions ? positions : []}
+      tradingRows={!historyOnly && tradePane ? tradingRows.filter(row => row.instrument_key === selected.instrument_key && row.mode === trading.mode) : []}
+      onOrderChange={!historyOnly && tradePane ? trading.requestChange : undefined} tradingDisabled={trading.stale || trading.busy}
       analysisData={analysis.data} analysisSettings={effectiveAnalysis} patternData={livePatterns ? patternData : null}
       strategyLedger={sameInstrument ? analysis.ledger : null}
       premiumSignals={displayedSignals}
@@ -417,13 +436,14 @@ export default function ChartTile({ tile, chartBackground, index, active, maximi
       astraSignals={astra.signals} onSelectAstra={astra.select} astraSynthetic={astra.synthetic}
       onHoverAstra={astra.hover} astraLifecycle={astra.lifecycle}
       strategyTick={liveSpot != null ? data.snapshot.tick : null}
-      journalPlans={sameInstrument && symbol && !viewingHistory ? (replaying ? replayPlans : picking ? null : view.plans) : null} journalDetailsOpen={showJournal}
+      journalPlans={(!paired || showJournal) && sameInstrument && symbol && !viewingHistory ? (replaying ? replayPlans : picking ? null : view.plans) : null} journalDetailsOpen={showJournal}
       selectedPlan={showJournal ? (replaying ? replayPlan : view.selected) : null} onSelectPlan={replaying ? selectReplayPlan : selectChartPlan}
       projectionPlan={projection} projectionSpot={liveSpot}
       positionsAt={data.positionsAt} now={chartNow} loading={replaying ? !replayFrame && replay.loading : !viewingHistory && data.loading}
       loadingOlder={!historyOnly && data.loadingOlder} hasMore={!historyOnly && data.hasMore} loadOlder={data.loadOlder}
       error={replaying ? replay.error : viewingHistory ? '' : data.error} onRuntime={historyOnly ? undefined : attachRuntime} onCrosshair={historyOnly ? undefined : onCrosshair} />
-    {hasChartDetails && <div id={detailsId} className="chart-details" hidden={compactHeader && !detailsExpanded}>
+    {slot(pair?.research, hasChartDetails && <div id={detailsId} className="chart-details" hidden={!paired && compactHeader && !detailsExpanded}>
+      {paired && <h3>Chart Signals</h3>}
       {orderFlowOn && <FlowComparison view={orderFlow.view} instrument={selected} />}
       {premiumEnabled && <PremiumResults signals={sameInstrument ? premium.signals : null} message={premium.message}
         instrument={selected} flow={flowStudy} replaying={replaying} strict={strictChop} />}
@@ -440,6 +460,6 @@ export default function ChartTile({ tile, chartBackground, index, active, maximi
         <span>{data.bars.length.toLocaleString('en-IN')} candles · {readable(data.source)}{data.sessionHours && ` · ${data.sessionHours.open}–${data.sessionHours.close} IST`}{data.receivedAt ? ` · Reconciled ${timeText(data.receivedAt / 1000)} IST` : ''}</span>
         <span className="chart-provisional">Tick candles provisional · REST reconciliation every 60s</span>
       </div>}
-    </div>}
+    </div>)}
   </section>;
 }
