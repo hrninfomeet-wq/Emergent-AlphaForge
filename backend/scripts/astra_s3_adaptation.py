@@ -64,6 +64,24 @@ def walk_forward(events):
             history.append((day, Fraction(event["net_stress"], cost)))
 
 
+def components(e, chosen, opposite):
+    """Split the purchased leg's raw move into half the sum and half the difference.
+
+    Opens are from the same candle minute, not simultaneous option quotes.
+    This accounting identity cannot isolate theta, IV or a causal price driver.
+    """
+    i, j = e["first"], e["last"]
+    if i not in opposite or j not in opposite:
+        return None
+    a = chosen[j][0] - chosen[i][0]
+    b = opposite[j][0] - opposite[i][0]
+    lot = e["lot_size"]
+    common, relative = (a+b)*lot/2, (a-b)*lot/2
+    cost = e["fees"] + 2 * lot * e["tick_paise"]
+    require(common+relative-cost == e["net"], "ATTRIBUTION_MISMATCH")
+    return dict(common=common, relative=relative, costs=cost, net=e["net"])
+
+
 def evaluate(db, base, days):
     require(len({(d["day"], d["symbol"]) for d in days}) == len(days), "DUPLICATE_SESSION")
     events = []
@@ -88,6 +106,12 @@ def evaluate(db, base, days):
             aligned, missing = False, True
         # From here down all fields are for attribution or evaluation only.
         path = price.series(db, base / "evaluation", e, s)
+        keys = set(e["pair_keys"])
+        require(len(keys) == 2 and e["contract_key"] in keys, "INVALID_PAIR")
+        mate = (keys - {e["contract_key"]}).pop()
+        other = dict(e, contract_key=mate, instrument_key=mate.rsplit("|", 1)[0],
+                     side="PE" if e["side"] == "CE" else "CE")
+        opposite = price.series(db, base / "evaluation", other, s)
         simulated = price.outcome(e, s, path, rule.HORIZON)
         require(all(e[k] == v for k, v in simulated.items()), "OUTCOME_DRIFT")
         sign = 1 if e["side"] == "CE" else -1
@@ -99,6 +123,7 @@ def evaluate(db, base, days):
         require(all(i in spot for i in (m-15, m, start+1, start+6, start+11)), "SPOT_GAP")
         vix = market.rows(db, s, "INDIAVIX", base).get(m)
         yield dict(e, baseline=True, direction=aligned, rolling=use, warm=ready, gap=missing,
+                   parts=components(e, path, opposite),
                    vix=vix[3]/100 if vix else None,
                    pre=10000 * sign * (spot[m][3]/spot[m-15][3] - 1),
                    spot5=move(5), spot10=move(10),
@@ -114,7 +139,10 @@ def cohort(rows):
     losses = [v for v in nets if v <= 0]
     vix = [r["vix"] for r in rows if r["vix"] is not None]
     options = [r["option10"] for r in rows if r["option10"] is not None]
+    paired = [r["parts"] for r in rows if r["parts"] is not None]
     return dict(count=len(rows), wins=len(wins), net=sum(nets), median=median(nets),
+                paired_count=len(paired),
+                decomposition={k: sum(p[k] for p in paired) for k in ("common", "relative", "costs", "net")},
                 mean_win=mean(wins) if wins else None, mean_loss=mean(losses) if losses else None,
                 gross=sum(r["net"]+r["fees"]+2*r["tick_paise"]*r["lot_size"] for r in rows),
                 mean_return_pct=mean(100*r["net"]/(r["entry"]*r["lot_size"]) for r in rows),

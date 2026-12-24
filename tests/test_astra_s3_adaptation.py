@@ -95,3 +95,13 @@ def test_leave_out_study_rebuilds_history_instead_of_only_subtracting_pnl():
     rows = [dict(setup(i), net=100, books={}, delayed={"state":"PATH_GAP"}) for i in range(27)]
     assert study.replay_without(rows, lambda r: False)["admitted"] == 1
     assert study.replay_without(rows, lambda r: r is rows[0])["admitted"] == 0
+
+
+def test_pair_identity_at_actual_exit_and_missing_leg():
+    event = dict(setup(0), first=701, last=705, fees=5000, net=850)
+    a = {701:(1000,), 705:(1100,)}
+    b = {701:(900,), 705:(825,)}
+    assert study.components(event, a, b) == dict(common=812.5, relative=5687.5, costs=5650, net=850)
+    assert study.components(event, a, {701:(900,)}) is None
+    with pytest.raises(MissingEvidence, match="ATTRIBUTION_MISMATCH"):
+        study.components(dict(event, net=1000), a, b)
