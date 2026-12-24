@@ -62,7 +62,11 @@ function observation(layer, event, option, now) {
 function summary(layer, option, now) {
   if (!layer?.enabled) return { message: "ASTRA Live off" };
   const rows = layer.signals.filter(({ event: e }) => e.decision_ms <= now && e.session === layer.session);
-  const event = rows.filter(row => row.event.kind === "signal").at(-1)?.event;
+  const latest = rows.filter(row => row.event.kind === "signal").at(-1)?.event;
+  // A disputed newest observation must not promote an older plan. A newer,
+  // unrelated observation and any valid Watch remain independently usable.
+  const disputed = layer.rejectedAt >= (latest?.decision_ms ?? 0);
+  const event = disputed ? null : latest;
   if (layer.error) return { event, message: "Refresh unavailable" };
   if (!validMs(layer.through)) return { message: layer.loading ? "Checking observations…" : layer.message || "Waiting for data" };
   if (!fresh(layer.through, now, 15000) || journalDay(now) !== layer.session) return { event, message: "Observations delayed" };
@@ -70,6 +74,7 @@ function summary(layer, option, now) {
   const hasGap = e => Array.isArray(layer.gaps) && layer.gaps.some(g =>
     g?.strategy === e.strategy && g.mode === e.mode && g.decision_ms >= e.decision_ms && g.decision_ms <= now);
   const watch = rows.filter(({ event: e }) => activeArm(e, layer, now) && !hasGap(e)).at(-1)?.event;
+  if (disputed) return { watch, message: layer.message };
   if (!event) return { watch, message: watch ? "" : layer.message || "No signal observed" };
   const result = hasGap(event) ? { message: "Observation gap" } : observation(layer, event, option, now);
   return { event, watch, ...result };

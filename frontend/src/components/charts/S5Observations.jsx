@@ -103,7 +103,7 @@ export function s5View(snapshot, subject, params, bars, now) {
     return { message: "Engine disabled." + (notice?.reason ? " " + reasonText(notice.reason) : "") };
   }
   if (subject.option && series.expiry && series.expiry !== subject.expiry) {
-    return { ...series, signals: [], message: "This option is outside the recorded current expiry." };
+    return { ...series, signals: [], receipts: snapshot.events, message: "This option is outside the recorded current expiry." };
   }
   const signals = [];
   let missing = false;
@@ -124,7 +124,7 @@ export function s5View(snapshot, subject, params, bars, now) {
   const message = notice && (!latest || notice.decision_ms >= latest.decision_ms)
     ? `${notice.kind === "skip" ? "Skipped" : readable(notice.kind)} · ${reasonText(notice.reason)}`
     : latest ? `${signals.length} observed` : subject.option ? "No observations for this contract." : "No S5 receipts yet.";
-  return { ...series, signals, through, audit: snapshot.audit, latest: events.at(-1),
+  return { ...series, signals, through, receipts: snapshot.events, audit: snapshot.audit, latest: events.at(-1),
     message: missing ? "Missing decision candle. Only loaded observations are shown." : message };
 }
 
@@ -153,18 +153,24 @@ export function useS5Observations(subject, bars, now, replay, historyCandle) {
   // Keep confirmed markers mounted during a routine refresh only for this exact scope.
   // Never reuse live receipts for a rewind, another session or a different cursor.
   const [last, setLast] = useState(null);
-  useEffect(() => {
-    if (!query || !request.loading) setLast(request.data ? { query, data: request.data } : null);
-  }, [query, request.data, request.loading]);
   const saved = request.loading && query && query === last?.query ? last.data : null;
   const view = !params ? { message: "Waiting for a confirmed chart time." }
     : expired ? { message: "This option expired before the selected session." }
     : request.loading && !saved ? { message: "Checking S5 receipts…" }
     : s5View(saved || request.data, subject, params, bars, now);
+  // A failed refresh may remove snapshot details, but cannot resolve an
+  // existing disagreement. Only carry the veto evidence within this cursor.
+  const evidence = view.receipts;
+  useEffect(() => {
+    if (!query) setLast(null);
+    else if (!request.loading) setLast(previous => ({ query, data: request.data,
+      evidence: evidence ?? (previous?.query === query ? previous.evidence : undefined) }));
+  }, [query, request.data, request.loading, evidence]);
+  const receipts = evidence ?? (query && query === last?.query ? last.evidence : undefined);
   const toggle = value => { setSelected(null); setEnabled(value); };
   const detail = view.signals?.find(row => row.event.id === selected)?.event;
   const choices = Array.isArray(selected) && view.signals?.filter(row => selected.includes(row.event.id));
-  return { ...view, enabled, toggle, detail, choices, select: setSelected, session: params?.session, cursor: params?.as_of_ms };
+  return { ...view, receipts, enabled, toggle, detail, choices, select: setSelected, session: params?.session, cursor: params?.as_of_ms };
 }
 
 export function S5Status({ layer }) {

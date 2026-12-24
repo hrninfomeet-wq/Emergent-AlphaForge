@@ -67,6 +67,16 @@ test("a current bid on the exact dated option shows observation terms alongside 
   expect(host.querySelector("a").getAttribute("href")).toBe("/journal?lane=astra");
 });
 
+test("a disputed newest signal never revives a previous plan or conceals an independent Watch", () => {
+  const layer = { ...view([signal, arm]), rejectedAt: now - 1, message: "S5 receipt mismatch" };
+  expect(render(layer)).toContain("S5 receipt mismatch");
+  expect(host.textContent).toContain("Watch · 84000 PE");
+  expect(host.textContent).not.toMatch(/Observed|₹/);
+  click("Why");
+  expect(layer.select).toHaveBeenCalledWith(arm.id);
+  expect(render({ ...layer, rejectedAt: signal.decision_ms - 1 })).toContain("Reference₹103.00");
+});
+
 test.each([null, { expiry: "2026-12-24" }, { strike: 84100 }, { instrument_key: "BSE_FO|7" },
   { option_type: "PE" }, { underlying_key: "NSE_INDEX|Nifty 50" }])("mismatched or absent option %j keeps the receipt only", change => {
   const layer = view();

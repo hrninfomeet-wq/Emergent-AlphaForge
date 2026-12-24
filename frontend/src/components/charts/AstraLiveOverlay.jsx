@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { optionId } from "../../lib/pairedContract";
+import { resolvePairedReceipts, selectionKey } from "./pairedReceipts";
 import { matchesAstra, useAstraLive, useAstraPreferences } from "../../lib/astraLive";
 import { observationSource } from "../../lib/astraVariants";
 import { journalTime } from "../../lib/s5JournalTime";
@@ -77,7 +79,28 @@ export function liveView(data, subject, scope, bars, now, prefs, tickFrame, tick
     ? "Some receipts lack a matching candle or price." : signals.length ? "" : "No matching observations." };
 }
 
-export function useLiveOverlay(subject, bars, now, replay, historyCandle, pair) {
+function useInspection(pair, scope, timeframe, signals) {
+  const local = useState(null);
+  const { pane, hidden, inspection, setInspection } = pair || {};
+  const owner = inspection && inspection.pane === pane;
+  const context = pair && JSON.stringify([scope?.symbol, scope?.session, scope?.as_of_ms, timeframe, optionId(pair.option)]);
+  const current = owner && !hidden && inspection.context === context &&
+    selectionKey(signals, inspection.value) === inspection.key;
+  useEffect(() => {
+    if (owner && !current) setInspection(previous => previous === inspection ? null : previous);
+  }, [owner, current, inspection, setInspection]);
+  // ReceiptMarkers subscribes by callback identity. A fresh quote must not
+  // detach the click target, even when the projected row objects are new.
+  const latest = useRef(null);
+  useLayoutEffect(() => { latest.current = { signals, context }; }, [signals, context]);
+  const select = useCallback(value => {
+    const key = value && selectionKey(latest.current.signals, value);
+    setInspection(key ? { pane, context: latest.current.context, value, key } : null);
+  }, [pane, setInspection]);
+  return pair ? [current ? inspection.value : null, select] : local;
+}
+
+export function useLiveOverlay(subject, bars, now, replay, historyCandle, pair, s5Receipts) {
   // An installation can opt new live tiles in. Never start a historical
   // request from that default, or override the user's explicit tile choice.
   const [localChoice, setLocalChoice] = useState(null);
@@ -85,7 +108,6 @@ export function useLiveOverlay(subject, bars, now, replay, historyCandle, pair) 
   const setEnabled = pair?.setLiveChoice || setLocalChoice;
   const enabled = choice ?? (process.env.REACT_APP_ASTRA_LIVE_DEFAULT === "1" &&
     !!subject && replay?.mode === "live" && !historyCandle);
-  const [selected, select] = useState(null);
   const [marker, hover] = useState(null);
   const [chip, hoverChip] = useState(null);
   // A pinned decision stays open while scanning the paired candles.
@@ -96,8 +118,10 @@ export function useLiveOverlay(subject, bars, now, replay, historyCandle, pair) 
   const { data, loading, error, refresh, tickFrame, tickDelayed } = useAstraLive(scope || {}, !!scope && !expired, true);
   // The tile's clock runs once per second. A bid can arrive between renders.
   const clock = data?.tick_updates && scope && scope.as_of_ms == null ? Date.now() : now;
-  const view = expired ? { signals: [], message: "Option expired before this session." }
+  const projected = expired ? { signals: [], message: "Option expired before this session." }
     : liveView(data, subject, scope, bars, clock, prefs, tickFrame, tickDelayed);
+  const view = pair ? resolvePairedReceipts(projected, s5Receipts, scope?.as_of_ms ? null : pair.peerS5) : projected;
+  const [selected, select] = useInspection(pair, scope, subject?.timeframe, view.signals);
   const focus = hovered ?? selected;
   const choices = Array.isArray(focus) && view.signals.filter(row => focus.includes(row.event.id));
   const detail = view.signals.find(row => row.event.id === focus)?.event;

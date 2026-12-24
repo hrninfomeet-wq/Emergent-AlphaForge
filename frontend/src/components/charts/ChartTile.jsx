@@ -130,12 +130,20 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
   const target = s5Subject(selected, contract, tile.timeframe);
   const s5 = useS5Observations(target, chartBars, now, replay, historyWindow?.candle);
   const astra = useAstraOverlay(target, chartBars, now, replay, historyWindow?.candle, pair);
-  const live = useLiveOverlay(target, chartBars, now, replay, historyWindow?.candle, pair);
+  const live = useLiveOverlay(target, chartBars, now, replay, historyWindow?.candle, pair, s5.receipts);
   const liveCard = liveModel(live.detail, target?.option, live.updates?.get(live.detail?.id), live.error);
   const replayCard = replayModel(astra, target?.option);
   const inspectReplay = astra.hovered != null || (live.hovered == null && live.selected == null);
-  // Both layers reuse the same S5 ID. Keep the hoverable marker when both are enabled.
-  const independent = s5.signals?.filter(row => !live.signals.some(l => l.event.id === row.event.id));
+  // Paired Live owns the canvas even before its first response. A missing
+  // or filtered receipt cannot fall through to the independent S5 reader.
+  const independent = paired && live.enabled ? [] :
+    s5.signals?.filter(row => !live.signals.some(l => l.event.id === row.event.id));
+  const selectS5 = s5.select;
+  const showS5 = pair?.panel === 'signals' ? null : pair?.onShowSignals;
+  const inspectS5 = useCallback(id => {
+    selectS5(id);
+    if (id) showS5?.();
+  }, [selectS5, showS5]);
   const historySubject = premiumContract(selected, tile.timeframe);
   const basePremiumSubject = viewingHistory ? null : historySubject;
   const flowStudy = selected.kind === 'index' || analysisSettings.premiumStudy === 'flow';
@@ -206,9 +214,10 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
   const identity = `${JSON.stringify(instrumentIdentity(selected))}|${tile.timeframe}`;
   const { instrument: dataInstrument, snapshot, bars, positions: dataPositions, positionsAt, positionWarnings, positionError } = data;
   const inspecting = historyOnly || (paired && picking);
+  const s5Evidence = paired && !inspecting ? s5.receipts : undefined;
   const activePayload = useMemo(() => ({ instrument: dataInstrument, snapshot, bars, positions: dataPositions,
-    positionsAt, positionWarnings, positionError, historyOnly: inspecting, replaying, error: data.error }),
-  [dataInstrument, snapshot, bars, dataPositions, positionsAt, positionWarnings, positionError, inspecting, replaying, data.error]);
+    positionsAt, positionWarnings, positionError, historyOnly: inspecting, replaying, error: data.error, s5Evidence }),
+  [dataInstrument, snapshot, bars, dataPositions, positionsAt, positionWarnings, positionError, inspecting, replaying, data.error, s5Evidence]);
   useLayoutEffect(() => {
     if (paired || active) onData(index, tile.instrument.instrument_key, tile.timeframe, activePayload);
   }, [paired, active, index, tile.instrument.instrument_key, tile.timeframe, activePayload, onData]);
@@ -276,7 +285,7 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
   </div>;
   return <section className={`chart-workspace chart-tile${active ? ' chart-tile-active' : ''}${expanded && !paired ? ' chart-tile-fullscreen' : ''}`}
     onPointerDownCapture={onActivate} onFocusCapture={onActivate} aria-label={`Chart ${index + 1}: ${selected.symbol}`} data-testid={`chart-tile-${index}`}>
-    {pair?.footer && index === 0 && createPortal(<PairedSignalBar layer={live} option={pair.option}
+    {pair?.footer && createPortal(<PairedSignalBar layer={live} option={pair.option}
       now={now} historyOnly={pair.historyOnly || inspecting} replaying={pair.replaying || replaying}
       onOpenChain={pair.onOpenChain} onShowSignals={pair.onShowSignals} />, pair.footer)}
     <div className={`chart-tile-header${compactHeader ? ' chart-tile-header-compact' : ''}`}>
@@ -435,7 +444,7 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
       analysisData={analysis.data} analysisSettings={effectiveAnalysis} patternData={livePatterns ? patternData : null}
       strategyLedger={sameInstrument ? analysis.ledger : null}
       premiumSignals={displayedSignals}
-      s5Signals={independent} onSelectS5={s5.select}
+      s5Signals={independent} onSelectS5={paired ? inspectS5 : s5.select}
       liveSignals={live.signals} onSelectLive={live.select} onHoverLive={live.hover}
       liveLifecycle={!paired || live.detail || pair.panel === 'signals' ? live.lifecycle : null} guideModel={inspectReplay ? replayCard : liveCard}
       astraSignals={astra.signals} onSelectAstra={astra.select} astraSynthetic={astra.synthetic}

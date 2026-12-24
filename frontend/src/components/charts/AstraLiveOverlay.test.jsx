@@ -121,6 +121,100 @@ test("live markers are opt-in and inspection links the same receipt without usin
   expect(host.querySelector("[data-live]")).toBeNull();
 });
 
+function pairedS5() {
+  const version = "s5-current-close-v2";
+  const id = version + ":SENSEX:" + session + ":627:CE:signal";
+  const s5 = { ...event, strategy: "S5", mode: "strict", dte: 0, id, signal_id: id,
+    bar_ms: start - 60000, base: 68, trigger: 102 };
+  const snapshot = { ...params, mode: "observation", version, expiry: session, dte: 0,
+    enabled: true, through_ms: now, events: [s5] };
+  const pair = { research: document.createElement("div"), footer: document.createElement("div"),
+    inspector: document.createElement("div"), option, liveChoice: true, panel: "signals" };
+  function Tile({ enabled, clock }) {
+    const [inspection, setInspection] = React.useState(null);
+    return <ChartTile tile={{ instrument: index, timeframe: "1m", configs: [] }} index={0}
+      pair={{ ...pair, liveChoice: enabled, inspection, setInspection, pane: 0 }} now={clock} active
+      trading={{}} tradingRows={[]} onData={jest.fn()} onActivate={jest.fn()} />;
+  }
+  const render = (enabled = true, clock = now) => act(async () => root.render(<Tile enabled={enabled} clock={clock} />));
+  const toggleS5 = () => act(async () => pair.research.querySelector('[aria-label="S5 current expiry observations"]').click());
+  const canvas = () => mockCanvas.mock.lastCall[0];
+  return { id, s5, snapshot, pair, render, toggleS5, canvas };
+}
+
+test("a hidden ASTRA S5 signal cannot return via the paired snapshot layer", async () => {
+  const { s5, snapshot, pair, render, toggleS5, canvas } = pairedS5();
+  apiClient.get.mockImplementation(path => Promise.resolve({ data: path === "/option-engine/snapshot"
+    ? snapshot : { ...data, events: [s5] } }));
+  const key = "alphaforge.astra.live.v1";
+  const prior = localStorage.getItem(key);
+  localStorage.setItem(key, JSON.stringify({ direction: "PE" }));
+  try {
+    await render();
+    await toggleS5();
+    expect(canvas().liveSignals).toEqual([]);
+    expect(canvas().s5Signals).toEqual([]);
+    expect(pair.footer.textContent).not.toContain("Why");
+    expect(pair.research.querySelector('[aria-label="Inspect S5 observation"]')).toBeTruthy();
+    await render(false);
+    expect(canvas().s5Signals.map(r => r.event.id)).toEqual([s5.id]);
+    expect(apiClient.post).not.toHaveBeenCalled();
+  } finally {
+    if (prior == null) localStorage.removeItem(key);
+    else localStorage.setItem(key, prior);
+  }
+});
+
+test("the paired marker and Why wait for ASTRA, then both inspect the same receipt", async () => {
+  const { id, s5, snapshot, pair, render, toggleS5, canvas } = pairedS5();
+  let deliver;
+  apiClient.get.mockImplementation(path => path === "/option-engine/snapshot"
+    ? Promise.resolve({ data: snapshot }) : new Promise(resolve => { deliver = resolve; }));
+  await render();
+  await toggleS5();
+  expect(canvas().s5Signals).toEqual([]);
+  expect(canvas().liveSignals).toEqual([]);
+  expect(pair.footer.textContent).not.toContain("Why");
+  await act(async () => deliver({ data: { ...data, events: [s5] } }));
+  expect(canvas().s5Signals).toEqual([]);
+  expect(canvas().liveSignals.map(r => r.event.id)).toEqual([id]);
+  const clickHandler = canvas().onSelectLive;
+  await render(true, now + 1000);
+  expect(canvas().onSelectLive).toBe(clickHandler);
+  await act(async () => host.querySelector("[data-live]").click());
+  expect(pair.inspector.textContent).toContain(id);
+  await act(async () => canvas().onSelectLive(null));
+  expect(pair.inspector.textContent).toBe("");
+  await act(async () => [...pair.footer.querySelectorAll("button")].find(b => b.textContent === "Why").click());
+  expect(pair.inspector.textContent).toContain(id);
+  expect(pair.footer.querySelector(".paired-astra-levels")).toBeNull();
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+test("conflicting S5 evidence withdraws the paired marker, Why and any open inspection", async () => {
+  const { s5, snapshot, pair, render, toggleS5, canvas } = pairedS5();
+  apiClient.get.mockImplementation(path => Promise.resolve({ data: path === "/option-engine/snapshot"
+    ? { ...snapshot, events: [{ ...s5, strike: s5.strike + 100 }] } : { ...data, events: [s5] } }));
+  await render();
+  await act(async () => host.querySelector("[data-live]").click());
+  expect(pair.inspector.textContent).toContain(s5.id);
+  await toggleS5();
+  expect(canvas().liveSignals).toEqual([]);
+  expect(canvas().s5Signals).toEqual([]);
+  expect(pair.inspector.textContent).toBe("");
+  expect(pair.footer.textContent).not.toContain("Why");
+  expect(pair.footer.textContent).toMatch(/receipt mismatch/i);
+  apiClient.get.mockRejectedValueOnce(new Error("Snapshot offline"));
+  await render(true, now + 60000);
+  expect(canvas().liveSignals).toEqual([]);
+  expect(pair.inspector.textContent).toBe("");
+  apiClient.get.mockResolvedValueOnce({ data: snapshot });
+  await render(true, now + 120000);
+  expect(canvas().liveSignals.map(row => row.event.id)).toEqual([s5.id]);
+  expect(pair.inspector.textContent).toBe("");
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
 test("the two enabled observers share one S5 marker for the same receipt", async () => {
   const version = "s5-current-close-v2";
   const id = version + ":SENSEX:" + session + ":627:CE:signal";

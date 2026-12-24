@@ -34,6 +34,7 @@ export default function PairedWorkspace({ onClassic }) {
   const [toolbar, setToolbar] = useState(null);
   const [footer, setFooter] = useState(null);
   const [inspector, setInspector] = useState(null);
+  const [inspection, setInspection] = useState(null);
   const [research, setResearch] = useState(null);
   const [indicators, setIndicators] = useState(null);
   const [timeline] = useState(pairedTimeline);
@@ -79,7 +80,7 @@ export default function PairedWorkspace({ onClassic }) {
   const locked = trading.busy || !!trading.pending;
   const rows = tradable ? markChartOrders(trading.rows, premium.snapshot, trading.asOf, now, trading.stale) : [];
   const visiblePanel = trading.pending ? "trade" : historyOnly && ["trade", "symbols"].includes(panel) ? null : panel;
-  const toggle = name => setPanel(previous => previous === name ? null : name);
+  const toggle = useCallback(name => setPanel(previous => previous === name ? null : name), []);
   const quote = tradable ? sessionQuote(premium.snapshot, verified.instrument_key, premium.bars?.at(-1), now) : null;
 
   const hasBoth = !!(spot?.bars?.length && premium?.bars?.length && verified && solo === null);
@@ -107,6 +108,7 @@ export default function PairedWorkspace({ onClassic }) {
     setFocused(pane);
   };
   const reset = () => {
+    setInspection(null);
     setPanel(null);
     setSelectionError("");
     setExpanded(null);
@@ -142,6 +144,7 @@ export default function PairedWorkspace({ onClassic }) {
     setSelectionError("");
     setExpanded(null);
     if (optionId(instrument) !== optionId(option)) {
+      setInspection(null);
       setReports(previous => [previous[0]]);
       change(1, { instrument });
     }
@@ -167,7 +170,7 @@ export default function PairedWorkspace({ onClassic }) {
       if (chainOnly) setChain(true);
     } else selectOption(instrument);
   };
-  const showSignals = () => toggle("signals");
+  const showSignals = useCallback(() => toggle("signals"), [toggle]);
   const focusName = active ? option?.strike + " " + option?.option_type : index.name;
   const optionName = option && symbol + " " + option.strike + " " + option.option_type + " · " + option.expiry;
 
@@ -230,7 +233,9 @@ export default function PairedWorkspace({ onClassic }) {
               onData={receive} onRuntime={runtime => timeline.attach(pane, runtime)}
               onCrosshair={time => timeline.crosshair(pane, time)} origin={origin} showPositions={showPositions}
               trading={trading} tradingRows={rows}
-              pair={{ toolbar, footer, inspector, research, indicators, panel: visiblePanel, toggle, hidden,
+              pair={{ toolbar, footer: pane === (solo ?? 0) ? footer : null, inspector, research, indicators,
+                pane, inspection, setInspection, panel: visiblePanel, toggle, hidden,
+                peerS5: historyOnly ? null : (pane ? spot : premium)?.s5Evidence,
                 option: verified, tradable, historyOnly, replaying: !!(spot?.replaying || premium?.replaying),
                 onOpenChain: openChain, onShowSignals: showSignals, liveChoice, setLiveChoice, replayChoice, setReplayChoice }} />
           </div>;
