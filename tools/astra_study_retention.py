@@ -14,7 +14,7 @@ import stat
 
 IST = timezone(timedelta(hours=5, minutes=30))
 MAX_DAYS = 56
-SCOPE = re.compile(r"astra-(?:history|live-study)-(\d{8})")
+SCOPE = re.compile(r"astra-(?:history|live-study|forward)-(\d{8})")
 SUFFIXES = {".json", ".jsonl", ".csv", ".html", ".zip", ".log", ".tmp", ".txt", ".md"}
 
 
