@@ -10,6 +10,11 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA · Intrabar chart markers · 25 December 2026
+
+- [x] Trace the installed baseline. The fast chart stream originally required an active signal and ignored early setups. The shared clock used a fixed 20-second wait before 14:00. Preserve the 10-second input seal, dependent receipts, both evidence modes and consensus. Classifier Git blob `22c74d150ee40a5a3745bb39f78a895e785188e9`.
+- [ ] Replay price transitions, disconnects and decision timing. Verify sidecar isolation on both charts, regressions and the paired build. No change to trading settings or the classification rules.
+
 ### ASTRA · S3 shadow installed · 25 December 2026
 
 - [x] [Candle clock repair, original-version replay and isolated shadow](astra/s3-shadow-20261225.md). Paired release `6bd5e189`. The S3 shadow worker is enabled for both indices. The legacy shadow router remains off. The classifier is unchanged. Research only supersedes the earlier offline-only status below.
