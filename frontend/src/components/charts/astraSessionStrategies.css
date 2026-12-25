@@ -52,7 +52,6 @@
 .astra-session-classic { white-space: normal; }
 .astra-session-classic summary { color: #b7d5fa; cursor: pointer; font-size: 12px; }
 .astra-session-classic[open] { flex: 1 0 100%; }
-.astra-independent { color: #9bafcb; padding-left: 10px; border-left: 1px solid #40536f; }
 @container (max-width: 1140px) {
   .astra-session-choices { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }

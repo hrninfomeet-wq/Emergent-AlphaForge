@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import PairedSignalBar from './PairedSignalBar';
 import AstraSessionStrategies from './AstraSessionStrategies';
 import * as Dialog from '@radix-ui/react-dialog';
-import { ChevronDown, ChevronLeft, ChevronUp, Ellipsis, Maximize2, Minimize2, RefreshCw, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronUp, Maximize2, Minimize2, RefreshCw, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
 import ChartCanvas from './ChartCanvas';
 import ChartShortcuts from './ChartShortcuts';
 import { S5Status, s5Subject, useS5Observations } from './S5Observations';
@@ -34,6 +34,41 @@ import { matchingPositions, priceText, readable, sessionQuote, streamFreshness, 
 import { instrumentIdentity, normalizeBars } from '../../lib/chartModel';
 
 const NO_BARS = [];
+
+// The paired panel and classic tile share the same controls. Collapsing a
+// section changes visibility only, never the selected studies or their feeds.
+function ChartControlBar({ children, research, display, studies }) {
+  const [open, setOpen] = useState(null);
+  const id = useId();
+  const controls = useRef(null);
+  useLayoutEffect(() => {
+    const panel = controls.current?.closest('.pair-panel');
+    if (!open || !panel) return;
+    // The paired drawer is height-limited. Reveal its controls without
+    // scrolling the page or moving either price chart.
+    const overflow = controls.current.getBoundingClientRect().bottom - panel.getBoundingClientRect().bottom;
+    if (overflow > 0) panel.scrollTop += overflow;
+  }, [open]);
+  const disclosure = (name, title) => <button type="button" className="chart-control-trigger"
+    title={title} aria-expanded={open === name} aria-controls={id + name}
+    onClick={() => setOpen(current => current === name ? null : name)}>
+    {name}
+    {name === 'Research' && studies.length > 0 && <span className="chart-study-count"
+      aria-label={studies.length + ' studies enabled'}>{studies.length}</span>}
+    <ChevronDown size={13} aria-hidden="true" />
+  </button>;
+  return <div ref={controls} className="chart-data-actions chart-research-actions">
+    {children}
+    {disclosure('Research', studies.length ? 'Enabled · ' + studies.join(', ') : 'Overlays, forecast and independent studies')}
+    {disclosure('Display', 'Chart appearance and data controls')}
+    <div hidden={open !== 'Research'} id={id + 'Research'} role="group" aria-label="Research controls" className="chart-control-panel">
+      {research}
+    </div>
+    <div hidden={open !== 'Display'} id={id + 'Display'} role="group" aria-label="Chart display" className="chart-control-panel">
+      {display}
+    </div>
+  </div>;
+}
 
 // The archived contract stays inside replay. It cannot replace the active
 // trading instrument, subscribe a recycled token or change a saved layout.
@@ -157,7 +192,6 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
   const premiumSubject = basePremiumSubject && { ...basePremiumSubject, ...(flowStudy ? { study: 'flow' } : {}), ...(strictChop ? { strict_chop: true } : {}) };
   const premium = usePremiumSignals(premiumSubject, premiumEnabled, replaying, chartNow);
   const hasStrategyResults = !viewingHistory && selected.kind === 'index' && analysisSettings.strategyIds.length > 0;
-  const hasChartDetails = hasStrategyResults || premiumEnabled || !historyOnly;
   const returnLatest = () => {
     replay.exit();
     setNavigation(null);
@@ -236,6 +270,8 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
   const canShowFlow = sameInstrument && historySubject && !historyOnly && !picking && pressureSymbol(selected) &&
     ['expiry', 'strike', 'option_type'].every(key => contract?.[key] == null || contract[key] === selected[key]);
   const orderFlowOn = !!canShowFlow && analysisSettings.paperOrderFlow;
+  const showOptionHint = !premiumEnabled && selected.kind === 'option' && !historyOnly && analysisSettings.strategyIds.length > 0;
+  const hasChartDetails = hasStrategyResults || premiumEnabled || orderFlowOn || showOptionHint;
   const orderFlow = useOrderFlow(selected, orderFlowOn, chartNow);
   const tileRuntime = useRef(null);
   const attachRuntime = useCallback(value => {
@@ -261,7 +297,7 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
   const instrumentDescription = `${selected.name} · ${readable(selected.kind)}${selected.expiry ? ` · ${selected.expiry}` : ''}`;
   const refreshControl = !historyOnly && <button type="button" aria-label="Refresh chart history and positions"
     disabled={data.loading || data.refreshing} onClick={data.refresh}>
-    <RefreshCw size={14} className={data.refreshing ? 'chart-spin' : ''} />{compactHeader && 'Refresh chart history'}
+    <RefreshCw size={14} className={data.refreshing ? 'chart-spin' : ''} />Refresh chart history
   </button>;
   const backgroundControl = <label className="chart-tile-background">
     <span>Background</span>
@@ -281,14 +317,13 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
   const signalDisplay = patternTimeframe && <div className="chart-signal-box-controls" role="group" aria-label="Strategy research signal display">
     <label><input type="checkbox" checked={analysisSettings.showSignalBoxes}
       onChange={event => onChange({ analysis: { ...analysisSettings, showSignalBoxes: event.target.checked } })} />Show signal text boxes</label>
-    <label className="chart-signal-box-transparency">
+    {analysisSettings.showSignalBoxes && <label className="chart-signal-box-transparency">
       <span>Signal box transparency</span>
       <input type="range" min="0" max="100" step="1" value={analysisSettings.signalBoxTransparency}
         aria-label="Signal box transparency" aria-valuetext={analysisSettings.signalBoxTransparency + "%"}
-        disabled={!analysisSettings.showSignalBoxes}
         onChange={event => onChange({ analysis: { ...analysisSettings, signalBoxTransparency: event.target.valueAsNumber } })} />
       <span aria-hidden="true">{analysisSettings.signalBoxTransparency}%</span>
-    </label>
+    </label>}
   </div>;
   return <section ref={tileRef} className={`chart-workspace chart-tile${active ? ' chart-tile-active' : ''}${expanded && !paired ? ' chart-tile-fullscreen' : ''}`}
     onPointerDownCapture={onActivate} onFocusCapture={onActivate} aria-label={`Chart ${index + 1}: ${selected.symbol}`} data-testid={`chart-tile-${index}`}>
@@ -327,20 +362,73 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
             aria-keyshortcuts={shortcuts ? '/' : undefined} title={shortcuts ? 'Indicators (/) · Shortcuts (?)' : undefined} onClick={toggleIndicators}>
             <SlidersHorizontal size={14} />Indicators <span className="chart-count">{tile.configs.filter(row => row.enabled).length}</span>
           </button>
-          {!compactHeader && refreshControl}
           {patternTimeframe && replay.mode === 'live' && <BarReplayControls replay={replay} />}
-          {!compactHeader && backgroundControl}
         </div>
       </div>)}
-      {slot(pair?.research, <div className="chart-data-actions chart-research-actions">
-        <button type="button" aria-expanded={analysisOpen} title={compactHeader ? 'Research overlays & forecast' : undefined}
-          onClick={() => setAnalysisOpen(value => !value)}>{compactHeader ? 'Research' : 'Research overlays & forecast'}</button>
-        {symbol && !viewingHistory && <button type="button" aria-expanded={showJournal} onClick={() => setJournalOpen(value => !value)}>Option signals</button>}
-        {target && <label className="chart-pattern-switch" title="Observed signals for the nearest listed expiry on the selected session">
-          <input type="checkbox" role="switch" aria-label="S5 current expiry observations" checked={s5.enabled}
-            onChange={event => s5.toggle(event.target.checked)} />
-          <span aria-hidden="true" className="chart-switch-track" />S5 current expiry
-        </label>}
+      {slot(pair?.research, <ChartControlBar
+        studies={[target && s5.enabled && 'S5 current expiry', premiumEnabled && (flowStudy ? 'Flow v2' : 'Premium pullback'),
+          orderFlowOn && 'Order flow', livePatterns && 'Patterns'].filter(Boolean)}
+        research={<>
+          <button type="button" aria-expanded={analysisOpen} onClick={() => setAnalysisOpen(value => !value)}>Overlays &amp; forecast</button>
+          {symbol && !viewingHistory && <button type="button" aria-expanded={showJournal} onClick={() => setJournalOpen(value => !value)}>Option signals</button>}
+          {patternTimeframe && <label className="chart-pattern-switch"
+            title={replaying ? "Draw confirmed levels and the replay forecast" : "Draw confirmed levels and log the next-close forecast on this chart"}>
+            <input type="checkbox" role="switch" aria-label="Live pattern analysis" checked={livePatterns}
+              onChange={event => onChange({ analysis: { ...analysisSettings, livePatterns: event.target.checked } })} />
+            <span aria-hidden="true" className="chart-switch-track" />{compactHeader ? 'Patterns' : 'Live pattern analysis'}
+          </label>}
+          {patternStatus}
+          {(target || premiumSubject || canShowFlow || (historySubject && !replaying && !picking)) &&
+            <div className="chart-independent-studies" role="group" aria-label="Independent studies">
+              <span title="Separate from ASTRA strategy selection and voting">Independent studies</span>
+              {target && <label className="chart-pattern-switch" title="Observed signals for the nearest listed expiry on the selected session">
+                <input type="checkbox" role="switch" aria-label="S5 current expiry observations" checked={s5.enabled}
+                  onChange={event => s5.toggle(event.target.checked)} />
+                <span aria-hidden="true" className="chart-switch-track" />S5 current expiry
+              </label>}
+              {premiumSubject && <label className="chart-pattern-switch"
+                title={selected.kind === 'index' ? 'Ranks CE/PE options for paper research only. Flow v2 is unproven and requires forward observation.' : 'Paper research only. Flow study is unproven and requires forward observation.'}>
+                <input type="checkbox" role="switch" aria-label={selected.kind === 'index' ? 'Premium signals · Flow v2' : 'Premium signals'} checked={premiumEnabled}
+                  onChange={event => onChange({ analysis: { ...analysisSettings, [selected.kind === 'index' ? 'premiumFlowSignals' : 'premiumSignals']: event.target.checked } })} />
+                <span aria-hidden="true" className="chart-switch-track" />{selected.kind === 'index' ? 'Premium signals · Flow v2' : 'Premium signals'}
+              </label>}
+              {premiumEnabled && selected.kind === 'option' && <label>Study <select aria-label="Premium signal study" value={analysisSettings.premiumStudy}
+                onChange={event => onChange({ analysis: { ...analysisSettings, premiumStudy: event.target.value } })}>
+                <option value="pullback">Afternoon pullback</option><option value="flow">Flow v2 · unproven research</option>
+              </select></label>}
+              {premiumEnabled && flowStudy && <label className="chart-pattern-switch"
+                title="Require sustained index movement in the trade direction over the last 20 minutes. This can also skip winning trades.">
+                <input type="checkbox" role="switch" aria-label="Strict sideways filter" checked={analysisSettings.premiumStrictChop}
+                  onChange={event => onChange({ analysis: { ...analysisSettings, premiumStrictChop: event.target.checked } })} />
+                <span aria-hidden="true" className="chart-switch-track" />Strict sideways filter
+              </label>}
+              {canShowFlow && <label className="chart-pattern-switch"
+                title="Paper comparison only. Watch the current ATM call and put. This switch controls display only.">
+                <input type="checkbox" role="switch" aria-label="Order flow · Paper" checked={orderFlowOn}
+                  onChange={event => onChange({ analysis: { ...analysisSettings, paperOrderFlow: event.target.checked } })} />
+                <span aria-hidden="true" className="chart-switch-track" />Order flow · Paper
+              </label>}
+              {historySubject && !replaying && !picking && <FlowHistory key={navigationKey}
+                subject={historySubject} initialDay={viewingHistory ? journalDay(historyWindow.candle.time * 1000) : null}
+                strict={analysisSettings.premiumStrictChop} background={chartBackground} settings={analysisSettings} />}
+            </div>}
+        </>}
+        display={<>
+          {backgroundControl}{signalDisplay}
+          {!paired && compactHeader && canShowResearchStatus && <label className="chart-research-status-control">
+            <input type="checkbox" checked={showResearchStatus} onChange={event => setShowResearchStatus(event.target.checked)} />
+            Show research status
+          </label>}
+          {refreshControl}
+          {!historyOnly && <div className="chart-history-status">
+            {(data.hasMore || data.loadingOlder) &&
+              <button type="button" onClick={data.loadOlder} disabled={data.loadingOlder || data.loading}>
+                <ChevronLeft size={14} />{data.loadingOlder ? 'Loading…' : 'Load earlier'}
+              </button>}
+            <span>{data.bars.length.toLocaleString('en-IN')} candles · {readable(data.source)}{data.sessionHours && ` · ${data.sessionHours.open}–${data.sessionHours.close} IST`}{data.receivedAt ? ` · Reconciled ${timeText(data.receivedAt / 1000)} IST` : ''}</span>
+            <span className="chart-provisional">Tick candles provisional · REST reconciliation every 60s</span>
+          </div>}
+        </>}>
         {target && <label className="chart-pattern-switch" title="Observe recorded signals on exact decision candles">
           <input type="checkbox" role="switch" aria-label="ASTRA Live" checked={live.enabled}
             onChange={event => live.toggle(event.target.checked)} />
@@ -352,61 +440,10 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
             onChange={event => astra.toggle(event.target.checked)} />
           <span aria-hidden="true" className="chart-switch-track" />ASTRA Replay
         </label>}
-        {paired && (premiumSubject || canShowFlow) && <span className="astra-independent"
-          title="These studies run separately and do not vote in ASTRA.">Independent studies</span>}
-        {premiumSubject && <label className="chart-pattern-switch"
-          title={selected.kind === 'index' ? 'Ranks CE/PE options for paper research only. Flow v2 is unproven and requires forward observation.' : 'Paper research only. Flow study is unproven and requires forward observation.'}>
-          <input type="checkbox" role="switch" aria-label={selected.kind === 'index' ? 'Premium signals · Flow v2' : 'Premium signals'} checked={premiumEnabled}
-            onChange={event => onChange({ analysis: { ...analysisSettings, [selected.kind === 'index' ? 'premiumFlowSignals' : 'premiumSignals']: event.target.checked } })} />
-          <span aria-hidden="true" className="chart-switch-track" />{selected.kind === 'index' ? 'Premium signals · Flow v2' : 'Premium signals'}
-        </label>}
-        {premiumEnabled && selected.kind === 'option' && <label>Study <select aria-label="Premium signal study" value={analysisSettings.premiumStudy}
-          onChange={event => onChange({ analysis: { ...analysisSettings, premiumStudy: event.target.value } })}>
-          <option value="pullback">Afternoon pullback</option><option value="flow">Flow v2 · unproven research</option>
-        </select></label>}
-        {premiumEnabled && flowStudy && <label className="chart-pattern-switch"
-          title="Require sustained index movement in the trade direction over the last 20 minutes. This can also skip winning trades.">
-          <input type="checkbox" role="switch" aria-label="Strict sideways filter" checked={analysisSettings.premiumStrictChop}
-            onChange={event => onChange({ analysis: { ...analysisSettings, premiumStrictChop: event.target.checked } })} />
-          <span aria-hidden="true" className="chart-switch-track" />Strict sideways filter
-        </label>}
-        {canShowFlow && <label className="chart-pattern-switch"
-          title="Paper comparison only. Watch the current ATM call and put. This switch controls display only.">
-          <input type="checkbox" role="switch" aria-label="Order flow · Paper" checked={orderFlowOn}
-            onChange={event => onChange({ analysis: { ...analysisSettings, paperOrderFlow: event.target.checked } })} />
-          <span aria-hidden="true" className="chart-switch-track" />Order flow · Paper
-        </label>}
-        {historySubject && !replaying && !picking && <FlowHistory key={navigationKey}
-          subject={historySubject} initialDay={viewingHistory ? journalDay(historyWindow.candle.time * 1000) : null}
-          strict={analysisSettings.premiumStrictChop} background={chartBackground} settings={analysisSettings} />}
-        {patternTimeframe && <label className="chart-pattern-switch"
-          title={replaying ? "Draw confirmed levels and the replay forecast" : "Draw confirmed levels and log the next-close forecast on this chart"}>
-          <input type="checkbox" role="switch" aria-label="Live pattern analysis" checked={livePatterns}
-            onChange={event => onChange({ analysis: { ...analysisSettings, livePatterns: event.target.checked } })} />
-          <span aria-hidden="true" className="chart-switch-track" />{compactHeader ? 'Patterns' : 'Live pattern analysis'}
-        </label>}
-        {!compactHeader && <>{patternStatus}{signalDisplay}</>}
         {!paired && !historyOnly && warningsHidden && warnings.length > 0 && <button type="button" className="chart-show-warnings" ref={warningButton} onClick={toggleWarnings}>
           <TriangleAlert size={13} />Show warnings
         </button>}
-        {paired && <>{backgroundControl}{signalDisplay}{patternStatus}{refreshControl}</>}
-        {compactHeader && !paired && <Dialog.Root>
-          <Dialog.Trigger asChild><button type="button" className="chart-more-trigger" title="More chart controls">
-            <Ellipsis size={15} aria-hidden="true" />More
-          </button></Dialog.Trigger>
-          <Dialog.Content className="chart-more-panel" aria-describedby={undefined}>
-            <div className="chart-more-heading"><Dialog.Title>Chart display</Dialog.Title>
-              <Dialog.Close asChild><button type="button" aria-label="Close chart display"><X size={14} /></button></Dialog.Close>
-            </div>
-            {backgroundControl}{signalDisplay}
-            {canShowResearchStatus && <label className="chart-research-status-control">
-              <input type="checkbox" checked={showResearchStatus} onChange={event => setShowResearchStatus(event.target.checked)} />
-              Show research status
-            </label>}
-            {patternStatus}{refreshControl}
-          </Dialog.Content>
-        </Dialog.Root>}
-      </div>)}
+      </ChartControlBar>)}
     </div>
     {slot(pair?.indicators, (paired || settings) && <IndicatorSettings configs={tile.configs} setConfigs={value => onChange({ configs: typeof value === 'function' ? value(tile.configs) : value })} volumeAvailable={data.volumeAvailable} timeframe={tile.timeframe} onClose={() => paired ? pair.toggle('indicators') : setSettings(false)} />)}
     {slot(pair?.research, <>
@@ -479,19 +516,12 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
       {orderFlowOn && <FlowComparison view={orderFlow.view} instrument={selected} />}
       {premiumEnabled && <PremiumResults signals={sameInstrument ? premium.signals : null} message={premium.message}
         instrument={selected} flow={flowStudy} replaying={replaying} strict={strictChop} />}
-      {!premiumEnabled && selected.kind === 'option' && !historyOnly && analysisSettings.strategyIds.length > 0 &&
+      {showOptionHint &&
         <p className="premium-option-hint">Saved strategies use index points. {historySubject
-          ? 'Turn on Premium signals for this option or open Flow history.'
+          ? 'Open Research to turn on Premium signals for this option or view Flow history.'
           : 'Choose a 1m or 5m NIFTY or SENSEX option for premium signals.'}</p>}
       {hasStrategyResults && <StrategyResultsPane ledger={analysis.ledger}
         catalog={analysis.catalog} enabled={analysis.strategyIds.length > 0} replaying={replaying} />}
-      {!historyOnly && <div className="chart-history-status">
-        <button type="button" onClick={data.loadOlder} disabled={!data.hasMore || data.loadingOlder || data.loading}>
-          <ChevronLeft size={14} />{data.loadingOlder ? 'Loading…' : 'Load earlier'}
-        </button>
-        <span>{data.bars.length.toLocaleString('en-IN')} candles · {readable(data.source)}{data.sessionHours && ` · ${data.sessionHours.open}–${data.sessionHours.close} IST`}{data.receivedAt ? ` · Reconciled ${timeText(data.receivedAt / 1000)} IST` : ''}</span>
-        <span className="chart-provisional">Tick candles provisional · REST reconciliation every 60s</span>
-      </div>}
     </div>)}
   </section>;
 }
