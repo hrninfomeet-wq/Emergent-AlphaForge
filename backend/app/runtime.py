@@ -1451,6 +1451,7 @@ async def _live_feed_supervisor_loop() -> None:
     from datetime import time as _time
     from app.nse_calendar import is_trading_day
     from app.option_engine.tick_watch import needs_feed
+    from app.option_engine.config import Session as AstraSession, market_inputs as astra_inputs
     log.info("Live-feed supervisor loop initialized")
     while True:
         try:
@@ -1463,13 +1464,19 @@ async def _live_feed_supervisor_loop() -> None:
             t = ist_now.time()
             trading_day = is_trading_day(today_iso)
             market_open = trading_day and _time(9, 15) <= t < _time(15, 30)
+            # Start the existing quote socket and minute roller before the
+            # first tick. A supervisor poll after 09:15 produces a partial bar.
+            # The roller rejects out-of-session ticks. Paper exits, recovery
+            # and the market-open flag still use the ordinary trading window.
+            warm_inputs = (trading_day and _time(9, 13) <= t < _time(9, 15)
+                           and astra_inputs() and AstraSession("NIFTY", today_iso).regular)
             observation_open = (
                 trading_day and not market_open
                 and needs_feed(upstox_stream_manager, int(utc_now.timestamp() * 1000))
             )
             keys = _default_stream_instrument_keys()
             actions = await _supervise_once(
-                market_open=market_open, token_ok=token_ok, observation_open=observation_open,
+                market_open=market_open or warm_inputs, token_ok=token_ok, observation_open=observation_open,
                 stream_manager=upstox_stream_manager, roller=live_candle_roller,
                 instrument_keys=keys, mode=DEFAULT_STREAM_MODE, state=_feed_supervisor,
             )

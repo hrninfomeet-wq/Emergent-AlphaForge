@@ -48,7 +48,14 @@ def _bars(session, rows, key, minute, cut, *, spot=False, recovered=False, local
             first, top, bottom, baseline = o, h, low, volume
         if not spot:
             vol = row["volume"]
-            if local_future and type(vol) is int and vol == 0 and (window or "history_request_ms" in row):
+            quiet = row.get("quiet_i1")
+            if quiet is not None:
+                require(local_future and quiet in ("astra-prev-I1-v1", "astra-ws-I1-v1") and not window
+                        and "history_request_ms" not in row and type(vol) is int and vol == 0
+                        and (quiet != "astra-ws-I1-v1" or
+                             end <= stamp(row.get("frame_ms")) <= stamp(row["received_ms"])),
+                        "UNVERIFIED_QUIET_MINUTE")
+            if local_future and type(vol) is int and vol == 0 and (window or "history_request_ms" in row or quiet):
                 # An explicit exchange no-trade minute carries the last close only.
                 # Never create a minute, estimate volume or accept a moving zero-volume bar.
                 require(i > 1 and low == h == rows[i-2]["close"], "UNVERIFIED_QUIET_MINUTE")

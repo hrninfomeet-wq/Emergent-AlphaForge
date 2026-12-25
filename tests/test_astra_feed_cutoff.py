@@ -68,6 +68,39 @@ def feed(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_warm_stream_and_roller_only_before_the_first_candle(feed, monkeypatch):
+    monkeypatch.setenv(config.SHARED_FLAG, "1")
+    monkeypatch.setenv("ALPHAFORGE_ASTRA_MARKET_INPUTS", "1")
+    await feed.tick("09:12:59")
+    assert not feed.stream.status()["running"] and not feed.roller.status()["running"]
+    await feed.tick("09:13:00", valid_token=False)
+    assert not feed.stream.status()["running"]
+    feed.state["suppressed"] = True
+    await feed.tick("09:13:20")
+    assert not feed.stream.status()["running"] and feed.state["suppressed"]
+    feed.state["suppressed"] = False
+    assert await feed.tick("09:13:40") == ["start_stream", "start_roller"]
+    assert await feed.tick("09:14:59") == []
+    assert not feed.monitor.status()["running"]
+    runtime.maybe_recover_candles.assert_not_awaited()
+    await feed.tick("09:15:00")
+    assert feed.monitor.status()["running"]
+    assert feed.stream.start_calls == feed.roller.start_calls == 1
+    runtime.maybe_recover_candles.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_no_warmup_on_closed_day_or_without_astra(feed, monkeypatch):
+    monkeypatch.setenv(config.SHARED_FLAG, "1")
+    monkeypatch.setenv("ALPHAFORGE_ASTRA_MARKET_INPUTS", "1")
+    await feed.tick("09:13:20", day="2026-12-26")
+    assert not feed.stream.status()["running"]
+    monkeypatch.delenv("ALPHAFORGE_ASTRA_MARKET_INPUTS")
+    await feed.tick("09:14:59")
+    assert not feed.stream.status()["running"] and not feed.roller.status()["running"]
+
+
+@pytest.mark.asyncio
 async def test_expiry_close_does_not_disconnect_another_observed_contract(feed):
     expiring = _track("SENSEX", DAY)
     later = _track("NIFTY", "2026-12-29")

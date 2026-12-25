@@ -91,7 +91,8 @@ async def observe(db, item, minute, clock, sleep, reader=_intraday):
         ids = [_key(s, i) for i in range(minute - 4, minute + 1)]
         count = await db[BOOKS].count_documents({
             "_id": {"$in": ids}, "master_ms": item["master_ms"], "expiry": item["expiry"],
-            f"bars.{key}.volume": {"$gt": 0},
+            "$or": [{f"bars.{key}.volume": {"$gt": 0}},
+                    {"quiet_future.key": key, "quiet_future.volume": 0}],
         })
         if count == 5:
             return
@@ -120,7 +121,8 @@ async def supplement(cut, series, start):
         return
     ctx = getattr(cut, "context", None) or {}
     key = (ctx.get("future") or {}).get("contract_key")
-    if not key or key not in series or len(series[key]) == cut.minute - start:
+    if not key or key not in series or (len(series[key]) == cut.minute - start
+            and not any("quiet_i1" in bar for bar in series[key])):
         return
     s = cut.s
     query = {"_id": {"$gte": _id(s, start + 5), "$lte": _id(s, cut.minute)},

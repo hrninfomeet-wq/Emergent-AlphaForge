@@ -200,17 +200,36 @@ async def plan(db, s, minute):
     )
 
 
-def _completed(s, key, row, end, received):
+def _completed(s, key, row, end, received, *, future_key=None):
     require(isinstance(row, dict) and stamp(row.get("ts")) == end - MINUTE, "WRONG_MINUTE")
     bar = _minute(key, row, end, received)
     if key != s.index_key:
         vol = row.get("volume")
+        # Only an explicit zero on the dated future can be quiet. Store it
+        # apart from traded minutes until the local reducer proves continuity.
+        if (key == future_key and type(vol) in (int, float) and vol == 0
+                and bar["low"] == bar["high"]):
+            return dict(bar, volume=0)
         require(
             isinstance(vol, (int, float)) and not isinstance(vol, bool)
             and 0 < vol < 10**12 and vol == int(vol), "NO_TRADED_VOLUME",
         )
         bar["volume"] = int(vol)
     return bar
+
+
+def _quiet_key(item):
+    from . import future_windows
+    if future_windows.enabled():
+        return item.get("future_key")
+
+
+def _separate_quiet(item, bars, gaps):
+    key = item.get("future_key")
+    if key and bars.get(key, {}).get("volume") == 0:
+        gaps[key] = "NO_TRADED_VOLUME"
+        return {"quiet_future": bars.pop(key)}
+    return {}
 
 
 def _extract(item, quotes, minute, requested, received):
@@ -221,11 +240,12 @@ def _extract(item, quotes, minute, requested, received):
     counts = Counter(q.get("instrument_token") for q in quotes)
     by_key = {q.get("instrument_token"): q.get("prev_ohlc") for q in quotes}
     bars, gaps = {}, {}
+    future_key = _quiet_key(item)
     for token, key in item["tokens"].items():
         try:
             require(counts[token], "MISSING_TOKEN")
             require(counts[token] == 1, "DUPLICATE_TOKEN")
-            bars[key] = _completed(s, key, by_key[token], end, received)
+            bars[key] = _completed(s, key, by_key[token], end, received, future_key=future_key)
         except MissingEvidence as exc:
             gaps[key] = str(exc)
     return bars, gaps
@@ -250,6 +270,7 @@ def _log_support(item, minute, source, bars, gaps):
 async def _save(db, item, quotes, minute, started, received):
     s, expiry = item["s"], item["expiry"]
     bars, gaps = _extract(item, quotes, minute, started, received)
+    quiet = _separate_quiet(item, bars, gaps)
     for archive in (False, True):
         if (archive and not item["keep"]) or (not archive and minute >= input_stop(s, expiry)):
             continue
@@ -274,6 +295,8 @@ async def _save(db, item, quotes, minute, started, received):
         )
         if archive:
             doc["identities"] = item["identities"]
+        else:
+            doc.update(quiet)
         try:
             await db[BOOKS].insert_one(doc)
             if not archive:
@@ -294,7 +317,8 @@ def _ws_key(s, minute):
 async def _observe(db, stream, items, keys, minute, end, clock, sleep, early=None):
     """Sample the existing full feed even when the independent REST budget is blocked."""
     try:
-        with stream.watch_i1([k for k in keys if not early or k not in early[0]], end - MINUTE) as rows:
+        armed = early[2] if early and len(early) == 3 else early[0] if early else ()
+        with stream.watch_i1([k for k in keys if k not in armed], end - MINUTE) as rows:
             await _until(end + GRACE_MS - 1_000, clock, sleep)
             if early:
                 # Freeze the pre-armed window before database writes yield to the stream.
@@ -304,6 +328,7 @@ async def _observe(db, stream, items, keys, minute, end, clock, sleep, early=Non
             return
         for item in items:
             s, bars, gaps = item["s"], {}, {}
+            future_key = _quiet_key(item)
             for token, key in item["tokens"].items():
                 frame = rows.get(token)
                 try:
@@ -311,15 +336,16 @@ async def _observe(db, stream, items, keys, minute, end, clock, sleep, early=Non
                     require(frame, "CONFLICTING_STREAM_MINUTE")
                     published, seen = stamp(frame["frame_ms"]), stamp(frame["received_ms"])
                     require(end <= published <= seen <= sealed, "LATE_STREAM_MINUTE")
-                    bar = _completed(s, key, frame["bar"], end, seen)
+                    bar = _completed(s, key, frame["bar"], end, seen, future_key=future_key)
                     bars[key] = dict(bar, source=WS_SOURCE, frame_ms=published)
                 except MissingEvidence as exc:
                     gaps[key] = str(exc)
+            quiet = _separate_quiet(item, bars, gaps)
             try:
                 await db[BOOKS].insert_one(dict(
                     _id=_ws_key(s, minute), symbol=s.symbol, session=s.day, expiry=item["expiry"],
                     master_ms=item["master_ms"], source=WS_SOURCE, minute=minute, sealed_ms=sealed,
-                    bars=bars, gaps=gaps, astra_discard_after=discard_after(s, item["expiry"]),
+                    bars=bars, gaps=gaps, astra_discard_after=discard_after(s, item["expiry"]), **quiet,
                 ))
                 _log_support(item, minute, WS_SOURCE, bars, gaps)
             except DuplicateKeyError:
@@ -446,29 +472,58 @@ async def _pins(db, day):
     return {k: v for part in parts if isinstance(part, dict) for k, v in part.items()}
 
 
+def _arm_due(s, minute, stream):
+    from . import future_windows, s5_continuity
+
+    return stream is not None and s.regular and (
+        (REFERENCE < minute < END and s5_continuity.enabled()) or
+        (OPEN < minute <= STOP + 1 and future_windows.enabled()))
+
+
+async def _prearm(db, day, minute):
+    """Listen before rollover. Only the post-close plan admits a bar or adds a GET key."""
+    from . import future_windows, s5_continuity
+
+    async def passive(s):
+        item = await plan(db, s, minute)
+        return set(item["tokens"]) if item else set()
+
+    async def shortlist():
+        if REFERENCE < minute < END and s5_continuity.enabled():
+            return await _pins(db, day)
+        return {}
+
+    # The S5 pins remain a separate, tightly bounded request allowance. A slow
+    # catalogue must neither prevent their collection nor hold the live cut.
+    work = [shortlist()]
+    if future_windows.enabled():
+        work.extend(passive(Session(symbol, day)) for symbol in STUDIES)
+    pins, *parts = await asyncio.gather(
+        *(asyncio.wait_for(task, 0.45) for task in work), return_exceptions=True)
+    pins = pins if isinstance(pins, dict) else {}
+    armed = set(pins)
+    for part in parts:
+        if isinstance(part, set) and len(part) <= MAX_BATCH // 2:
+            armed.update(part)
+    return pins, armed
+
+
 async def run(db, stream=None):
-    from . import s5_continuity
     while market_inputs():
         now = now_ms()
         today = datetime.fromtimestamp(now / 1000, IST).date().isoformat()
         s = Session(next(iter(STUDIES)), today)
         minute = (now - s.at(0)) // MINUTE
-        # Previously planning started after the boundary, missing the first rollover tick.
-        # Arm only the dated S5 pair in memory, on the existing connection.
-        tokens = {}
-        if (stream is not None and s5_continuity.enabled() and REFERENCE <= minute < END - 1
-                and s.at(minute + 1) - now <= 3000):
+        pins, armed = {}, set()
+        if _arm_due(s, minute + 1, stream) and s.at(minute + 1) - now <= 3000:
             minute += 1
-            try:
-                tokens = await asyncio.wait_for(_pins(db, today), 0.45)
-            except TimeoutError:
-                pass
+            pins, armed = await _prearm(db, today, minute)
         try:
-            watch = stream.watch_i1(tokens, s.at(minute-1)) if tokens else nullcontext()
+            watch = stream.watch_i1(armed, s.at(minute-1)) if armed else nullcontext()
             with watch as rows:
                 await _until(s.at(minute) + 50, now_ms, asyncio.sleep)
                 counts = await asyncio.wait_for(capture_once(
-                    db, today, minute, stream=stream, early=(tokens, rows) if tokens else None), 11)
+                    db, today, minute, stream=stream, early=(pins, rows, armed) if armed else None), 11)
             if counts and any(gaps for _, gaps in counts.values()):
                 log.info("ASTRA %s %s accepted and missing minute inputs %s", today, minute, counts)
         except Exception as exc:
@@ -476,8 +531,8 @@ async def run(db, stream=None):
                 "ASTRA shared minute unavailable %s %04d (%s)", today, minute,
                 str(exc) if isinstance(exc, MissingEvidence) else type(exc).__name__,
             )
-        lead = 2000 if (stream is not None and REFERENCE <= minute < END-1 and s5_continuity.enabled()) else -50
-        await asyncio.sleep(max(0.1, (s.at(minute + 1) - lead - now_ms()) / 1000))
+        lead = 2000 if _arm_due(s, minute + 1, stream) else -50
+        await _until(s.at(minute + 1) - lead, now_ms, asyncio.sleep)
 
 
 async def _poll(db, s):
@@ -518,7 +573,11 @@ async def prefixes(cut, keys, start=OPEN, *, previous=None, close=None, sparse=F
     if _ws and not local:
         return {}
     source = WS_SOURCE if _ws else SOURCE
-    cache_key = (source, s.day, start, stop, tuple(sorted(keys)) if archive else None, sparse)
+    from . import future_windows
+    future_key = None
+    if local and future_windows.enabled():
+        future_key = ((getattr(cut, "context", None) or {}).get("future") or {}).get("contract_key")
+    cache_key = (source, s.day, start, stop, tuple(sorted(keys)) if archive else None, sparse, future_key)
     if cache_key not in cut.cache:
         first, last = ((_ws_key(s, start + 1), _ws_key(s, stop)) if _ws
                        else (_key(s, start + 1, archive), _key(s, stop, archive)))
@@ -558,7 +617,7 @@ async def prefixes(cut, keys, start=OPEN, *, previous=None, close=None, sparse=F
                     break
                 if archive and any(doc.get("identities", {}).get(k) != expected[k] for k in keys):
                     break
-                validated.append((end, received, doc["bars"]))
+                validated.append((end, received, doc["bars"], doc.get("quiet_future")))
         cut.cache[cache_key] = validated
     docs = cut.cache[cache_key]
     if not sparse and len(docs) != stop - start:
@@ -566,9 +625,12 @@ async def prefixes(cut, keys, start=OPEN, *, previous=None, close=None, sparse=F
     result = {}
     for key in keys:
         rows = []
-        for end, received, bars in docs:
+        for end, received, bars, quiet in docs:
             row = bars.get(key)
-            if sparse and key not in bars:
+            flat = bool(key == future_key and key not in bars and quiet is not None)
+            if flat:
+                row = quiet
+            elif sparse and key not in bars:
                 continue
             if not (
                 isinstance(row, dict)
@@ -585,16 +647,19 @@ async def prefixes(cut, keys, start=OPEN, *, previous=None, close=None, sparse=F
                 <= min(row["open"], row["close"])
                 <= max(row["open"], row["close"])
                 <= row["high"]
-                and (key == s.index_key or type(row.get("volume")) is int and 0 < row["volume"] < 10**12)
+                and (key == s.index_key or type(row.get("volume")) is int and (
+                    (row["volume"] == 0 and row["high"] == row["low"]) if flat
+                    else 0 < row["volume"] < 10**12))
             ):
                 if sparse:
                     raise MissingEvidence("INVALID_RECEIPT_BAR")
                 break
-            rows.append(row)
+            rows.append(dict(row, quiet_i1=source) if flat else row)
         else:
             result[key] = rows
     if local and not _ws:
-        missing = [key for key in keys if len(result[key]) < stop - start]
+        missing = [key for key in keys if len(result[key]) < stop - start or
+                   (key == future_key and any("quiet_i1" in bar for bar in result[key]))]
         if missing:
             try:
                 observed = await prefixes(cut, missing, start, sparse=True, _ws=True)
@@ -604,10 +669,13 @@ async def prefixes(cut, keys, start=OPEN, *, previous=None, close=None, sparse=F
                 # A second source never overwrites a sealed primary observation.
                 slots = {bar["end_ms"]: bar for bar in result[key]}
                 for bar in supplemental:
+                    prior = slots.get(bar["end_ms"])
+                    if prior and ("quiet_i1" in prior or "quiet_i1" in bar):
+                        require(all(prior[k] == bar[k] for k in future_windows.FIELDS),
+                                "CONFLICTING_FUTURE_WINDOW")
                     slots.setdefault(bar["end_ms"], bar)
                 result[key] = [slots[t] for t in sorted(slots)]
-            from .future_windows import supplement
-            await supplement(cut, result, start)
+            await future_windows.supplement(cut, result, start)
     return result
 
 
