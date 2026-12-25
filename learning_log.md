@@ -2,6 +2,8 @@
 
 ## 2026-12-25 — Live index clocks and the S3 shadow
 
+- Signal timing. Check the observer schedule, strategy gates and chart event source separately. The quote watcher registers confirmed signals only. Continuous bid monitoring cannot establish that a setup will appear intrabar. The controlled pullback uses a separate shadow journal, so an S3 chart label alone cannot validate it.
+
 - Lesson. A price time, a feed frame time and the time a candle becomes available answer different questions. Assign the price by event time and enforce availability separately at each decision. Keep eventual corrections for chart history.
 - Worked. [Replaying ingestion order and deferred writes](docs/astra/s3-shadow-20261225.md) matched 1,321 of 1,332 closes against later intraday data. Original bars matched 757. The VM also woke 1 ms early on a scheduled check. Rechecking wall time with the existing wait helper prevented a one-minute delay.
 - Avoid. Do not count a revised-only pattern as live, a missing book as a zero return, or a holiday heartbeat as a validated signal. Preserve the first opportunity across restarts. Observe both expiry legs prospectively.
