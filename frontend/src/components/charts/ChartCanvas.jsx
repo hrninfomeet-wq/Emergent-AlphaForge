@@ -6,6 +6,7 @@ import { computeIndicators } from "../../lib/chartIndicators";
 import { variantLabel } from "../../lib/astraVariants";
 import { liveModel } from "./astraInspection";
 import { astraBadges } from "./astraBadges";
+import { markerTiming, mountLatency, nativeTiming } from "../../lib/astraLatency";
 import { instrumentIdentity, isPositionDrawing, POSITION_DRAWING_STATS } from "../../lib/chartModel";
 import { amountText, finiteValue, pluginDrawings, positionFresh, priceText, readDrawingEnvelope, saveDrawingEnvelope, timeText } from "./chartPresentation";
 import ChartOrderLines from "./ChartOrderLines";
@@ -66,7 +67,7 @@ export function crosshairTarget(bars, time, timeframe) {
 // Receipt markers live on the candle series only. Their IDs are independent of
 // drawings, order lines and the existing option journal.
 function ReceiptMarkers({ chart, series, signals, theme, onSelect, onHover, astra = false, synthetic = false,
-  live = false, lifecycle, paired = false, option = false }) {
+  live = false, lifecycle, paired = false, option = false, timing }) {
   // Price ticks do not change a receipt. Keep its click handler and markers
   // attached until the visible set or the selected series actually changes.
   // Concurrent legs can share the same index point. The inspector retains both receipts.
@@ -111,8 +112,19 @@ function ReceiptMarkers({ chart, series, signals, theme, onSelect, onHover, astr
     });
     const notes = markers.filter(m => m.badge);
     const attached = createSeriesMarkers(series, markers.filter(m => !m.badge), { autoScale: false });
-    const badges = notes.length ? astraBadges(chart, series, notes, theme) : null;
+    const report = timing ? (id, stage) => markerTiming(timing, receipts, id, stage) : null;
+    const badges = notes.length ? astraBadges(chart, series, notes, theme, report) : null;
     if (badges) series.attachPrimitive(badges);
+    let probe;
+    if (report) {
+      const arrows = markers.filter(m => !m.badge && m.id.startsWith("astra-live:"));
+      if (arrows.length) {
+        try {
+          probe = nativeTiming(chart, series, arrows, report);
+          series.attachPrimitive(probe);
+        } catch { probe = null; }
+      }
+    }
     const inspect = ({ hoveredObjectId }) => {
       if (receipts.has(hoveredObjectId)) onSelect?.(receipts.get(hoveredObjectId));
     };
@@ -124,8 +136,11 @@ function ReceiptMarkers({ chart, series, signals, theme, onSelect, onHover, astr
       chart.unsubscribeClick(inspect);
       if (badges) series.detachPrimitive(badges);
       attached.detach();
+      if (probe) {
+        try { series.detachPrimitive(probe); } catch { /* chart already disposed */ }
+      }
     };
-  }, [chart, series, payload, onSelect, onHover, theme]);
+  }, [chart, series, payload, onSelect, onHover, theme, timing]);
   return null;
 }
 
@@ -204,13 +219,16 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
   onRuntime, onCrosshair, showFullscreenControl = true, showDrawingTools = true, analysisData, analysisSettings, patternData, strategyLedger, strategyTick,
   premiumSignals, journalPlans, journalDetailsOpen, selectedPlan, onSelectPlan, projectionPlan, projectionSpot,
   s5Signals, onSelectS5, astraSignals, onSelectAstra, onHoverAstra, astraSynthetic, astraLifecycle,
-  liveSignals, liveLifecycle, liveDetail, onSelectLive, onHoverLive, guideModel, paired = false,
+  liveSignals, liveLifecycle, liveDetail, liveLatency, onSelectLive, onHoverLive, guideModel, paired = false,
   reversalModel, replaying = false, onReplayPick, replayControls, detailsControl, onDateJump, onOpenDateJump, historyCandle, onReturnLatest }) {
   const themeRef = useRef(chartBackground);
   const guides = guideModel || (liveDetail && liveModel(liveDetail, true));
   const guideEvent = guides?.event;
   themeRef.current = chartBackground;
   const host = useRef(null);
+  const timing = useRef(null);
+  const timingKey = !replaying && !onReplayPick && liveLatency ? JSON.stringify(liveLatency) : "";
+  useLayoutEffect(() => timingKey ? mountLatency(timing, host.current, JSON.parse(timingKey)) : undefined, [timingKey]);
   const surface = useRef(null);
   const runtime = useRef(null);
   const syncCallbacks = useRef({ onRuntime, onCrosshair, onReplayPick });
@@ -272,7 +290,7 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
         timeInfo: () => ({ timeZone: "Asia/Kolkata", intraday: !["1d", "1w"].includes(timeframe) }) });
       installDrawingTheme(manager, () => themeRef.current);
       let stored;
-      try { stored = replaying ? { drawings: [], writable: false, warning: "" } : readDrawingEnvelope(window.localStorage, instrument); }
+      try { stored = replaying || liveLatency?.source === "monitor" ? { drawings: [], writable: false, warning: "" } : readDrawingEnvelope(window.localStorage, instrument); }
       catch { stored = { drawings: [], writable: false, warning: "Browser storage unavailable. Drawings remain in this tab only." }; }
       manager.importJSON(pluginDrawings(stored.drawings));
       setWarning(stored.warning);
@@ -567,6 +585,7 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
         astra synthetic={astraSynthetic} signals={astraSignals} lifecycle={astraLifecycle} onSelect={onSelectAstra} onHover={onHoverAstra} />}
       {orderRuntime && !onReplayPick && !!liveSignals?.length && <ReceiptMarkers {...orderRuntime} theme={chartBackground}
         live paired={paired} option={instrument.kind === "option"} signals={liveSignals} lifecycle={liveLifecycle}
+        timing={timingKey ? timing : undefined}
         onSelect={onSelectLive} onHover={onHoverLive} />}
       {orderRuntime && !onReplayPick && instrument.kind === "option" && guideEvent?.kind === "signal" &&
         guideEvent.arbitration !== "SIDE_CONFLICT" && guideEvent.reason !== "SIDE_CONFLICT" &&

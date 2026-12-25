@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiClient } from "./api";
+import { latencyFrame } from "./astraLatency";
 import { chartStreamBase } from "./chartStreamBase";
 import { STRATEGIES } from "./astraReplay";
 import { validObservationBasis } from "./astraVariants";
@@ -171,6 +172,7 @@ function bidChannel(params, current, feed) {
           && !Array.isArray(value.watch_events)) return;
       // Full snapshots contain all intervening touches. Repaint once per
       // burst and let a newer HTTP snapshot win if it finished in the meantime.
+      const arrival = Date.now();
       pending = value;
       delayed = false;
       if (!timer) timer = setTimeout(() => {
@@ -180,6 +182,7 @@ function bidChannel(params, current, feed) {
         pending = null;
         notify();
       }, Array.isArray(value.watch_events) && value.watch_events.length ? 30 : 150);
+      latencyFrame(value, arrival);
     };
   };
   return { viewers, notify, sync, close, offline };
@@ -214,7 +217,9 @@ function listen(key, receive, ticks) {
         if (!validLive(data, params) || (data.status === "ENABLED" && data.as_of_ms < feed.state.data?.as_of_ms))
           throw new Error("Invalid scope");
         failures = 0;
+        const arrival = Date.now();
         publish({ data, loading: false, error: "" });
+        if (current() && bids.viewers.size) latencyFrame(data, arrival);
       } catch {
         if (controller.signal.aborted) return;
         failures++;

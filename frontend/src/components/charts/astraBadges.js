@@ -2,7 +2,7 @@ import { chartPalette } from "./chartTheme";
 
 // The built-in series marker hit test runs beneath indicator lines. A preview
 // needs the same hit box as its text, even over an EMA or beside the price axis.
-export function astraBadges(chart, series, markers, theme) {
+export function astraBadges(chart, series, markers, theme, report) {
   const boxes = [];
   const height = 18;
   const draw = target => target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
@@ -60,6 +60,7 @@ export function astraBadges(chart, series, markers, theme) {
       ctx.fillText(text, left + 6, y);
     }
     ctx.restore();
+    if (report) for (const box of boxes) report(box.id, "badge");
   });
   const views = [{ zOrder: () => "top", renderer: () => ({ draw }) }];
   return {

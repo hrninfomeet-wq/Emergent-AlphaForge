@@ -446,6 +446,11 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
       premiumSignals={displayedSignals}
       s5Signals={independent} onSelectS5={paired ? inspectS5 : s5.select}
       liveSignals={live.signals} onSelectLive={live.select} onHoverLive={live.hover}
+      liveLatency={paired && !pair.hidden && !pair.historyOnly && !pair.replaying && replay.mode === "live" &&
+        !historyWindow && live.enabled && !live.historical && target && live.session ? {
+          source: "chart", symbol: target.symbol, session: live.session, pane: target.option ? "option" : "index",
+          contract: target.option ? target.instrument_key + "|" + target.expiry : "", timeframe: target.timeframe,
+        } : null}
       liveLifecycle={!paired || live.detail || pair.panel === 'signals' ? live.lifecycle : null} guideModel={inspectReplay ? replayCard : liveCard}
       astraSignals={astra.signals} onSelectAstra={astra.select} astraSynthetic={astra.synthetic}
       onHoverAstra={astra.hover} astraLifecycle={astra.lifecycle}
