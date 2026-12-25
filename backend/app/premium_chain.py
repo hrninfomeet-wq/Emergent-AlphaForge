@@ -2,23 +2,10 @@
 from __future__ import annotations
 
 from bisect import bisect_right
-from math import isfinite, log1p
+from math import log1p
 
-from app.instruments import INSTRUMENT_KEYS, UNDERLYING_META
-
-
-def number(v):
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and isfinite(v)
-
-
-def _usable(s, symbol, day):
-    expiry = s.get("expiry_date")
-    return (s.get("instrument") == symbol and s.get("underlying_key") == INSTRUMENT_KEYS[symbol]
-            and s.get("session_date") == day and isinstance(expiry, str) and expiry >= day
-            and expiry == s.get("requested_expiry_date")
-            and all(number(s.get(k)) and s[k] > 0 for k in ("ts", "captured_at_ms", "received_at_ms", "spot"))
-            and s["ts"] <= s["captured_at_ms"] < s["ts"] + 60_000
-            and 0 <= s["received_at_ms"] - s["captured_at_ms"] <= 10_000)
+from app.instruments import UNDERLYING_META
+from app.option_engine.flow_features import number, usable_chain as _usable
 
 
 class ChainBook:

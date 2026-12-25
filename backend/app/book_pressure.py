@@ -4,41 +4,22 @@ ts is a last-trade time and cannot certify a bid or offer.
 """
 from __future__ import annotations
 
-from math import isfinite
 from itertools import groupby
 from statistics import median
 
 from app.premium_chart import cost, tick
+from app.option_engine.flow_features import (
+    MAX_AGE, MAX_GAP, asof, book, depth, frame, imbalance, positive, window,
+)
 
 VERSION = "book-pressure-1"
 SYMBOLS = {"NIFTY": ("NSE_INDEX|Nifty 50", 50), "SENSEX": ("BSE_INDEX|SENSEX", 100)}
 STEP_MS = 5000
-MAX_GAP = 5000
-MAX_AGE = 2500
 WAIT = 2000
 HOLD = 240_000
 COOLDOWN = 180_000
 MAX_DAILY = 4
 DAY_STOP = 1500
-
-
-def positive(x):
-    return isinstance(x, (int, float)) and not isinstance(x, bool) and isfinite(x) and x > 0
-
-
-def book(r):
-    bid, ask, bq, aq = (r.get("best_"+name) for name in
-                        ("bid_price", "ask_price", "bid_quantity", "ask_quantity"))
-    if not all(positive(a) for a in (bid, ask, bq, aq)) or bid >= ask:
-        return None
-    return bid, ask, bq, aq
-
-
-def frame(r, now):
-    at, seen = r.get("received_ts"), r.get("ingest_ts")
-    return (r.get("source") == "upstox_ws_v3" and not r.get("initial_snapshot")
-            and bool(r.get("stream_connection")) and isinstance(at, int) and isinstance(seen, int)
-            and 0 < at <= seen <= now and seen-at <= MAX_AGE)
 
 
 def advance(row, ticks, now_ms):
@@ -111,58 +92,6 @@ def advance(row, ticks, now_ms):
     if out["state"] == "pending" and now_ms > out["entry_after_ms"]+MAX_GAP:
         return finish("unknown", "entry_gap", now_ms)
     return out
-
-
-def window(rows, key, cutoff, connection=None, *, spot=False):
-    """Trailing 30 s and the last frame at or before its left boundary."""
-    start = cutoff-30_000
-    frames = sorted((r for r in rows if r.get("instrument_key") == key and
-                     isinstance(r.get("ingest_ts"), int) and start-MAX_GAP <= r["ingest_ts"] <= cutoff),
-                    key=lambda r: r["ingest_ts"])
-    before = [i for i, r in enumerate(frames) if r["ingest_ts"] <= start]
-    if not before or not frame(frames[-1], cutoff) or cutoff-frames[-1]["received_ts"] > MAX_AGE:
-        return []
-    frames = frames[before[-1]:]
-    connection = connection or frames[-1].get("stream_connection")
-    prev = None
-    for r in frames:
-        if (not frame(r, cutoff) or r["stream_connection"] != connection
-                or not (positive(r.get("last_price")) if spot else book(r))):
-            return []
-        if prev and (r["received_ts"] <= prev["received_ts"]
-                     or not 0 < r["ingest_ts"]-prev["ingest_ts"] <= MAX_GAP
-                     or r["received_ts"]-prev["received_ts"] > MAX_GAP):
-            return []
-        prev = r
-    return frames if len(frames) >= 12 else []
-
-
-def asof(rows, stamp):
-    return next(r for r in reversed(rows) if r["ingest_ts"] <= stamp)
-
-
-def imbalance(rows):
-    """Signed best-queue changes, normalized by contributing quantities.
-    A higher bid adds demand. A higher ask removes supply. No trade-side inference.
-    """
-    signed, volume = 0., 0.
-    for prev, curr in zip(rows, rows[1:]):
-        b, a, q, u = book(prev)
-        nb, na, nq, nu = book(curr)
-        plus = (nq if nb >= b else 0) + (u if na >= a else 0)
-        minus = (q if nb <= b else 0) + (nu if na <= a else 0)
-        signed += plus-minus
-        volume += plus+minus
-    return signed/volume if volume else 0.
-
-
-def depth(r):
-    levels = (r.get("market_depth") or [])[:5]
-    if len(levels) < 3 or any(not positive(q.get(k)) for q in levels for k in ("bid_quantity","ask_quantity")):
-        return None
-    b = sum(level["bid_quantity"]/(j+1) for j, level in enumerate(levels))
-    a = sum(level["ask_quantity"]/(j+1) for j, level in enumerate(levels))
-    return (b-a)/(b+a)
 
 
 def assess(symbol, spot, legs, terms, cutoff):
