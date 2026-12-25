@@ -10,6 +10,14 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA · Flow shadow and Charts cleanup · 26 December 2026
+
+- [x] Confirm installed pair `01f6bcd5`, clean development base `c3ea99ff` and 28 December heartbeat. The two 24 December S5 signals require their actual contracts, even off ATM.
+- [ ] Critical decision check. Freeze the premium and book diagnostics on the exact pre-decision data. Verify opposing leg identity, timestamps, both sides, missing data, isolation from voting, and original S5 IDs.
+- [ ] Charts rework. Collapse legacy research and display controls. Verify paired charts, ASTRA session selection, shortcuts and trading access.
+- [ ] Release. Check regression and paired installation against saved records and feed settings, then exercise the installed observer.
+- [ ] Live observation. Compare distinct shadow rows against producer events separately for NIFTY and SENSEX on Monday. Report gaps, never infer fills.
+
 ### ASTRA · Monday input readiness and independent flow review · 26 December 2026
 
 - [x] Baseline `e3ecb708` on both services. Preserve the installed paired controls, strategy rules, regime, observation journals, live timing and operator settings. The 24 December shared minute cache has expired. Do not rewrite that session.
