@@ -11,7 +11,7 @@ if (-not $active -and -not $SmokeSeconds) {
     [pscustomobject]@{state='outside-session'; session=$Session; ist=$now.ToString('o')} | ConvertTo-Json -Compress
     exit 0
 }
-$node = (Get-Command node.exe -CommandType Application).Source
+$node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
 $scriptPath = Join-Path $PSScriptRoot 'astra_latency_monitor.cjs'
 if ($SmokeSeconds) {
     if ($active -or $SmokeSeconds -lt 5) { throw 'Use a 5-45 second smoke test outside the live session only.' }

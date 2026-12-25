@@ -9,10 +9,11 @@ const [mode, session, duration] = process.argv.slice(2);
 const local = process.env.LOCALAPPDATA;
 const pipe = "\\\\.\\pipe\\AlphaForge-AstraLatency-" + session;
 const output = path.join(local, "AlphaForge", "astra-checkpoints", session, "monitor.ndjson");
-const origin = "http://127.0.0.1:3000";
+// Use the exact UI origin admitted by the installed API's CORS policy.
+const origin = "http://localhost:3000";
 const url = origin + "/astra-latency-monitor";
 const api = "/api/option-engine/lab/";
-const hosts = new Set([origin, "http://localhost:3000", "http://localhost:8001", "http://127.0.0.1:8001"]);
+const hosts = new Set([origin, "http://localhost:8001", "http://127.0.0.1:8001"]);
 const ist = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 const close = Date.parse(session + "T15:31:00+05:30");
 const live = () => session === ist() && Date.now() < close;
