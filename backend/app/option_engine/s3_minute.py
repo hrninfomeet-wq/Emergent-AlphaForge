@@ -101,6 +101,7 @@ async def check(db, s, clock=now_ms):
         return "ALREADY_RECORDED"
     if "setup" in fields:
         from .tick_watch import chart_changed
+        s3_shadow.record_marker(s, fields["setup"], early=True)
         chart_changed(db, s)
     return reason
 

@@ -6,7 +6,7 @@ import asyncio
 import logging
 from datetime import datetime
 
-from . import directional_data, expiry_data, local_fields, local_ws
+from . import directional_data, expiry_data, latency, local_fields, local_ws
 from .capture import _until
 from .config import (
     COLLECTION,
@@ -388,17 +388,18 @@ async def _observe(db, s, book, clock, now, minute, *, local, source=None, windo
     packet = dict(minute=minute, expiry=front, decision_ms=when, inputs=inputs, **extra)
     watch = chart_watch_enabled()
     terms = {"chart_book": book} if book and extra.get("view_version") else {}
-    if context is None and not watch:
-        return await commit(db, s, state, packet, local=local, **terms)
     sealed_states = {}
     if tick_watch_enabled():
         terms["state_out"] = sealed_states
     saved = await commit(db, s, state, packet, local=local, return_step=True, **terms)
     if not saved:
         return False
+    # Record the actual write acknowledgement, even on a quiet minute.
+    events = saved["result"].get("view_events", [])
+    latency.commit(s, "local" if local else "strict", minute, when, events)
     if tick_watch_enabled():
         from .tick_watch import confirmed, sealed
-        confirmed(db, s, saved["result"].get("view_events", []), book)
+        confirmed(db, s, events, book)
         await sealed(db, s, packet, saved["result"], sealed_states, local)
     if context is not None:
         try:
@@ -529,7 +530,7 @@ async def run(db, stream=None):
             jobs.append(recovery.run(db, stream))
     if stream is not None and tick_watch_enabled():
         from . import tick_watch
-        jobs.append(tick_watch.run(db, stream))
+        jobs.extend((tick_watch.run(db, stream), latency.run(db)))
     if os.getenv(field_clocks.SOURCE) and os.getenv(field_clocks.DIRECTORY):
         jobs.append(market_inputs.run_fields(db))
     if stream is not None and expiry_books():

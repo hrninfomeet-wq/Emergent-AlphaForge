@@ -9,7 +9,7 @@ import os
 from pymongo.errors import DuplicateKeyError
 
 from app.nse_calendar import is_trading_day
-from . import expiry_data, market, market_inputs, s3_books, simulation
+from . import expiry_data, latency, market, market_inputs, s3_books, simulation
 from .capture import _until, now_ms
 from .config import GRACE_MS, IST, MINUTE, STUDIES, Session
 from .s3_spot import original_minutes, verify_regime
@@ -159,6 +159,17 @@ async def follow(cut, setup):
         setup.update(state="SIMULATED_BOOKS", last=cut.minute, exit=sale, fees=fees,
                      net=(sale-setup["entry"])*lot-fees, reason="STOP" if bid <= setup["stop"] else "TIME")
 
+def record_marker(s, setup, *, early=False):
+    """Measure only a newly persisted, displayable marker. No additional reads."""
+    try:
+        from .shadow_view import _marker
+        event = _marker(s, setup, setup["observed_ms"], early=early)
+        book = setup["books"][event["contract_key"]]
+        latency.produced(event, feed_ms=stamp(book["quote_ms"]), received_ms=stamp(book["received_ms"]))
+    except (KeyError, IndexError, TypeError, ValueError, ArithmeticError, AttributeError):
+        return
+
+
 async def checkpoint(db, s, now):
     """Advance in order. A stale or concurrent worker cannot replace a prior decision."""
     if not enabled():
@@ -221,6 +232,9 @@ async def checkpoint(db, s, now):
             result = await collection.replace_one({"_id":state["_id"], "last":last}, state)
             if not result.matched_count:
                 return "CONCURRENT_UPDATE"
+        marker = state["arms"]["pullback"]["setup"]
+        if marker and marker["minute"] == m and "observed_ms" in marker:
+            record_marker(s, marker)
     return "COMPLETE" if through == END else "SCANNING"
 
 

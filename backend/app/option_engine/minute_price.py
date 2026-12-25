@@ -7,7 +7,7 @@ import asyncio
 import logging
 from datetime import datetime
 
-from . import market_inputs, path_regime
+from . import latency, market_inputs, path_regime
 from .config import GRACE_MS, IST, MINUTE, Session
 from .local_fields import MODE
 from .market import MarketCut
@@ -99,6 +99,17 @@ class Early:
                               kind=kind, reason=reason, closed_minute_ms=end, decision_ms=now,
                               observed_ms=now, valid_until_ms=min(end + MINUTE, level.end) + DEADLINE,
                               premium=premium, spot=spot, details=details)
+        # Time the last required input. REST bars have no provider frame clock.
+        latest = {}
+        if premium is not None:
+            keys = [level.event["contract_key"]]
+            if level.spot_range:
+                keys.append(s.index_key)
+            if level.ceiling:
+                keys.append(level.other + "|" + level.event["expiry"])
+            latest = max((bars[k][0] for k in keys), key=lambda r: stamp(r["received_ms"]))
+        latency.produced(self.rows[key], feed_ms=stamp(latest.get("frame_ms")) or None,
+                         received_ms=stamp(latest.get("received_ms")) or None)
         return True
 
     async def poll(self, owner, clock):

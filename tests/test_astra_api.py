@@ -72,6 +72,8 @@ def test_no_application_startup_or_execution_imports():
         (URL + "/observations", ("GET",)),
         (URL + "/signals", ("GET",)),
         (URL + "/tick-stream", ("GET",)),
+        (URL + "/monitor-bars", ("GET",)),
+        (URL + "/latency", ("POST",)),
     }
     code = ast.parse(Path(lab.__file__).read_text(encoding="utf-8"))
     for node in ast.walk(code):
@@ -83,6 +85,9 @@ def test_no_application_startup_or_execution_imports():
                 "app.option_engine.observer",
                 "app.option_engine.observation_store",
                 "app.option_engine.tick_watch",
+                "app.option_engine.latency",
+                "app.option_engine.monitor_bars",
+                "app.nse_calendar",
                 "app.option_engine.live_view",
                 "app.option_engine.sample",
                 "app.option_engine.lab",

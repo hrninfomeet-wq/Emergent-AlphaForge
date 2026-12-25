@@ -117,11 +117,67 @@ async def signals(
         return dict(status="DISABLED", symbol=s.symbol, session=s.day, events=[])
     cutoff = min(as_of_ms or s.at(1440) - 1, now)
     try:
-        return await load(get_db(), s, cutoff)
+        result = await load(get_db(), s, cutoff)
+        if as_of_ms is None:
+            from app.option_engine.latency import routed
+            routed(result)
+        return result
     except (PyMongoError, TimeoutError, OSError) as exc:
         raise HTTPException(503, "Signal journal unavailable.") from exc
     except (KeyError, ValueError, TypeError, AttributeError, ArithmeticError, IndexError) as exc:
         raise HTTPException(409, "Signal journal verification failed.") from exc
+
+
+@api.post("/latency", status_code=204)
+async def timing_receipts(request: Request):
+    """Accept bounded, best-effort timings for known live events only. No journal writes."""
+    from urllib.parse import urlsplit
+    from app.option_engine.latency import accept
+
+    try:
+        origin = urlsplit(request.headers.get("origin", ""))
+    except ValueError:
+        raise HTTPException(403, "Invalid origin.")
+    if (origin.scheme not in ("https", "http") or origin.hostname not in ("127.0.0.1", "localhost", "::1")
+            or request.headers.get("content-type", "").split(";")[0] != "application/json"):
+        raise HTTPException(403, "Local chart only.")
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 24576:
+            raise HTTPException(413, "Timing batch too large.")
+        body.extend(chunk)
+    try:
+        rows = json.loads(body)
+    except (ValueError, RecursionError):
+        rows = None
+    if not isinstance(rows, list) or len(rows) > 32:
+        raise HTTPException(400, "Invalid timing batch.")
+    accept(rows)
+    return Response(status_code=204)
+
+
+@api.get("/monitor-bars")
+async def monitor_bars(response: Response, symbol: Literal["NIFTY", "SENSEX"],
+                       session: str, instrument_key: str):
+    from app.option_engine.config import tick_watch_enabled
+    from app.option_engine.monitor_bars import load
+    from app.nse_calendar import is_trading_day
+
+    response.headers["Cache-Control"] = "no-store"
+    clock = datetime.now(IST)
+    if len(instrument_key) > 80 or session != clock.date().isoformat():
+        raise HTTPException(422, "Current session and exact key required.")
+    try:
+        s = Session(symbol, session)
+        now = int(clock.timestamp() * 1000)
+        if not (tick_watch_enabled() and s.regular and is_trading_day(s.day)
+                and s.at(555) <= now < s.at(930)):
+            return dict(instrument_key=instrument_key, timeframe="1m", bars=[], as_of_ms=now)
+        return await load(get_db(), s, instrument_key, now)
+    except (ValueError, MissingEvidence):
+        raise HTTPException(422, "Unsupported instrument.")
+    except (PyMongoError, TimeoutError, OSError):
+        raise HTTPException(503, "Passive chart unavailable.")
 
 
 @api.get("/observations")

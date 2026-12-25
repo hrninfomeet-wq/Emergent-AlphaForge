@@ -1,5 +1,6 @@
 """Bounded, ephemeral WATCH transitions. Only the sealed observers can confirm."""
 
+from . import latency
 from .terms import paise
 from .tick_levels import SILENCE_MS
 
@@ -23,12 +24,13 @@ class Previews:
     def tokens(self):
         return {token for level in self.levels.values() for token in level.keys}
 
-    def _invalidate(self, key, now, reason, premium=None, spot=None):
+    def _invalidate(self, key, now, reason, premium=None, spot=None, *, feed_ms=None, received_ms=None):
         old = self.events.get(key)
         if old and old["kind"] == "watch":
             self.events[key] = dict(old, kind="invalidated", decision_ms=now, reason=reason,
                                     id=old["id"] + ":invalidated", premium=premium, spot=spot)
             self.generation += 1
+            latency.produced(self.events[key], feed_ms=feed_ms, received_ms=received_ms)
 
     def replace(self, s, name, mode, levels, now, confirmed=()):
         """Replace one evidence lane after its next commit. Never recycle a prior trade."""
@@ -102,7 +104,8 @@ class Previews:
                      and (not level.spot_range or level.spot_range[0] < paired < level.spot_range[1]))
             if not valid:
                 self._invalidate(key, now, "PREMIUM_LOST_TRIGGER" if premium < level.minimum
-                                 else "PAIR_CONDITION_LOST", premium / 100, spot)
+                                 else "PAIR_CONDITION_LOST", premium / 100, spot,
+                                 feed_ms=frame, received_ms=seen)
             elif self.events.get(key, {}).get("kind") != "watch":
                 self.generation += 1
                 self.events[key] = dict(
@@ -111,6 +114,7 @@ class Previews:
                     premium=premium / 100, spot=spot, valid_until_ms=level.end,
                     details=dict(trigger=level.minimum / 100, premium_basis="Live option trade"),
                 )
+                latency.produced(self.events[key], feed_ms=frame, received_ms=seen)
 
     def check(self, now):
         expired = False
