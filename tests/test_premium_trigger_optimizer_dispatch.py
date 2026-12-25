@@ -1,7 +1,7 @@
 """Phase 4 engine dispatch, session 3 — wiring into the Optimizer / Backtest Lab.
 
 Emergent's session shipped PremiumTriggerConfig + dispatch_backtest (a config-driven
-backtest, byte-identical to the bespoke /premium-momentum route) but explicitly deferred
+backtest, byte-identical to the direct simulator) but explicitly deferred
 "Optimizer wiring" and "deployment_evaluator dispatch" — see premium_trigger_dispatch.py's
 own module docstring. This closes the Optimizer half: running the shipped `premium_momentum`
 plugin through the general Optimizer/Backtest Lab produced "Option re-rank produced no

@@ -75,7 +75,6 @@ EXTERNALLY_CONSUMED_PARAMS = {
         "app/premium_momentum_live.py",
         "app/premium_momentum_backtest.py",
         "app/premium_trigger_config.py",
-        "app/premium_momentum_tuner.py",
         "app/deployment_evaluator.py",
         "app/auto_live.py",
     ),

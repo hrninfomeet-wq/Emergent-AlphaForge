@@ -1810,8 +1810,7 @@ async def _run_paired_option_backtest(
         # because dispatch filtered params through PremiumTriggerConfig's 14
         # fields — even though the sim declares and implements 34
         # (ENGINE_PARAM_KEYS). A user enabled the lazy leg and got byte-identical
-        # results. `build_engine_params` now forwards the full surface, so this
-        # path and the bespoke /premium-momentum page run the same strategy.
+        # results. `build_engine_params` now forwards the full surface.
         # The preload MUST widen when the lazy reversal leg can run: that leg
         # locks a fresh OPPOSITE-side strike mid-session from a moved spot, so a
         # single-side/single-moneyness preload leaves it with zero candles and

@@ -66,20 +66,13 @@ def test_vix_is_registered_against_the_aux_instrument():
 
 
 def test_vix_staleness_matches_every_other_vix_consumer():
-    """One quantity, one staleness bound. The live session-start gate
-    (deployment_evaluator._resolve_vix_asof) and the premium-momentum route both
-    reach back 5 days; if the per-bar column used a different bound, the same
-    session could PASS the gate while reading NaN per bar — two answers about the
-    same market state inside one deployment."""
+    """The live session-start gate and per-bar VIX must use the same 5-day
+    bound so a session passing the gate can also read the per-bar value."""
     from app.vix import VIX_ASOF_STALENESS_MS
     assert DATA_COLUMN_REGISTRY["vix"].max_staleness_ms == VIX_ASOF_STALENESS_MS
 
     evaluator = (ROOT / "backend/app/deployment_evaluator.py").read_text(encoding="utf-8")
-    routes = (ROOT / "backend/app/routers/premium_momentum_routes.py").read_text(encoding="utf-8")
-    # Both still hardcode the same number; pinned here so migrating them onto the
-    # shared constant stays a no-op, and changing one alone breaks this test.
     assert "max_staleness_ms=5 * 24 * 60 * 60 * 1000" in evaluator
-    assert "VIX_ASOF_STALENESS_MS = 5 * 24 * 3600 * 1000" in routes
     assert VIX_ASOF_STALENESS_MS == 5 * 24 * 60 * 60 * 1000
 
 

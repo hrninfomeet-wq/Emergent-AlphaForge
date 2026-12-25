@@ -84,8 +84,7 @@ DATA_COLUMN_REGISTRY: Dict[str, DataColumn] = {
         name="vix",
         column="vix",
         instrument=VIX_INSTRUMENT,
-        # Deliberately the SAME bound the two shipped VIX consumers already use
-        # (deployment_evaluator._resolve_vix_asof and premium_momentum_routes).
+        # Keep the same bound as deployment_evaluator._resolve_vix_asof.
         # An adversarial pass caught this at 4 days: a session whose newest print
         # was 4.5 days old — reachable across a long holiday cluster — would have
         # PASSED the live session-start VIX gate while the per-bar column read
