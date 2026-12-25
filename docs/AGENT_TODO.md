@@ -10,6 +10,11 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA · Earlier chart decisions · 25 December 2026
+
+- [x] [Lock the one-minute comparison and one regime alternative](astra/minute-study-20261225.md). Preserve the paired baseline for reproducibility.
+- [ ] Verify sealed one-minute observations, compare S3 timing, test the new description and validate the paired application.
+
 ### ASTRA · Intrabar chart markers · 25 December 2026
 
 - [x] Trace the installed baseline. The fast chart stream originally required an active signal and ignored early setups. The shared clock used a fixed 20-second wait before 14:00. Preserve the 10-second input seal, dependent receipts, both evidence modes and consensus. Classifier Git blob `22c74d150ee40a5a3745bb39f78a895e785188e9`.
