@@ -10,6 +10,14 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA · Monday input readiness and independent flow review · 26 December 2026
+
+- [x] Baseline `e3ecb708` on both services. Preserve the installed paired controls, strategy rules, regime, observation journals, live timing and operator settings. The 24 December shared minute cache has expired. Do not rewrite that session.
+- [ ] Reproduce lost first frames and explicit quiet futures. Verify both indices with busy REST, conflicting observations, a missing minute, a reconnect and a wholly quiet interval. Keep strict and local clocks separate.
+- [ ] Reconcile opening evidence and expiry veto counts. Check the dated S2 and S6 inputs, and separate unobservable strict fields from local study coverage.
+- [ ] Review Premium Signals Flow v2 and Order Flow using their own source and recorded evidence. No additional order path or vote.
+- [ ] Run regression, paired local installation and the existing Monday monitor rehearsal. Live validation remains due 28 December.
+
 ### Charts · Session controls and cleanup · 26 December 2026
 
 - [x] Baseline `f866fbbc`. Verified December 24 S5 observations for both indices and the separate Premium Signals and Order Flow studies. December 25 was closed.
