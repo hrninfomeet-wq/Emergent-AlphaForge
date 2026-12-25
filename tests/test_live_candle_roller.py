@@ -134,6 +134,29 @@ async def test_upstox_unproven_clock_never_seals_or_creates_a_price(bad):
 
 
 @pytest.mark.asyncio
+async def test_sensex_early_delivery_waits_for_wall_clock_before_publish(monkeypatch):
+    from types import SimpleNamespace
+    from app import live_candle_roller
+
+    start = ist_ts("2026-12-21", 11, 9)
+    clock = SimpleNamespace(time=lambda: now/1000, monotonic=lambda: now/1000)
+    monkeypatch.setattr(live_candle_roller, "time", clock)
+    saved = FakePersister()
+    roller = LiveCandleRoller(stream_manager=FakeStream(), db_factory=fake_db, persister=saved)
+    for i in (0, 10, 20, 30, 40, 50, 59, 60):
+        event = start + i*1000
+        now = event - 721
+        await roller._handle_tick(dict(tick("BSE_INDEX|SENSEX", 80000+i, event),
+                                       received_ts=event+25, ingest_ts=now, source="upstox_ws_v3"))
+    assert not saved.calls and roller.status()["pending_writes"] == 1
+    now = start + 60279
+    await roller._retry_pending()
+    assert len(saved.calls) == 1 and saved.calls[0]["row"]["bar_status"] == "final"
+    assert saved.calls[0]["row"]["close"] == 80059
+    assert roller.forming_bar("SENSEX")["open"] == 80060
+
+
+@pytest.mark.asyncio
 async def test_event_order_and_late_frame_never_reopen_a_closed_minute():
     saved = FakePersister()
     roller = LiveCandleRoller(stream_manager=FakeStream(), db_factory=fake_db, persister=saved)

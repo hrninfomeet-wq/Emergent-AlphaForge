@@ -2,6 +2,11 @@
 
 All notable changes to AlphaForge Trading Lab.
 
+## 2026-12-25 · Index candle clocks and S3 shadow
+
+- Installed paired release `6bd5e189`. NIFTY and SENSEX use Upstox price-event time to form candles. S3 defaults to the original eligible index versions in replay.
+- Added [expiry-only S3 pullback and compression observations](docs/astra/s3-shadow-20261225.md), passive book snapshots and a separately expiring journal. The classifier and live confirmation rules remain unchanged.
+
 ## 2026-12-24 · Paired Charts · S5 data continuity
 
 - Installed `2812f1ed` on both app services. Added recovery from a verified same-minute option pair and timely spot after specified S5 capture failures. Original failures remain visible in the audit.

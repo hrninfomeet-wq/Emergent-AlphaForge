@@ -10,6 +10,11 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA · S3 shadow installed · 25 December 2026
+
+- [x] [Candle clock repair, original-version replay and isolated shadow](astra/s3-shadow-20261225.md). Paired release `6bd5e189`. The S3 shadow worker is enabled for both indices. The legacy shadow router remains off. The classifier is unchanged. Research only supersedes the earlier offline-only status below.
+- [ ] On the NIFTY 29 December and SENSEX 31 December expiry reviews, run `docker exec alphaforge_backend python -B -m scripts.astra_s3_status`. At 13:12 check fresh heartbeat, dated expiry and cut coverage. At 15:12 check 31 cuts, last minute 821, earlier gaps, both original books, first setup, quote path, comparison and candle revisions. Use the master for actual dates. Keep the existing 28 December S5 and S2 checks and both S4 reviews.
+
 ### ASTRA · S3 controlled pullback · 25 December 2026
 
 - [x] [Frozen classifier and premium-confirmed pullback](astra/s3-pullback-20261225.md). Across 218 expiries, 32 priced trades earned ₹5,817.50 net, one was unpriced. Both control intervals crossed zero. The ASTRA suite passed 1,450 tests. Keep this candidate offline.

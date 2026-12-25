@@ -8,6 +8,12 @@ source of truth; this file says where to look and what will bite you. Rewritten 
 live work board) → the domain doc you need from [§5](#5-where-to-go-deep). Before trusting any number
 the app produces, read [`BACKTEST_INTEGRITY_AUDIT.md`](BACKTEST_INTEGRITY_AUDIT.md).
 
+**2026-12-25 · [S3 shadow and index clocks](astra/s3-shadow-20261225.md).** The paired apps
+serve `6bd5e189`. NIFTY and SENSEX use price-event time for Upstox candles. The separate
+S3 expiry worker stores observations with original clocks and no call or execution path.
+Check both indices with `docker exec alphaforge_backend python -B -m scripts.astra_s3_status`.
+The prior offline-only guidance below is superseded. The frozen classifier has no signal vote.
+
 **2026-12-25 · [S3 controlled pullback](astra/s3-pullback-20261225.md).** Research only.
 Positive historical net depended on two winners. The sole setup with both decision books
 failed on the originally recorded index closes. Keep v1 frozen. No live routing changes.

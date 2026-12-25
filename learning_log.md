@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-25 — Live index clocks and the S3 shadow
+
+- Lesson. A price time, a feed frame time and the time a candle becomes available answer different questions. Assign the price by event time and enforce availability separately at each decision. Keep eventual corrections for chart history.
+- Worked. [Replaying ingestion order and deferred writes](docs/astra/s3-shadow-20261225.md) matched 1,321 of 1,332 closes against later intraday data. Original bars matched 757. The VM also woke 1 ms early on a scheduled check. Rechecking wall time with the existing wait helper prevented a one-minute delay.
+- Avoid. Do not count a revised-only pattern as live, a missing book as a zero return, or a holiday heartbeat as a validated signal. Preserve the first opportunity across restarts. Observe both expiry legs prospectively.
+
 ## 2026-12-25 — S3 controlled pullback
 
 - Lesson. A price revision can create a pullback. On 22 December the historical NIFTY move of 0.30 points was flat on the originally recorded closes. This was the only [pullback](docs/astra/s3-pullback-20261225.md) with two qualifying decision books.
