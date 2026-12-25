@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 from collections import Counter
 from datetime import datetime, timedelta
 from http.client import HTTPConnection
@@ -147,6 +148,27 @@ def calls(s, view, expiry):
     return receipts
 
 
+def readiness_summary(status):
+    """Retain pre-open failures and retry clocks, excluding raw receipts and provider details."""
+    def numbers(obj, *fields):
+        return {k: v for k, v in select(obj, *fields).items() if type(v) is int and 0 <= v < 2**53}
+
+    result = select(status, "master", "preopen_cycle", "fixed_cash", "daily_cash", "cycle", "basket",
+                    "local", "subscribed", "oi_pairs", "s2_quote_limit_exceeded")
+    daily = status.get("daily")
+    if isinstance(daily, dict):
+        codes = select(daily, "status", "master", "upstox", "cycle", "basket", "s2_reserve")
+        summary = {k: v for k, v in codes.items()
+                   if isinstance(v, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", v)}
+        summary.update(numbers(daily, "checked_ms", "master_failed_ms", "next_retry_ms", "prior_sessions",
+                               "cycle_keys", "missing_histories", "member_count"))
+        reserve = daily.get("s2_reserve")
+        if isinstance(reserve, dict):
+            summary["s2_reserve"] = numbers(reserve, "selected", "usable", "deferred")
+        result["daily"] = summary
+    return result
+
+
 def checkpoint(db, s, now):
     ms = int(now.timestamp() * 1000)
     # Leave time for the delayed S5 and shared observer commits before declaring any hole.
@@ -164,8 +186,7 @@ def checkpoint(db, s, now):
             errors.append("LIVE_VIEW_UNAVAILABLE")
     expiry = view.get("expiry")
     result["view"] = view.get("status", "PENDING" if future else "UNAVAILABLE")
-    result["readiness"] = select(view.get("readiness") or {}, "master", "preopen_cycle", "fixed_cash",
-                                 "daily_cash", "cycle", "basket", "local", "subscribed", "oi_pairs")
+    result["readiness"] = readiness_summary(view.get("readiness") or {})
     result["view_gaps"] = len(view.get("view_gaps") or [])
     try:
         proof = support(db, s, minute, expiry, ms) if not future else {"state": "PENDING"}
@@ -371,6 +392,7 @@ def journals(db, s, minute):
 def source_counts(s, rows, expected, keys, ws):
     """Source-level availability only. Do not splice independent bars into a trading series."""
     valid = {name: set() for name in keys}
+    flat_future = set()
     seen, gaps, all_ok = set(), Counter(), set()
     for doc in rows:
         m = doc["minute"]
@@ -384,7 +406,9 @@ def source_counts(s, rows, expected, keys, ws):
             continue
         seen.add(m)
         for name, key in keys.items():
-            bar = doc.get("bars", {}).get(key, {})
+            bars = doc.get("bars", {})
+            quiet = name == "future" and key not in bars and isinstance(doc.get("quiet_future"), dict)
+            bar = doc["quiet_future"] if quiet else bars.get(key, {})
             if not key:
                 gaps["NO_IDENTITY"] += 1
             elif (bar.get("key") == key and bar.get("end_ms") == end and bar.get("final") is True
@@ -393,13 +417,20 @@ def source_counts(s, rows, expected, keys, ws):
                        if ws else bar.get("received_ms") == sealed)
                   and all(type(bar.get(f)) is int and 0 < bar[f] < 10**12 for f in ("open", "high", "low", "close"))
                   and bar["low"] <= min(bar["open"], bar["close"]) <= max(bar["open"], bar["close"]) <= bar["high"]
-                  and (name == "spot" or type(bar.get("volume")) is int and 0 < bar["volume"] < 10**12)):
-                valid[name].add(m)
+                  and (name == "spot" or type(bar.get("volume")) is int and (
+                      (bar["volume"] == 0 and bar["high"] == bar["low"]) if quiet
+                      else 0 < bar["volume"] < 10**12))):
+                if quiet:
+                    # Observed no trades. Local continuity still needs the preceding close.
+                    flat_future.add(m)
+                else:
+                    valid[name].add(m)
             else:
                 gaps[doc.get("gaps", {}).get(key, "NO_VALID_BAR")] += 1
         if all(m in v for v in valid.values()):
             all_ok.add(m)
     return dict(expected=len(expected), documents=continuity(expected, seen), gaps=dict(gaps),
+                explicit_flat_future=len(flat_future),
                 all_support=continuity(expected, all_ok),
                 inputs={name: continuity(expected, values) for name, values in valid.items()})
 
@@ -441,7 +472,8 @@ def support(db, s, minute, expiry, now_ms):
                   cycle_count=len(set((manifest.get("cycle") or {}).get("keys", []))))
     expected = range(OPEN + 1, min(STOP, minute + 1))
     if expected:
-        fields = {"minute": 1, "sealed_ms": 1, "received_ms": 1, "requested_ms": 1, "master_ms": 1}
+        fields = {"minute": 1, "sealed_ms": 1, "received_ms": 1, "requested_ms": 1,
+                  "master_ms": 1, "quiet_future": 1}
         for key in keys.values():
             if key:
                 fields["bars." + key] = fields["gaps." + key] = 1
@@ -468,8 +500,11 @@ def support(db, s, minute, expiry, now_ms):
             from app.option_engine import snapshot_rank
             if hasattr(snapshot_rank, "QUOTE_SCHEMA"):
                 rank = dict(scope, master_ms=book["known_ms"], _id={"$regex": "^" + snapshot_rank.QUOTE_SCHEMA + ":"})
-                result["full_quote_rank"] = dict(Counter(doc.get("status", "UNKNOWN") for doc in
-                    db[BOOKS].find(rank, {"status": 1}, max_time_ms=1500).limit(80)))
+                saved = list(db[BOOKS].find(rank, {"status": 1, "route": 1}, max_time_ms=1500).limit(80))
+                result["full_quote_rank"] = dict(Counter(doc.get("status", "UNKNOWN")
+                                                         for doc in saved if not doc.get("route")))
+                result["expiry_chain_rank"] = dict(Counter(doc.get("status", "UNKNOWN")
+                                                           for doc in saved if doc.get("route") == "expiry_chain"))
     return result
 
 

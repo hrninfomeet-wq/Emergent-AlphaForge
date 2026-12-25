@@ -102,6 +102,14 @@ def test_support_missing_late_zero_volume_and_disjoint_rows(ws):
     assert result["all_support"] == dict(valid=2, missing=4, first_missing="09:17", continuous_prefix=1)
     assert result["inputs"]["future"]["valid"] == 3
     assert result["gaps"] == {"NO_VALID_BAR": 1, "INVALID_CUT": 1, "WRONG_MINUTE": 1}
+    assert result["explicit_flat_future"] == 0
+    quiet = rows[1]["bars"].pop(keys["future"])
+    rows[1]["quiet_future"] = quiet
+    assert check.source_counts(S, rows, expected, keys, ws)["explicit_flat_future"] == 0
+    quiet.update(low=2, high=2)
+    counted = check.source_counts(S, rows, expected, keys, ws)
+    assert counted["explicit_flat_future"] == 1 and counted["inputs"] == result["inputs"]
+    assert counted["all_support"] == result["all_support"] and "NO_VALID_BAR" not in counted["gaps"]
 
 
 def test_after_ttl_absence_is_not_missing_input():
@@ -118,3 +126,27 @@ def test_lost_api_fails_closed(monkeypatch):
     assert "LIVE_VIEW_UNAVAILABLE" in r["errors"]
     assert "secret" not in json.dumps(r)
     assert set(r["strict_summary"].values()) == {"NO_RECEIPT"}
+
+
+def test_preopen_readiness_preserves_bounded_failure_details(monkeypatch):
+    daily = dict(status="PARTIAL", master="READY", upstox="SESSION_PRESENT", cycle="PINNED",
+                 basket="CASH_MEMBERSHIP_UNAVAILABLE", checked_ms=S.at(530), next_retry_ms=S.at(533),
+                 cycle_keys=10, missing_histories=1, prior_sessions=2, s2_reserve=dict(selected=16, usable=12))
+    unsafe = dict(daily, token="secret", member_count=True, master_failed_ms=-1,
+                  s2_reserve=dict(daily["s2_reserve"], gaps={"secret": 4}, deferred=2**53))
+    state = dict(master="PREOPEN", s2_quote_limit_exceeded=True, daily=unsafe, notes=["secret"])
+    monkeypatch.setattr(check, "projection", lambda *_: dict(status="ENABLED", readiness=state))
+    monkeypatch.setattr(check, "support", lambda *_: {"state": "PENDING"})
+    result = check.checkpoint(None, S, when(8, 51))
+    assert result["readiness"] == dict(master="PREOPEN", s2_quote_limit_exceeded=True, daily=daily)
+    assert "secret" not in json.dumps(result)
+
+
+def test_daily_status_code_only_and_missing_projection():
+    assert check.readiness_summary({}) == {}
+    assert check.readiness_summary({"daily": None}) == {}
+    daily = dict(status="BLOCKED", master="MASTER_TIMEOUT", s2_reserve="PREP_CUTOFF",
+                 basket="provider error: secret", cycle="A" * 65, upstox=["secret"])
+    assert check.readiness_summary({"daily": daily}) == {
+        "daily": dict(status="BLOCKED", master="MASTER_TIMEOUT", s2_reserve="PREP_CUTOFF")
+    }

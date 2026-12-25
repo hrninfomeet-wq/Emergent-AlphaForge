@@ -214,6 +214,32 @@ def from_quotes(s, expiry, end, terms, payload, captured, received):
     return rank
 
 
+def _large_chain(s, expiry, end, terms, payload, captured, received):
+    """One fresh expiry response when the complete listing cannot fit a full quote."""
+    require(QUOTE_LIMIT < len(terms) <= MAX_TERMS and end - START_BEFORE <= captured <= received
+            < end - STOP_BEFORE, "INVALID_FULL_QUOTE_CUT")
+    rows = payload.get("data") if isinstance(payload, dict) and payload.get("status") == "success" else None
+    require(isinstance(rows, list) and 0 < len(rows) <= len(terms), "INCOMPLETE_RANK_SNAPSHOT")
+    legs = []
+    for row in rows:
+        require(isinstance(row, dict) and row.get("expiry") == expiry
+                and row.get("underlying_key") == s.index_key, "INVALID_RANK_SCOPE")
+        strike = paise(row.get("strike_price"))
+        require(strike and (row.get("call_options") or row.get("put_options")), "INVALID_RANK_STRIKE")
+        for side, field in (("CE", "call_options"), ("PE", "put_options")):
+            leg = row.get(field)
+            if leg is None:
+                continue
+            require(isinstance(leg, dict) and isinstance(leg.get("instrument_key"), str)
+                    and isinstance(leg.get("market_data"), dict), "INVALID_RANK_LEG")
+            legs.append(dict(side=side, strike_paise=strike, contract_key=leg["instrument_key"]+"|"+expiry,
+                             oi=_oi(leg["market_data"].get("oi"))))
+    rank = dict(_scope(s, expiry, end, end), schema=SCHEMA, end_ms=end, captured_at_ms=captured,
+                received_at_ms=received, strike_count=len(rows), legs=legs)
+    values(s, expiry, end, end, terms, rank)
+    return rank
+
+
 def _id(s, expiry, end):
     return f"{QUOTE_SCHEMA}:{s.symbol}:{s.day}:{expiry}:{end}"
 
@@ -234,9 +260,11 @@ async def read(cut, terms):
         if not row:
             raise
         rank = row.get("rank")
-        require(isinstance(rank, dict) and rank.get("schema") == QUOTE_SCHEMA, "INVALID_RANK_SCOPE")
+        large = len(terms) > QUOTE_LIMIT
+        require(isinstance(rank, dict) and rank.get("schema") == (SCHEMA if large else QUOTE_SCHEMA)
+                and (not large or row.get("route") == "expiry_chain"), "INVALID_RANK_SCOPE")
         values(cut.s, cut.expiry, cut.end, cut.now, terms, rank)
-        require(row.get("requested_ms") == rank["captured_at_ms"]
+        require(cut.end - START_BEFORE <= rank["captured_at_ms"] == row.get("requested_ms")
                 and rank["received_at_ms"] <= stamp(row.get("sealed_ms")) < cut.end - STOP_BEFORE,
                 "INVALID_FULL_QUOTE_CUT")
         return rank
@@ -288,17 +316,26 @@ async def capture(db, s, minute, clock):
             else:
                 result["chain_gate"] = "STALE_RANK_SNAPSHOT"
         if "status" not in result:
-            require(0 < len(terms) <= QUOTE_LIMIT, "FULL_QUOTE_LIMIT")
+            require(0 < len(terms) <= MAX_TERMS, "FULL_QUOTE_LIMIT")
             _listed(s, expiry, terms)
-            keys = quote(",".join(t["instrument_key"] for t in terms), safe=",")
-            url = _base_url() + "/v2/market-quote/quotes?instrument_key=" + keys
+            large = len(terms) > QUOTE_LIMIT
+            if large:
+                # Do not split a ranking across quote clocks or shrink the
+                # denominator. Use the same single low-priority request slot.
+                from .capture import MarketData
+                result["route"] = "expiry_chain"
+            else:
+                keys = quote(",".join(t["instrument_key"] for t in terms), safe=",")
+                url = _base_url() + "/v2/market-quote/quotes?instrument_key=" + keys
             async with admission(db, deadline, clock, asyncio.sleep, allowed=preopen_study,
                                  wait_for_cooldown=True) as (start, left):
                 require(now <= start, "INVALID_FULL_QUOTE_CUT")
                 result["requested_ms"] = start
-                data = await asyncio.wait_for(_authenticated_get(url, retry_429=False), min(left, 8))
+                request = MarketData().chain(s, expiry) if large else _authenticated_get(url, retry_429=False)
+                data = await asyncio.wait_for(request, min(left, 8))
                 received = clock()
-            result["rank"] = from_quotes(s, expiry, end, terms, data, start, received)
+            parse = _large_chain if large else from_quotes
+            result["rank"] = parse(s, expiry, end, terms, data, start, received)
             sealed = clock()
             require(preopen_study() and received <= sealed < deadline, "INVALID_FULL_QUOTE_CUT")
             result.update(status="SEALED", sealed_ms=sealed)
