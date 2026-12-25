@@ -13,9 +13,9 @@
 ### ASTRA · Research panel and retrospective Flow checks · 26 December 2026
 
 - [x] Reproduced the paired drawer clipping on installed `30c26452`. Verify both controls by visible content, including on the option pane. Check Classic separately.
-- [ ] Preserve the original clocks and fees in the saved baseline ledger. Keep the controlled pullback cohort, sensitivity variants and recorded candidates separate. Check exact-contract data availability BEFORE classifying a winner or loss. Never backfill a missing book with OHLC.
-- [ ] Freeze one-feature comparisons from the installed code. Test premium outpacing, one-lot spread at most 45 bp, held bid, opposite-leg fade and queue support (own at least 0.10, advantage at least 0.18 and depth at least −0.15). Report blocked winners as well as avoided losses, after costs and stress. Do not tune or enable a veto.
-- [ ] Reconcile saved live decisions and delayed offer eligibility, separate from candle simulations. Verify index and exact-option marker visibility on installed assets and recheck the Monday monitor.
+- [x] [Flow comparison](astra/flow-retrospective-20261226.md) `5146ce37`. Preserve original clocks and fees. Only seven of 131 baseline cases had both studies. The S3 pullback and S4 rejection comparisons include missed winners. The three original S5 events did not establish an eligible master entry.
+- [x] Kept the `d962701c` checks frozen. No change to voting. Detailed files registered for expiry on 20 February 2027 under `%LOCALAPPDATA%/AlphaForge/astra-history-20261226`.
+- [x] Installed paired release `8998655c`. All 640 frontend tests passed and both offline comparison tests passed. Verified visible Research panels in both panes and Classic using isolated browser fixtures. Eight marker cases on 1m/5m matched the original index and exact contract only. Confirmed the expected Monday PENDING status. Release checks in `%LOCALAPPDATA%/AlphaForge/releases/20261226-astra-research`.
 
 ### ASTRA · Flow shadow and Charts cleanup · 26 December 2026
 

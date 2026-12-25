@@ -2,6 +2,11 @@
 
 All notable changes to AlphaForge Trading Lab.
 
+## 2026-12-26 · Paired Research panels
+
+- In **Index + Option**, **Overlays & forecast** and **Option signals** now open inside the visible Research drawer. The option journal filters loaded plans to the selected contract. It cannot fire index alerts or project index levels on option prices. Use **Earlier plans** to retrieve older pages.
+- [Historical Flow comparison](docs/astra/flow-retrospective-20261226.md). Keep the additional measures observational. No voting, order or chart-marker rule changed.
+
 ## 2026-12-26 · Flow shadow and chart controls
 
 - ASTRA now records premium response, spread, lot availability, bid persistence, opposite-leg weakness, queue imbalance and depth after candidate production. The diagnostics use the original contract and decision clock. They add no strategy vote, order, alert or chart marker. [Validation plan](docs/astra/flow-shadow-20261226.md).

@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-26 — Visible panels and Flow eligibility
+
+- Lesson. An expanded button or a mounted panel can still leave the entire result outside a scrollable drawer. Check actual visible height and interact with one control inside each panel.
+- Worked. Test the selected index and exact option separately from Classic. Repeat on the installed bundle with mocked APIs. Use paired positive and wrong-strike controls for arrows. For Flow, compare the same priced cases before and after each test and check counts independently against the original ledger.
+- Avoid. A shared strike is not a shared signal clock. The reconstructed NIFTY setup preceded its recorded call by 12 minutes. Never substitute a candle result for an absent executable quote. Both shorter-horizon winners would have failed the premium check.
+
 ## 2026-12-26 — Candidate-specific Flow measurements
 
 - Lesson. Keep the option and decision time fixed. Both archived S5 puts differed from the nearest ATM strike. Their premium and bid-persistence readings disagreed, so report both measures independently.

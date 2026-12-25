@@ -1,6 +1,6 @@
 # ASTRA adaptive inputs and next-session validation
 
-**Installed locally on 26 December 2026.** The paired workspace on port 3000 and the API on 8001 run `30c26452`, including the market-input changes from `01f6bcd5`. Follow the [Flow shadow checklist](../astra/flow-shadow-20261226.md) during the same validation. The master produces observations only. There is no new order path. [Prior input audit](astra-master-inputs.md) and [original session evidence](phase-2-close.md) remain historical checkpoints.
+**Installed locally on 26 December 2026.** The paired workspace on port 3000 and the API on 8001 run `8998655c`, including Flow shadow from `30c26452` and market inputs from `01f6bcd5`. Follow the [Flow shadow checklist](../astra/flow-shadow-20261226.md) during the same validation. Keep [retrospective results](../astra/flow-retrospective-20261226.md) separate from actual observations. The master produces observations only. There is no new order path. [Prior input audit](astra-master-inputs.md) and [original session evidence](phase-2-close.md) remain historical checkpoints.
 
 ## Monday 28 December · Release checks
 
