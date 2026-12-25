@@ -1,0 +1,64 @@
+.astra-session {
+  background: #101b2c;
+  color: #e6efff;
+  padding: 12px 14px;
+  font-size: 12px;
+  line-height: 1.45;
+  border-bottom: 1px solid #2b3d57;
+  white-space: normal;
+  container-type: inline-size;
+}
+.astra-session-title, .astra-session-bottom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.astra-session-title { justify-content: space-between; margin-bottom: 3px; }
+.astra-session-title strong { font-size: 13px; }
+.astra-session-title span { color: #9fc6fc; font-variant-numeric: tabular-nums; }
+.astra-session p { color: #adbed6; margin: 2px 0; }
+.astra-session p[role="status"] { color: #92d3fc; margin: 7px 0 1px; }
+.astra-session-choices {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  margin: 10px 0 8px;
+}
+.astra-session button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  background: #142033;
+  border: 1px solid #364761;
+  border-radius: 5px;
+  color: #b7c9df;
+  cursor: pointer;
+  font-size: 12px;
+  min-height: 30px;
+  white-space: normal;
+}
+.astra-session .astra-session-choices button { justify-content: start; text-align: left; }
+.astra-session-choices button span { color: #94a4bc; font-family: ui-monospace, monospace; }
+.astra-session-choices button svg { margin-left: auto; flex: none; color: #8de4cf; }
+.astra-session-choices button[aria-pressed="false"] svg { visibility: hidden; }
+.astra-session-choices button[aria-pressed="true"] { background: #122d3d; border-color: #26716f; color: #ddfaf5; }
+.astra-session-choices button[aria-pressed="true"] span { color: #85e0ce; }
+.astra-session button.astra-session-apply { margin-left: auto; background: #93c5fd; border-color: #93c5fd; color: #0b1a30; font-weight: 600; }
+.astra-session button:focus-visible, .astra-session button:enabled:hover { outline: 1px solid #acd2ff; outline-offset: 1px; }
+.astra-session button:disabled { opacity: .55; cursor: default; }
+.astra-session [role="alert"] { color: #ffce91; }
+.astra-session-classic { white-space: normal; }
+.astra-session-classic summary { color: #b7d5fa; cursor: pointer; font-size: 12px; }
+.astra-session-classic[open] { flex: 1 0 100%; }
+.astra-independent { color: #9bafcb; padding-left: 10px; border-left: 1px solid #40536f; }
+@container (max-width: 1140px) {
+  .astra-session-choices { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container (max-width: 580px) {
+  .astra-session-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 350px) {
+  .astra-session-choices { grid-template-columns: minmax(0, 1fr); }
+}

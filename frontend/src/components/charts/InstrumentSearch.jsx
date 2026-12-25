@@ -3,10 +3,10 @@ import { Search, X } from "lucide-react";
 import { chartApi } from "../../lib/chartApi";
 import { INDEX_SHORTCUTS, readable } from "./chartPresentation";
 
-export default function InstrumentSearch({ onSelect, uniqueId, label = "Search NSE or BSE instruments", savedKeys, addDisabled = false }) {
+export default function InstrumentSearch({ onSelect, uniqueId, label = "Search NSE or BSE instruments", savedKeys, addDisabled = false, initialQuery = "" }) {
   const generatedId = useId();
   const listId = `${uniqueId || generatedId}-instruments`;
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState(INDEX_SHORTCUTS);
   const [loading, setLoading] = useState(false);

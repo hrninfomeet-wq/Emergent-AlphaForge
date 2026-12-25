@@ -130,7 +130,8 @@ export default function PairedSignalBar({ layer, option, now, historyOnly, repla
       <b title={regime && path ? "15-minute directional persistence. Descriptive only. No trade vote." : undefined}>
         ASTRA{regime && " · " + regime}
       </b>
-      <small>Observation only</small>
+      <small>{!historical && layer?.sessionStrategies?.length < 6
+        ? (layer.sessionStrategies.length ? layer.sessionStrategies.length + "/6 active · " : "Paused · ") : ""}Observation only</small>
     </div>
     {event && <div className={model ? "paired-astra-receipt" : ""}><Receipt event={event} /></div>}
     {model && <Levels model={model} touched={touched} />}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeftRight, CandlestickChart, ChevronDown, Columns2, Link2, ListTree, X } from "lucide-react";
 import { useTheme } from "../../lib/theme";
 import { markChartOrders } from "../../lib/chartOrderMarks";
@@ -6,6 +6,8 @@ import { optionId, PAIR_INDICES, sessionDate, validPin } from "../../lib/pairedC
 import { readPair, savePair } from "../../lib/pairedLayout";
 import { pairedTimeline } from "../../lib/pairedTimeline";
 import ChartTile from "./ChartTile";
+import AstraSessionStrategies from "./AstraSessionStrategies";
+import { chartKeyAvailable } from "./ChartShortcuts";
 import ChartOptionChain from "./ChartOptionChain";
 import ChartWatchlist from "./ChartWatchlist";
 import InstrumentSearch from "./InstrumentSearch";
@@ -19,6 +21,7 @@ const SHORTCUTS = ["1m", "5m"];
 const PANELS = { symbols: "Watchlist & search", signals: "Signals & research", indicators: "Indicators", trade: "Trade" };
 
 export default function PairedWorkspace({ onClassic }) {
+  const terminal = useRef(null);
   const { systemTheme } = useTheme();
   const [initial] = useState(readPair);
   const [state, setState] = useState(initial.state);
@@ -93,8 +96,7 @@ export default function PairedWorkspace({ onClassic }) {
   }, [historyOnly, option]);
   useEffect(() => {
     const escape = event => {
-      if (event.key !== "Escape" || event.defaultPrevented || chain || locked ||
-          document.querySelector('[role="dialog"], [data-testid="astra-inspection"]')) return;
+      if (event.key !== "Escape" || chain || locked || !chartKeyAvailable(event, terminal.current)) return;
       if (panel) setPanel(null);
       else if (!historyOnly) setExpanded(null);
     };
@@ -174,7 +176,7 @@ export default function PairedWorkspace({ onClassic }) {
   const focusName = active ? option?.strike + " " + option?.option_type : index.name;
   const optionName = option && symbol + " " + option.strike + " " + option.option_type + " · " + option.expiry;
 
-  return <div className="chart-terminal paired-terminal" data-testid="chart-terminal" data-markets={markets}>
+  return <div ref={terminal} className="chart-terminal paired-terminal" data-testid="chart-terminal" data-markets={markets}>
     <div className="pair-command" aria-label="Paired chart controls" role="group">
       <div className="pair-group pair-symbols" role="group" aria-label="Underlying">
         {PAIR_INDICES.map(item => <button key={item.symbol} type="button" aria-pressed={symbol === item.symbol}
@@ -237,7 +239,7 @@ export default function PairedWorkspace({ onClassic }) {
                 pane, inspection, setInspection, panel: visiblePanel, toggle, hidden,
                 peerS5: historyOnly ? null : (pane ? spot : premium)?.s5Evidence,
                 option: verified, tradable, historyOnly, replaying: !!(spot?.replaying || premium?.replaying),
-                onOpenChain: openChain, onShowSignals: showSignals, liveChoice, setLiveChoice, replayChoice, setReplayChoice }} />
+                onSearchSelect: routeInstrument, onOpenChain: openChain, onShowSignals: showSignals, liveChoice, setLiveChoice, replayChoice, setReplayChoice }} />
           </div>;
         })}
       </div>
@@ -257,6 +259,7 @@ export default function PairedWorkspace({ onClassic }) {
           onOptionChain={item => routeInstrument(item, true)}/>
       </div>}
       {visiblePanel === "signals" && <div className="pair-research" ref={setResearch}>
+        <AstraSessionStrategies />
         {!SHORTCUTS.includes(timeframe) && <p>Choose 1m or 5m for ASTRA observations and strategy research.</p>}
       </div>}
       {visiblePanel === "indicators" && <div ref={setIndicators}/>}

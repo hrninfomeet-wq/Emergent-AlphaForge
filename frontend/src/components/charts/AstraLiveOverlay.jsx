@@ -145,7 +145,7 @@ export function useLiveOverlay(subject, bars, now, replay, historyCandle, pair, 
   const detail = view.signals.find(row => row.event.id === focus)?.event;
   const toggle = value => { setEnabled(value); select(null); hover(null); hoverChip(null); };
   return { ...view, enabled, toggle, select, hover, hovered, hoverChip, detail, choices, selected, loading, error, refresh,
-    allEvents: data?.events, decisions: data?.decisions, gaps: data?.view_gaps, clock,
+    allEvents: data?.events, decisions: data?.decisions, gaps: data?.view_gaps, sessionStrategies: data?.session_strategies, clock,
     option: subject?.option, session: scope?.session, historical: !!scope?.as_of_ms };
 }
 

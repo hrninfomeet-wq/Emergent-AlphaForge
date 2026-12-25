@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import PairedSignalBar from './PairedSignalBar';
+import AstraSessionStrategies from './AstraSessionStrategies';
 import * as Dialog from '@radix-ui/react-dialog';
 import { ChevronDown, ChevronLeft, ChevronUp, Ellipsis, Maximize2, Minimize2, RefreshCw, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
 import ChartCanvas from './ChartCanvas';
+import ChartShortcuts from './ChartShortcuts';
 import { S5Status, s5Subject, useS5Observations } from './S5Observations';
 import { AstraStatus, useAstraOverlay } from './AstraOverlay';
 import { AstraLiveStatus, useLiveOverlay } from './AstraLiveOverlay';
@@ -68,6 +70,9 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
   const slot = (host, content) => !paired ? content : active && host ? createPortal(content, host) : null;
   const statusHost = paired ? (active ? pair.research : null) : undefined;
   const [settings, setSettings] = useState(false);
+  const tileRef = useRef(null);
+  const indicatorsOpen = paired ? pair.panel === 'indicators' : settings;
+  const toggleIndicators = () => paired ? pair.toggle('indicators') : setSettings(value => !value);
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   const [showResearchStatus, setShowResearchStatus] = useState(false);
   const detailsId = useId();
@@ -214,6 +219,8 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
   const identity = `${JSON.stringify(instrumentIdentity(selected))}|${tile.timeframe}`;
   const { instrument: dataInstrument, snapshot, bars, positions: dataPositions, positionsAt, positionWarnings, positionError } = data;
   const inspecting = historyOnly || (paired && picking);
+  const shortcuts = active && !historyOnly && replay.mode === 'live' && !trading.busy && !trading.pending &&
+    !pair?.historyOnly && !pair?.hidden && pair?.panel !== 'trade';
   const s5Evidence = paired && !inspecting ? s5.receipts : undefined;
   const activePayload = useMemo(() => ({ instrument: dataInstrument, snapshot, bars, positions: dataPositions,
     positionsAt, positionWarnings, positionError, historyOnly: inspecting, replaying, error: data.error, s5Evidence }),
@@ -283,8 +290,11 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
       <span aria-hidden="true">{analysisSettings.signalBoxTransparency}%</span>
     </label>
   </div>;
-  return <section className={`chart-workspace chart-tile${active ? ' chart-tile-active' : ''}${expanded && !paired ? ' chart-tile-fullscreen' : ''}`}
+  return <section ref={tileRef} className={`chart-workspace chart-tile${active ? ' chart-tile-active' : ''}${expanded && !paired ? ' chart-tile-fullscreen' : ''}`}
     onPointerDownCapture={onActivate} onFocusCapture={onActivate} aria-label={`Chart ${index + 1}: ${selected.symbol}`} data-testid={`chart-tile-${index}`}>
+    {shortcuts && <ChartShortcuts tileRef={tileRef} onExpand={onToggleExpanded} onIndicators={toggleIndicators}
+        indicatorsOpen={indicatorsOpen} label={paired ? 'Search index or paired option' : `Search · Chart ${index + 1}`}
+        onSelect={paired ? pair.onSearchSelect : instrument => onChange({ instrument })} />}
     {pair?.footer && createPortal(<PairedSignalBar layer={live} option={pair.option}
       now={now} historyOnly={pair.historyOnly || inspecting} replaying={pair.replaying || replaying}
       onOpenChain={pair.onOpenChain} onShowSignals={pair.onShowSignals} />, pair.footer)}
@@ -306,15 +316,15 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
         <div className="chart-data-actions chart-tile-actions">
           {(!paired || !inspecting) && <button type="button" className="chart-fullscreen-tile" onClick={onToggleExpanded}
             aria-label={expanded ? `Restore chart ${index + 1} to layout` : `Full screen chart ${index + 1}`}
-            aria-pressed={expanded} title={expanded ? 'Restore chart to layout (Esc)' : 'Expand this chart to fill the window'}>
+            aria-pressed={expanded} aria-keyshortcuts={shortcuts ? 'F' : undefined}
+            title={expanded ? 'Restore chart to layout (Esc)' : shortcuts ? 'Expand this chart (F) · Shortcuts (?)' : 'Expand this chart to fill the window'}>
             {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
           </button>}
           {!replaying && <button type="button" className="chart-tools-toggle" aria-label="Drawing tools" aria-expanded={toolsVisible}
             title={toolsVisible ? 'Hide drawing tools' : 'Show drawing tools'}
             onClick={() => onChange({ drawingToolsVisible: !toolsVisible })}>Tools</button>}
-          <button type="button" className={(paired ? pair.panel === 'indicators' : settings) ? 'active' : ''}
-            aria-expanded={paired ? pair.panel === 'indicators' : settings}
-            onClick={() => paired ? pair.toggle('indicators') : setSettings(value => !value)}>
+          <button type="button" className={indicatorsOpen ? 'active' : ''} aria-expanded={indicatorsOpen}
+            aria-keyshortcuts={shortcuts ? '/' : undefined} title={shortcuts ? 'Indicators (/) · Shortcuts (?)' : undefined} onClick={toggleIndicators}>
             <SlidersHorizontal size={14} />Indicators <span className="chart-count">{tile.configs.filter(row => row.enabled).length}</span>
           </button>
           {!compactHeader && refreshControl}
@@ -336,11 +346,14 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
             onChange={event => live.toggle(event.target.checked)} />
           <span aria-hidden="true" className="chart-switch-track" />ASTRA Live
         </label>}
+        {!paired && target && <AstraSessionStrategies compact />}
         {target && <label className="chart-pattern-switch" title="Show the saved ASTRA simulation on matching candles">
           <input type="checkbox" role="switch" aria-label="ASTRA Replay" checked={astra.enabled}
             onChange={event => astra.toggle(event.target.checked)} />
           <span aria-hidden="true" className="chart-switch-track" />ASTRA Replay
         </label>}
+        {paired && (premiumSubject || canShowFlow) && <span className="astra-independent"
+          title="These studies run separately and do not vote in ASTRA.">Independent studies</span>}
         {premiumSubject && <label className="chart-pattern-switch"
           title={selected.kind === 'index' ? 'Ranks CE/PE options for paper research only. Flow v2 is unproven and requires forward observation.' : 'Paper research only. Flow study is unproven and requires forward observation.'}>
           <input type="checkbox" role="switch" aria-label={selected.kind === 'index' ? 'Premium signals · Flow v2' : 'Premium signals'} checked={premiumEnabled}

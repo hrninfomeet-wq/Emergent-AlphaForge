@@ -4,6 +4,7 @@ import { Activity, CandlestickChart, LayoutGrid, Maximize2, Minimize2, PanelLeft
 import PairedWorkspace from '../components/charts/PairedWorkspace';
 import { MODE_KEY, readMode } from '../lib/pairedLayout';
 import ChartTile from '../components/charts/ChartTile';
+import { chartDialogOpen, chartKeyAvailable } from '../components/charts/ChartShortcuts';
 import ChartWatchlist from '../components/charts/ChartWatchlist';
 import ChartOptionChain from '../components/charts/ChartOptionChain';
 import ChartPositions from '../components/charts/ChartPositions';
@@ -86,9 +87,10 @@ function Workspace({ onPair }) {
     if (!windowMaximized && expandedChart === null) return undefined;
     const keydown = event => {
       // Shared confirmations own their keyboard handling and stay above the tile.
-      if (event.defaultPrevented || terminal.current?.querySelector('[role="dialog"]')) return;
+      if (event.defaultPrevented || chartDialogOpen()) return;
       if (event.key === 'Escape') {
-        if (event.target.closest?.('.chart-search input[aria-expanded="true"]')) return;
+        if (!chartKeyAvailable(event, terminal.current) ||
+            terminal.current?.querySelector('.chart-tile-active [aria-keyshortcuts="/"][aria-expanded="true"]')) return;
         event.preventDefault();
         event.stopPropagation();
         if (expandedChart !== null) setExpandedChart(null);
