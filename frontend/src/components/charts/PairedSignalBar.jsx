@@ -27,6 +27,9 @@ function activeArm(e, layer, now) {
   if (next >= 855 || (next >= 720 && next < 810)) return false;
   if (layer.allEvents.some(other => sameLane(e, other) && other.id !== e.id &&
       other.decision_ms >= e.decision_ms && other.decision_ms <= now)) return false;
+  if (layer.signals.some(({ event: other }) => other.chartOnly && other.kind === "invalidated" &&
+      sameLane(e, other) && other.contract_key === e.contract_key &&
+      other.decision_ms >= e.decision_ms && other.decision_ms <= now)) return false;
   const decision = layer.decisions?.find(d => sameLane(d, e));
   if (!decision || decision.decision_ms > now) return false;
   return elapsed < 5 ? decision.reason === "ARMED" && decision.decision_ms === e.decision_ms
@@ -62,7 +65,8 @@ function summary(layer, option, now) {
   if (!validMs(layer.through)) return { message: layer.loading ? "Checking observations…" : layer.message || "Waiting for data" };
   if (!fresh(layer.through, now, 15000) || journalDay(now) !== layer.session) return { event, message: "Observations delayed" };
   if (!Array.isArray(layer.allEvents)) return { event, message: "Receipt history unavailable" };
-  const watch = rows.filter(({ event: e }) => activeArm(e, layer, now) && !hasGap(e, layer.gaps, now)).at(-1)?.event;
+  const watch = rows.filter(({ event: e }) => (e.chartOnly && e.kind === "watch") ||
+    (activeArm(e, layer, now) && !hasGap(e, layer.gaps, now))).at(-1)?.event;
   if (disputed) return { watch, message: layer.message };
   if (master?.signal_id && event?.id !== master.signal_id)
     return { watch, message: "Master observation outside view" };
@@ -102,7 +106,7 @@ function Levels({ model, touched }) {
 function Receipt({ event, watch = false }) {
   return <>
     <b>{watch ? "Watch" : "Observed"} · {event.strike} {event.side} · {event.expiry}</b>
-    <small>{event.strategy} · {observationSource(event)} · {stamp(event.decision_ms)}</small>
+    <small>{event.strategy} · {event.chartOnly ? "Tick watch" : observationSource(event)} · {stamp(event.decision_ms)}</small>
   </>;
 }
 

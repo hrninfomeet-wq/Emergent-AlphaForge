@@ -25,6 +25,7 @@ export function variantLabel(variant) {
 }
 
 export function observationSource(event) {
+  if (event.mode === "shadow") return "Shadow study";
   if (event.mode !== "local_ws_v1") return "Strict";
   const label = variantLabel(event.variant);
   return label ? "Study · " + label : "Local WS";

@@ -8,6 +8,7 @@ import { journalTime } from "../../lib/s5JournalTime";
 import { s5Window } from "./S5Observations";
 import { readable } from "./chartPresentation";
 import { watchFor } from "./astraInspection";
+import { chartAnnotations } from "./astraAnnotations";
 
 const price = n => Number.isFinite(n) && n > 0;
 const stamp = ms => journalTime(ms, true);
@@ -30,11 +31,11 @@ export function liveView(data, subject, scope, bars, now, prefs, tickFrame, tick
   const cutoff = Math.min(now, scope.as_of_ms ?? now);
   const step = subject.timeframe === "5m" ? 300000 : 60000;
   const through = Math.min(data.as_of_ms, cutoff);
-  // A stream frame is only bid evidence. It cannot introduce a receipt,
-  // move the observation cursor or replace a historical snapshot.
-  const streaming = scope.as_of_ms == null && tickFrame?.symbol === scope.symbol &&
+  // A stream frame can update bids and previews, never a decision or historical cursor.
+  const frame = scope.as_of_ms == null && tickFrame?.symbol === scope.symbol &&
     tickFrame.session === scope.session && tickFrame.as_of_ms > data.as_of_ms &&
-    tickFrame.as_of_ms <= cutoff && tickFrame.tick_updates;
+    tickFrame.as_of_ms <= cutoff ? tickFrame : null;
+  const streaming = frame?.tick_updates;
   const updates = new Map(), lifecycle = [];
   const { rows, activeIds, tickTracking } = bidEvidence(data, through, watchFor, streaming, tickFrame?.as_of_ms);
   const conflicts = conflictedSignals(data, through, activeIds);
@@ -55,10 +56,17 @@ export function liveView(data, subject, scope, bars, now, prefs, tickFrame, tick
     const event = raw.kind === "signal" && conflicts.has(raw.id) ? { ...raw, arbitration: "SIDE_CONFLICT" } : raw;
     signals.push({ event, time, price: value });
   }
+  for (const event of chartAnnotations(data, through, frame, now, prefs, tickDelayed, scope.as_of_ms != null)) {
+    if (subject.option && !optionMatches(event, subject)) continue;
+    const time = Math.floor(event.decision_ms / step) * step / 1000;
+    if (!times.has(time)) continue;
+    // Timed annotations sit outside the candle. A missing spot stays unknown.
+    signals.push({ event, time, price: subject.option ? event.premium : event.spot ?? null });
+  }
   signals.sort((a, b) => a.event.decision_ms - b.event.decision_ms);
   if (data.chart_updates || data.tick_updates || streaming) {
     for (const { event } of signals) {
-      if (conflicts.has(event.id)) continue;
+      if (event.chartOnly || conflicts.has(event.id)) continue;
       const update = rows.get(event.id);
       if (!update) continue;
       if (update.ticks && update.active && scope.as_of_ms == null) {
@@ -126,7 +134,7 @@ export function useLiveOverlay(subject, bars, now, replay, historyCandle, pair, 
   const expired = scope && subject.option && subject.expiry < scope.session;
   const { data, loading, error, refresh, tickFrame, tickDelayed } = useAstraLive(scope || {}, !!scope && !expired, true);
   // The tile's clock runs once per second. A bid can arrive between renders.
-  const clock = data?.tick_updates && scope && scope.as_of_ms == null ? Date.now() : now;
+  const clock = (data?.tick_updates || data?.watch_events) && scope && scope.as_of_ms == null ? Date.now() : now;
   const projected = expired ? { signals: [], message: "Option expired before this session." }
     : liveView(data, subject, scope, bars, clock, prefs, tickFrame, tickDelayed);
   const view = pair ? resolvePairedReceipts(projected, s5Receipts, scope?.as_of_ms ? null : pair.peerS5) : projected;

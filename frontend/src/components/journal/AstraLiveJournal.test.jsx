@@ -329,6 +329,8 @@ test("identical contracts across modes retain their own ID, exact decision time,
 
 test("filters and alerts are independent, changes never retarget the linked event", async () => {
   await mount(scopeLink(signal));
+  await click("S3 shadow markers");
+  expect(prefs.shadowMarkers).toBe(false);
   expect(rows()[0]).toContain("Setup");
   await change(labelled("Sort observations"), "oldest");
   expect(rows()[0]).toContain("Strict");
@@ -351,6 +353,7 @@ test("filters and alerts are independent, changes never retarget the linked even
   expect(labelled("Live observations")).toBeNull();
   expect(labelled("Selected live observation").textContent).toContain(localId);
   await click("Show all");
+  expect(prefs.shadowMarkers).toBe(true);
   expect(rows()).toHaveLength(3);
   expect(prefs.alertStrategies).not.toContain("S2");
 });

@@ -5,6 +5,7 @@ import { Crosshair, Minus, MoveVertical, ArrowUpRight, ArrowRight, ArrowUp, Arro
 import { computeIndicators } from "../../lib/chartIndicators";
 import { variantLabel } from "../../lib/astraVariants";
 import { liveModel } from "./astraInspection";
+import { astraBadges } from "./astraBadges";
 import { instrumentIdentity, isPositionDrawing, POSITION_DRAWING_STATS } from "../../lib/chartModel";
 import { amountText, finiteValue, pluginDrawings, positionFresh, priceText, readDrawingEnvelope, saveDrawingEnvelope, timeText } from "./chartPresentation";
 import ChartOrderLines from "./ChartOrderLines";
@@ -72,7 +73,9 @@ function ReceiptMarkers({ chart, series, signals, theme, onSelect, onHover, astr
   const points = new Map();
   const rows = lifecycle?.length ? [...signals, ...lifecycle].sort((a, b) => a.time - b.time) : signals;
   for (const { event, time, price } of rows) {
-    const key = time + "/" + price;
+    // One label per state on a candle. Strict/local copies and simultaneous
+    // legs share a click target without merging with a BUY at the same price.
+    const key = live && event.chartOnly ? time + "/" + event.kind : time + "/" + price;
     if (!points.has(key)) points.set(key, { time, price, sides: [], ids: [], events: [] });
     const point = points.get(key);
     const replayLabel = lifecycleLabels[event.kind]?.[0] ?? (event.strategy + " " + event.side);
@@ -105,7 +108,10 @@ function ReceiptMarkers({ chart, series, signals, theme, onSelect, onHover, astr
       receipts.set(marker.id, ids.length === 1 ? ids[0] : ids);
       return marker;
     });
-    const attached = createSeriesMarkers(series, markers, { autoScale: false });
+    const notes = markers.filter(m => m.badge);
+    const attached = createSeriesMarkers(series, markers.filter(m => !m.badge), { autoScale: false });
+    const badges = notes.length ? astraBadges(chart, series, notes, theme) : null;
+    if (badges) series.attachPrimitive(badges);
     const inspect = ({ hoveredObjectId }) => {
       if (receipts.has(hoveredObjectId)) onSelect?.(receipts.get(hoveredObjectId));
     };
@@ -115,9 +121,10 @@ function ReceiptMarkers({ chart, series, signals, theme, onSelect, onHover, astr
     return () => {
       if (onHover) { chart.unsubscribeCrosshairMove(preview); onHover(null); }
       chart.unsubscribeClick(inspect);
+      if (badges) series.detachPrimitive(badges);
       attached.detach();
     };
-  }, [chart, series, payload, onSelect, onHover]);
+  }, [chart, series, payload, onSelect, onHover, theme]);
   return null;
 }
 
@@ -128,6 +135,16 @@ const lifecycleLabels = {
 
 // Keep every receipt at a shared point addressable, with one compact marker.
 function livePoint(events, theme, paired, option) {
+  if (events[0]?.chartOnly) {
+    const { kind } = events[0];
+    const side = [...new Set(events.map(e => e.side))].sort().join("/");
+    const [label, ink] = {
+      watch: ["WATCH", "#fbbf24"],
+      invalidated: ["INVALIDATED", "#fb7185"],
+      shadow: ["S3 SHADOW", "#c4a3ff"],
+    }[kind];
+    return { badge: kind, color: chartInk(ink, theme), text: label + " " + side };
+  }
   const signals = events.filter(e => e.kind === "signal");
   const first = signals[0] || events[0];
   const local = events.every(e => e.mode === "local_ws_v1");

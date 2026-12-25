@@ -200,6 +200,42 @@ test("ASTRA Live groups shared points, preserves hover and click IDs, and never 
   expect(chart.unsubscribeClick).toHaveBeenCalledWith(click);
 });
 
+test.each([true, false])("outside-candle annotations stay distinct and clickable beside confirmed receipts (paired %s)", async paired => {
+  const row = (kind, id, side = "CE") => ({ time: bars[0].time, price: 103,
+    event: { chartOnly: kind !== "signal", kind, side, id, strategy: kind === "shadow" ? "S3" : "S5" } });
+  const onSelectLive = jest.fn();
+  const liveSignals = [row("watch", "a"), row("watch", "b"), row("invalidated", "v", "PE"),
+    row("shadow", "s"), row("signal", "buy")];
+  await render({ paired, liveSignals, onSelectLive });
+  const markers = createSeriesMarkers.mock.lastCall[1];
+  expect(markers).toMatchObject([{ shape: "arrowUp", text: paired ? "" : "S5 BUY CE" }]);
+  const chart = mockCharts[0], series = chart.series[0];
+  series.detachPrimitive = jest.fn();
+  series.priceToCoordinate = value => 240 - value;
+  chart.timeScale().timeToIndex.mockReturnValue(0);
+  chart.timeScale().timeToCoordinate = () => 294;
+  const badges = series.attachPrimitive.mock.calls[0][0];
+  const labels = [];
+  const context = { measureText: text => ({ width: text.length * 7 }),
+    fillText: (text, x, y) => labels.push({ text, x, y, color: context.fillStyle }) };
+  for (const fn of ["save", "restore", "beginPath", "moveTo", "lineTo", "stroke", "arc", "rect", "roundRect", "fill"])
+    context[fn] = jest.fn();
+  badges.paneViews()[0].renderer().draw({ useMediaCoordinateSpace: draw =>
+    draw({ context, mediaSize: { width: 300, height: 270 } }) });
+  expect(labels).toMatchObject([{ text: "WATCH CE", color: "#fbbf24" },
+    { text: "INVALIDATED PE", color: "#fb7185" }, { text: "S3 SHADOW CE", color: "#c4a3ff" }]);
+  for (const { x, y, text } of labels) {
+    expect(x + context.measureText(text).width).toBeLessThan(300);
+    const hit = badges.hitTest(x + 5, y);
+    expect(hit.zOrder).toBe("top");
+    chart.subscribeClick.mock.lastCall[0]({ hoveredObjectId: hit.externalId });
+  }
+  chart.subscribeClick.mock.lastCall[0]({ hoveredObjectId: markers[0].id });
+  expect(onSelectLive.mock.calls).toEqual([[["a", "b"]], ["v"], ["s"], ["buy"]]);
+  await render();
+  expect(series.detachPrimitive).toHaveBeenCalledWith(badges);
+});
+
 test("paired live keeps opening pins neutral, armed watches hollow and conflicts undirected", async () => {
   const row = (index, kind, side, id) => ({ time: bars[index].time, price: 100 + index, event: { kind, side, id } });
   const liveSignals = [

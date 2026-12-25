@@ -51,7 +51,7 @@ function chime() {
 }
 
 function Listener({ symbol, session, prefs }) {
-  const { data, error } = useAstraLive({ symbol, session }, true);
+  const { data, error } = useAstraLive({ symbol, session }, true, true);
   const seen = useRef(null);
   const navigate = useNavigate();
   useEffect(() => {

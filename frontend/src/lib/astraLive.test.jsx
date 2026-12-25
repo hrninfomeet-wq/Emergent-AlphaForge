@@ -269,6 +269,26 @@ describe("read-only bid stream", () => {
     delete global.IS_REACT_ACT_ENVIRONMENT;
   });
 
+  test("a preview before the first signal stays off the journal and a receipt wakes both panes", async () => {
+    const early = { ...http, events: [], watch_events: [], watch_stream: true };
+    apiClient.get.mockResolvedValueOnce({ data: early });
+    await act(async () => root.render(<><Probe ticks={false} /><Probe /><Probe /></>));
+    expect(streams).toHaveLength(1);
+    const watch = { ...query, kind: "watch", observation_only: true };
+    send({ ...snapshot(5), tick_updates: {}, watch_events: [watch] });
+    await advance(200);
+    expect(chart.tickFrame.watch_events).toEqual([watch]);
+    expect(journal.data.events).toEqual([]);
+    expect(apiClient.get).toHaveBeenCalledTimes(1);
+    apiClient.get.mockResolvedValueOnce({ data: { ...http, as_of_ms: stamp+12 } });
+    await act(async () => send({ ...snapshot(10), tick_updates: {}, watch_events: [], receipt_ms: stamp+9 }));
+    expect(apiClient.get).toHaveBeenCalledTimes(2);
+    expect(journal.data.as_of_ms).toBe(stamp+12);
+    expect(chart.data.events).toEqual(http.events);
+    await advance(200);
+    expect(chart.tickFrame).toBeFalsy();
+  });
+
   test("two tiles share a connection, coalesce bursts and leave journal reads and identity alone", async () => {
     await act(async () => root.render(<><Probe ticks={false} /><Probe /><Probe /></>));
     expect(apiClient.get).toHaveBeenCalledTimes(1);

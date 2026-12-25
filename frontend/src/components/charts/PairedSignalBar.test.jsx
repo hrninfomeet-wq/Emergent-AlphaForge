@@ -48,6 +48,27 @@ function render(layer, props) {
 }
 const click = label => act(() => Array.from(host.querySelectorAll("button")).find(b => b.textContent.startsWith(label)).click());
 
+test("an invalidated tick must not restore a still-armed S6 watch in the footer", () => {
+  const layer = view([signal, arm]);
+  expect(render(layer)).toContain("Watch · 84000 PE");
+  layer.signals.push({ event: { ...arm, id: "expired", chartOnly: true, kind: "invalidated",
+    decision_ms: now - 100, reason: "PAIR_CONDITION_LOST" } });
+  expect(render(layer)).not.toContain("Watch · 84000 PE");
+  expect(host.textContent).toContain("Reference₹103.00");
+});
+
+test("a fresh tick watch stays accessible alongside the existing unrelated trade plan", () => {
+  const layer = view();
+  layer.signals.push({ event: { ...arm, id: "tick", chartOnly: true, strategy: "S5", kind: "watch" } });
+  expect(render(layer)).toContain("Watch · 84000 PE");
+  expect(host.textContent).toContain("S5 · Tick watch");
+  expect(host.textContent).toContain("Reference₹103.00");
+  click("Watch");
+  expect(layer.select).toHaveBeenCalledWith("tick");
+  layer.signals[1].event.kind = "invalidated";
+  expect(render(layer)).not.toContain("Watch · 84000 PE");
+});
+
 test("master chooses one eligible signal within a minute without overriding the bid guard or a hidden filter", () => {
   const peer = { ...signal, id: "late", signal_id: "late", strategy: "S2", decision_ms: signal.decision_ms + 5 };
   const master = { observation_only: true, signal_id: signal.id, regime: { state: "TREND_UP" } };

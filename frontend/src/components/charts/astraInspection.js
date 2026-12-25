@@ -80,6 +80,14 @@ export function watchFor(e, saved, cutoff, ticks = false) {
 
 export function liveModel(event, option, update, error = false) {
   if (!event) return null;
+  if (event.chartOnly) {
+    const status = {
+      watch: "Awaiting strategy confirmation",
+      invalidated: "Watch closed",
+      shadow: "Research only · No trade alert",
+    }[event.kind];
+    return { event, option, status, lastUpdate: event.observed_ms, links: [], targets: [] };
+  }
   const p = planFor(event);
   const items = update?.events || [];
   const latest = items.at(-1);

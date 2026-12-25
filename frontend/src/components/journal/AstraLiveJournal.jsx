@@ -123,11 +123,18 @@ function Settings({ prefs, update, names }) {
       </label>
       <button type="button" className="ml-auto text-primary hover:underline"
         onClick={() => update({ symbols: SYMBOLS, strategies: STRATEGIES, direction: "all",
-          mode: "all", kinds: Object.keys(KINDS) })}>Show all</button>
+          mode: "all", kinds: Object.keys(KINDS), shadowMarkers: true })}>Show all</button>
     </div>
     <div className="flex flex-wrap gap-x-5 gap-y-2">
       {choices("strategies", "Visible strategies", STRATEGIES)}
-      {choices("kinds", "Status", Object.keys(KINDS), KINDS)}
+      {choices("kinds", "Status", Object.keys(KINDS), { ...KINDS, armed: "Watch / armed" })}
+      <button type="button" aria-pressed={prefs.shadowMarkers !== false}
+        onClick={() => update({ shadowMarkers: prefs.shadowMarkers === false })}
+        title="Show S3 controlled pullback on charts when both timing sources are selected"
+        className={"rounded-md border px-2 py-1 font-medium " + (prefs.shadowMarkers !== false
+          ? "border-violet-400/50 bg-violet-400/10 text-violet-300" : "border-border text-muted-foreground hover:bg-muted")}>
+        S3 shadow markers
+      </button>
     </div>
     <details className="rounded-md border border-border">
       <summary className="cursor-pointer px-3 py-2 font-medium">

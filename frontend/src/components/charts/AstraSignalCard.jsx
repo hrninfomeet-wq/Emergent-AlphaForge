@@ -65,10 +65,10 @@ export default function AstraSignalCard({ model, onClose, docked = false }) {
     trailRule, spotTarget, indicative, status, lastUpdate, note, bids, links = [] } = model;
   const conflict = e.arbitration === "SIDE_CONFLICT" || e.reason === "SIDE_CONFLICT";
   const signal = e.kind === "signal" && !conflict;
-  const stage = e.kind !== "signal" ? (docked && e.kind === "armed" ? "Watch" : readable(e.kind))
+  const stage = e.chartOnly ? e.kind.toUpperCase() : e.kind !== "signal" ? (docked && e.kind === "armed" ? "Watch" : readable(e.kind))
     : conflict ? "Conflict" : docked && !replay ? "Observed" : "BUY";
   const source = replay ? (synthetic ? "Synthetic replay" : "Offline replay")
-    : e.mode === "strict" || e.mode === "local_ws_v1" ? observationSource(e) : "Source unavailable";
+    : e.chartOnly || e.mode === "strict" || e.mode === "local_ws_v1" ? observationSource(e) : "Source unavailable";
   const Icon = replay ? History : Eye;
 
   return <section aria-label="ASTRA signal details"
@@ -86,11 +86,12 @@ export default function AstraSignalCard({ model, onClose, docked = false }) {
       <div className="flex flex-wrap items-center justify-between gap-x-2">
         <strong className="text-[15px] leading-6 text-slate-50">{e.symbol} {e.strike} {e.side}</strong>
         <span className={"rounded px-1.5 py-0.5 font-semibold uppercase " +
-          (!signal ? "bg-amber-400/10 text-amber-200" : e.side === "PE"
+          (e.kind === "shadow" ? "bg-violet-400/10 text-violet-200" : e.kind === "invalidated" ? "bg-rose-400/10 text-rose-200"
+          : !signal ? "bg-amber-400/10 text-amber-200" : e.side === "PE"
             ? "bg-rose-400/10 text-rose-300" : "bg-emerald-400/10 text-emerald-300")}>{stage} {e.side}</span>
       </div>
       <div className="flex flex-wrap justify-between gap-x-2 text-[11px]">
-        <span className="font-semibold text-slate-100">{e.strategy} · {strategyNames[e.strategy]}</span>
+        <span className="font-semibold text-slate-100">{e.strategy} · {e.kind === "shadow" ? "Controlled pullback" : strategyNames[e.strategy]}</span>
         <span>Expiry {e.expiry}</span>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-2 text-[11px]">

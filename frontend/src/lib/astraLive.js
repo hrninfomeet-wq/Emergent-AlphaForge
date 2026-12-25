@@ -18,6 +18,7 @@ const selected = (raw, allowed) => Array.isArray(raw)
 export function preferences(input) {
   const raw = input || {};
   const result = { alerts: raw.alerts === true, sound: raw.sound === true,
+    shadowMarkers: raw.shadowMarkers !== false,
     mode: modes.includes(raw.mode) ? raw.mode : "all",
     direction: ["CE", "PE"].includes(raw.direction) ? raw.direction : "all" };
   for (const [key, allowed] of Object.entries(options)) result[key] = selected(raw[key], allowed);
@@ -103,8 +104,8 @@ const feeds = new Map();
 const empty = { data: null, loading: false, error: "" };
 const tickMap = rows => rows && typeof rows === "object" && !Array.isArray(rows);
 
-// Only chart listeners need the faster channel. Never advance the journal's
-// as-of time or emit a new signal when a bid changes between HTTP reads.
+// Quotes can only change chart evidence. A commit notice requests a verified
+// journal refresh, never a signal manufactured from a price or SSE payload.
 function bidChannel(params, current, feed) {
   let source, pending, timer, frame, delayed = false;
   const viewers = new Set();
@@ -123,7 +124,7 @@ function bidChannel(params, current, feed) {
   const sync = () => {
     const { data } = feed.state;
     if (!viewers.size || !current() || data?.status !== "ENABLED" || !tickMap(data.tick_updates) ||
-        !data.events.some(e => e.kind === "signal" && data.tick_updates[e.id]?.active !== false)) {
+        !(data.watch_stream || data.events.some(e => e.kind === "signal" && data.tick_updates[e.id]?.active !== false))) {
       close();
       frame = null;
       delayed = false;
@@ -163,8 +164,10 @@ function bidChannel(params, current, feed) {
           journalDay(value.as_of_ms) !== params.session || value.as_of_ms > Date.now() ||
           value.as_of_ms <= Math.max(feed.state.data.as_of_ms, frame?.as_of_ms || 0, pending?.as_of_ms || 0) ||
           !tickMap(value.tick_updates)) return;
-      // An unrelated index can wake the shared publisher.
-      if (!frame && !pending && !delayed && !Object.keys(value.tick_updates).length) return;
+      if (Number.isSafeInteger(value.receipt_ms) && value.receipt_ms > feed.state.data.as_of_ms
+          && value.receipt_ms <= value.as_of_ms) feed.committed(value.receipt_ms);
+      if (!frame && !pending && !delayed && !Object.keys(value.tick_updates).length
+          && !Array.isArray(value.watch_events)) return;
       // Full snapshots contain all intervening touches. Repaint once per
       // burst and let a newer HTTP snapshot win if it finished in the meantime.
       pending = value;
@@ -175,7 +178,7 @@ function bidChannel(params, current, feed) {
         if (pending.as_of_ms > feed.state.data.as_of_ms) frame = pending;
         pending = null;
         notify();
-      }, 150);
+      }, Array.isArray(value.watch_events) && value.watch_events.length ? 30 : 150);
     };
   };
   return { viewers, notify, sync, close, offline };
@@ -187,7 +190,7 @@ function listen(key, receive, ticks) {
     const params = JSON.parse(key);
     const current = () => params.as_of_ms == null && params.session === journalDay(Date.now());
     const controller = new AbortController();
-    let timer, busy = false, failures = 0;
+    let timer, busy = false, failures = 0, receipt = 0;
     feed = { state: empty, listeners: new Set() };
     const bids = bidChannel(params, current, feed);
     feed.bids = bids;
@@ -220,12 +223,17 @@ function listen(key, receive, ticks) {
         if (!controller.signal.aborted && current()) {
           const delay = failures ? Math.min(30000, 2000 * 2 ** failures) :
             feed.state.data?.status === "DISABLED" ? 60000 : document.hidden ? 20000 : 5000;
-          timer = setTimeout(refresh, delay);
+          timer = setTimeout(refresh, !failures && receipt > feed.state.data?.as_of_ms ? 100 : delay);
         }
       }
     };
     const resume = () => { if (!document.hidden && (current() || failures)) refresh(); };
     feed.refresh = refresh;
+    feed.committed = stamp => {
+      if (stamp <= receipt) return;
+      receipt = stamp;
+      refresh();
+    };
     feed.stop = () => {
       controller.abort();
       clearTimeout(timer);
