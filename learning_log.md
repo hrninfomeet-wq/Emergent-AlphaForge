@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-26 — Candidate-specific Flow measurements
+
+- Lesson. Keep the option and decision time fixed. Both archived S5 puts differed from the nearest ATM strike. Their premium and bid-persistence readings disagreed, so report both measures independently.
+- Worked. Extract pure calculations shared by the legacy tools and ASTRA. Consume producer receipts in a separate worker. A passive, bounded stream buffer includes chart-only leases that can be absent from persisted ticks. Compare producer, shadow and visible IDs separately. The installed replay and the two source replays agreed.
+- Avoid. The first implementation imported a legacy module into the observer. The import-isolation regression caught it. Keep that test intact. Never interpret a later snapshot, a missing window or an empty dashboard as proof a candidate passed or failed.
+
 ## 2026-12-26 — Market data at the decision boundary
 
 - Lesson. A chart can later show a complete session even when the first bar arrived too late. Trace the stream connection, receipt and decision times before classifying a missing prefix.

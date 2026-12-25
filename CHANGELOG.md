@@ -2,6 +2,11 @@
 
 All notable changes to AlphaForge Trading Lab.
 
+## 2026-12-26 · Flow shadow and chart controls
+
+- ASTRA now records premium response, spread, lot availability, bid persistence, opposite-leg weakness, queue imbalance and depth after candidate production. The diagnostics use the original contract and decision clock. They add no strategy vote, order, alert or chart marker. [Validation plan](docs/astra/flow-shadow-20261226.md).
+- In Charts, **Signals** keeps strategy selection and ASTRA controls prominent. Open **Research** for independent studies and **Display** for appearance, refresh and history. Signal transparency appears only when text boxes are enabled. Empty research controls stay hidden.
+
 ## 2026-12-26 · ASTRA market inputs
 
 - Start the authorized feed and candle recorder before the regular open and listen for completed bars before each minute rolls over. Local futures checks distinguish an unchanged no-trade minute from missing evidence. A fully quiet five-minute interval still blocks confirmation.

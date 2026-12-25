@@ -13,10 +13,10 @@
 ### ASTRA · Flow shadow and Charts cleanup · 26 December 2026
 
 - [x] Confirm installed pair `01f6bcd5`, clean development base `c3ea99ff` and 28 December heartbeat. The two 24 December S5 signals require their actual contracts, even off ATM.
-- [ ] Critical decision check. Freeze the premium and book diagnostics on the exact pre-decision data. Verify opposing leg identity, timestamps, both sides, missing data, isolation from voting, and original S5 IDs.
-- [ ] Charts rework. Collapse legacy research and display controls. Verify paired charts, ASTRA session selection, shortcuts and trading access.
-- [ ] Release. Check regression and paired installation against saved records and feed settings, then exercise the installed observer.
-- [ ] Live observation. Compare distinct shadow rows against producer events separately for NIFTY and SENSEX on Monday. Report gaps, never infer fills.
+- [x] `d890a879` extracts nine pure validation and measurement functions. `30c26452` binds each producer to its own contract and decision clock. Original S5 IDs and the installed shadow replay agree with the archived cases on both indices. Receipt-only Greeks remain separate from strict evidence.
+- [x] Charts `b338ec4c`. Independent studies and display preferences stay collapsed by default. 636 frontend tests and eight browser checks with installed assets and simulated data passed. Real trading was not exercised.
+- [x] Paired local release `30c26452`. In isolated Mongo, 2,126 selected backend checks passed. The one Node-dependent case passed separately on the host. The two service builds, saved observation hashes and monitor smoke were checked. Release evidence lives in `%LOCALAPPDATA%/AlphaForge/releases/20261226-astra-flow`. Retain the prior paired image tags for `01f6bcd5`.
+- [ ] Live observation. The existing 28 December heartbeat now includes the [Flow acceptance checklist](astra/flow-shadow-20261226.md). The weekend sample is PENDING for both indices. Compare distinct producer IDs against shadow evidence and visible signals. Report missing observations and later bid coverage separately.
 
 ### ASTRA · Monday input readiness and independent flow review · 26 December 2026
 
