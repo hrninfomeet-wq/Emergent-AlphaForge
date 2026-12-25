@@ -2,6 +2,11 @@
 
 All notable changes to AlphaForge Trading Lab.
 
+## 2026-12-25 · ASTRA intrabar markers
+
+- Installed [paired release `6a00b20a`](docs/astra/intrabar-watch-20261225.md) with price-based WATCH, INVALIDATED and separately filtered S3 SHADOW labels. Each marker opens the reason on the index or matching option.
+- The shared observer starts after the evidence seal and checks whether S5 still needs time. The chart refreshes on committed observations. The classifier, trading controls and master consensus gates remain unchanged.
+
 ## 2026-12-25 · Index candle clocks and S3 shadow
 
 - Installed paired release `6bd5e189`. NIFTY and SENSEX use Upstox price-event time to form candles. S3 defaults to the original eligible index versions in replay.

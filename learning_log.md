@@ -1,8 +1,14 @@
 # Learning Log
 
+## 2026-12-25 — Intrabar ASTRA markers
+
+- Lesson. The clock for a provisional display can differ from the clock for a confirmed signal. A BSE trade timestamp can lead the provider frame. Keep the bounded preview allowance out of the sealed decision path.
+- Worked. [Replaying the retained prices against S5's sealed state](docs/astra/intrabar-watch-20261225.md) reproduced all three recorded confirmations with an earlier WATCH. Two independent chart panes shared a single live reader. The browser tests covered clicks over indicator lines and loss of a fresh quote.
+- Avoid. A new candle must never refresh an expired watch. Do not equate a crossing with a confirmation, count the two tick collections twice or assume a holiday stream proves live delivery.
+
 ## 2026-12-25 — Live index clocks and the S3 shadow
 
-- Signal timing. Check the observer schedule, strategy gates and chart event source separately. The quote watcher registers confirmed signals only. Continuous bid monitoring cannot establish that a setup will appear intrabar. The controlled pullback uses a separate shadow journal, so an S3 chart label alone cannot validate it.
+- Signal timing before the intrabar release. The original bid watcher registered confirmed signals only. The controlled pullback uses a separate shadow journal, so an S3 label alone cannot validate it.
 
 - Lesson. A price time, a feed frame time and the time a candle becomes available answer different questions. Assign the price by event time and enforce availability separately at each decision. Keep eventual corrections for chart history.
 - Worked. [Replaying ingestion order and deferred writes](docs/astra/s3-shadow-20261225.md) matched 1,321 of 1,332 closes against later intraday data. Original bars matched 757. The VM also woke 1 ms early on a scheduled check. Rechecking wall time with the existing wait helper prevented a one-minute delay.

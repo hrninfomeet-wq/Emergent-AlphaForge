@@ -13,7 +13,8 @@
 ### ASTRA · Intrabar chart markers · 25 December 2026
 
 - [x] Trace the installed baseline. The fast chart stream originally required an active signal and ignored early setups. The shared clock used a fixed 20-second wait before 14:00. Preserve the 10-second input seal, dependent receipts, both evidence modes and consensus. Classifier Git blob `22c74d150ee40a5a3745bb39f78a895e785188e9`.
-- [ ] Replay price transitions, disconnects and decision timing. Verify sidecar isolation on both charts, regressions and the paired build. No change to trading settings or the classification rules.
+- [x] [Intrabar previews, S3 marker isolation, replay and deployment checks](astra/intrabar-watch-20261225.md). Installed paired release `6a00b20a`. Confirmed app identity, frozen classifier, unchanged evidence and read-only streams for both indices.
+- [ ] On the next open session compare price transitions with the matching contracts and both committed clocks. Check the first eligible S3 shadow on each actual expiry against the separate pullback journal. Require a real setup before counting live validation.
 
 ### ASTRA · S3 shadow installed · 25 December 2026
 
