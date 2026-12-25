@@ -115,7 +115,8 @@ async def test_restart_rechecks_both_expiries_and_ignores_bad_checkpoints(feed, 
     if tampered:
         doc["checksum"] = "changed"
 
-    async def observed(db, s, now, include_ticks):
+    async def observed(db, s, now, include_ticks, *, session_scope):
+        assert not include_ticks and not session_scope  # research recovery uses every recorded track
         return {"events": [signals[s.symbol]]}
 
     monkeypatch.setattr(live_view, "load", observed)

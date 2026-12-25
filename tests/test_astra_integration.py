@@ -38,6 +38,7 @@ async def test_consolidated_chart_and_journal_routes_are_isolated(monkeypatch):
     assert [(method, path) for method, path in endpoints.elements()
             if path.startswith("/api/option-engine/") and method != "GET"] == [
                 ("POST", "/api/option-engine/lab/replay"),
+                ("POST", "/api/option-engine/lab/strategy-session"),
                 ("POST", "/api/option-engine/lab/latency")]
 
     # ASGITransport makes in-process calls only and does not enter app startup.

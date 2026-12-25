@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from copy import deepcopy
 
+from . import session_strategies
 from .chart_levels import price_plan
 from .config import COLLECTION, MINUTE, SHARED_JOURNAL, chart_watch_enabled, local_enabled, readable, shadow_enabled, tick_watch_enabled
 from .diagnostics import Diagnostics
@@ -239,7 +240,7 @@ def master_decisions(s, events, cutoff, observed=None):
     return decisions
 
 
-def _project(s, cutoff, strict, local, s5):
+def _project(s, cutoff, strict, local, s5, schedule=()):
     from .observation_store import digest, report
 
     events, front = _s5_events(s, s5, cutoff)
@@ -247,7 +248,7 @@ def _project(s, cutoff, strict, local, s5):
     if s5:
         diagnostics.s5_prefix(s5, cutoff)
     decisions, coverage, gaps = [], None, []
-    observed = {}
+    observed, raw_sides = {}, {}
     by_id = {e["id"]: e for e in events}
     for doc, is_local in ((strict, False), (local, True)):
         if not doc:
@@ -273,6 +274,14 @@ def _project(s, cutoff, strict, local, s5):
             if result["decision_ms"] > cutoff:
                 break
             observed.setdefault(result["minute"], set()).add(is_local)
+            # A missing price/marker cannot cancel an opposing vote. Include
+            # raw offers across both journals, even when S5 is the only marker.
+            if result.get("signals") or result.get("arbitration") == "SIDE_CONFLICT":
+                sides = raw_sides.setdefault(result["minute"], set())
+                sides.update(v["side"] for v in result.get("signals", ())
+                             if not schedule or session_strategies.include(schedule, v))
+                if session_strategies.lane_vote(schedule, result) == "SIDE_CONFLICT":
+                    sides.update(("CE", "PE"))
             diagnostics.observe(result, is_local)
             for name in result.get("view_gaps", []):
                 gaps.append(
@@ -288,7 +297,9 @@ def _project(s, cutoff, strict, local, s5):
                     "INVALID_LIVE_EVENT",
                 )
                 # Later chart annotations must never mutate a checksummed receipt.
-                by_id[item["id"]] = deepcopy(item)
+                row = by_id[item["id"]] = deepcopy(item)
+                if schedule and item["kind"] == "signal":
+                    row["arbitration"] = session_strategies.lane_vote(schedule, result)
             saved = step.get("chart_terms_v1")
             if isinstance(saved, dict) and isinstance(saved.get("rows"), dict):
                 if digest([step["checksum"], saved["rows"]]) == saved.get("checksum"):
@@ -314,6 +325,18 @@ def _project(s, cutoff, strict, local, s5):
             and event["contract_key"] == token + "|" + front,
             "WRONG_LIVE_SCOPE",
         )
+    if schedule:
+        # Preserve the full evidence in the journals. Only selected candidates
+        # participate in this minute's master vote, before any visual filter.
+        by_id = {k: e for k, e in by_id.items() if session_strategies.include(schedule, e)}
+        decisions = [d for d in decisions if session_strategies.include(schedule, d)
+                     or d["reason"] in ("CURRENT_EXPIRY_CONFLICT", "PINNED_EXPIRY_CHANGED")]
+        gaps = [g for g in gaps if session_strategies.include(schedule, g)]
+    for event in by_id.values():
+        if event["kind"] == "signal":
+            minute = (event["decision_ms"] - s.at(0)) // MINUTE
+            if raw_sides.get(minute, set()) - {event["side"]}:
+                event["arbitration"] = "SIDE_CONFLICT"
     return dict(
         symbol=s.symbol,
         session=s.day,
@@ -357,7 +380,7 @@ async def _regime_bars(db, s, cutoff):
         return []
 
 
-async def load(db, s, cutoff, *, include_ticks=True):
+async def load(db, s, cutoff, *, include_ticks=True, session_scope=True):
     from .observer import identity
 
     async def journal(local):
@@ -370,8 +393,15 @@ async def load(db, s, cutoff, *, include_ticks=True):
     async def original():
         return await db[COLLECTION].find_one({"_id": s.key}) if readable() else None
 
-    docs = await asyncio.gather(journal(False), journal(True), original())
-    result = await asyncio.to_thread(_project, s, cutoff, *docs)
+    async def choices():
+        return await session_strategies.read(db, s) if session_scope else ((), 0)
+
+    strict, local, s5, (schedule, _) = await asyncio.gather(
+        journal(False), journal(True), original(), choices())
+    docs = strict, local, s5
+    result = await asyncio.to_thread(_project, s, cutoff, *docs, schedule)
+    if schedule:
+        result["session_strategies"] = list(session_strategies.enabled(schedule, cutoff))
     if include_ticks and shadow_enabled():
         from .shadow_store import load as shadow_summary
         result["shadow"] = await shadow_summary(db, s, docs[0], docs[1], cutoff, result["events"])
@@ -400,16 +430,25 @@ async def load(db, s, cutoff, *, include_ticks=True):
 
         if future_windows.enabled():
             bars = await _regime_bars(db, s, cutoff)
-            master = result["master"] = master_router.route(s, result, bars=bars)
+            voting = result
+            if schedule and s5 and any(e["strategy"] == "S5" and e["kind"] == "signal" for e in signals):
+                # An S5 added mid-session still needs its verified opening
+                # reference. Do not republish an earlier excluded marker.
+                refs, _ = await asyncio.to_thread(_s5_events, s, s5, cutoff)
+                pins = [e for e in refs if e["kind"] == "setup" and not session_strategies.include(schedule, e)]
+                voting = dict(result, events=result["events"] + pins)
+            master = result["master"] = master_router.route(s, voting, bars=bars)
             # Derived after arbitration. A quieter chart label is not a strategy vote.
             master["regime"]["path"] = path_regime.classify(
                 s, bars, master["minute"], master["decision_ms"] or cutoff)
         # Separate chart-only projections. Neither enters routing, alerts or the journal.
         if tick_watch_enabled():
             result.update(tick_watch.preview_view(db, s, cutoff))
+            for field in ("watch_events", "early_events"):
+                result[field] = session_strategies.previews(schedule, result[field], cutoff)
         if result["expiry"] in (None, s.day):
             from . import s3_minute
             from .shadow_view import events as shadow_events
             early, baseline = await asyncio.gather(s3_minute.events(db, s, cutoff), shadow_events(db, s, cutoff))
-            result["shadow_events"] = early + baseline
+            result["shadow_events"] = [e for e in early + baseline if session_strategies.include(schedule, e)]
     return result

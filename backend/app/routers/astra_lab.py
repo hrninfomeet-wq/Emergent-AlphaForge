@@ -92,9 +92,49 @@ async def tick_stream(symbol: Literal["NIFTY", "SENSEX"], session: str):
     if not tick_watch_enabled():
         return Response(status_code=204)
     return StreamingResponse(
-        messages(get_db(), s), media_type="text/event-stream",
+        messages(get_db(), s, session_scope=True), media_type="text/event-stream",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )
+
+
+@api.get("/strategy-session")
+async def session_choices(response: Response):
+    from app.option_engine.session_strategies import settings
+    from app.option_engine.config import live_view
+
+    response.headers["Cache-Control"] = "no-store"
+    if not live_view():
+        raise HTTPException(409, "ASTRA live view is disabled.")
+    try:
+        return await settings(get_db(), int(datetime.now(IST).timestamp()*1000))
+    except (PyMongoError, ValueError, KeyError, TypeError, TimeoutError):
+        raise HTTPException(503, "ASTRA session settings unavailable.")
+
+
+@api.post("/strategy-session")
+async def update_session_choices(request: Request):
+    from app.option_engine.session_strategies import Changed, save
+    from app.option_engine.config import live_view
+
+    if not live_view():
+        raise HTTPException(409, "ASTRA live view is disabled.")
+    if (request.headers.get("origin") not in ("http://localhost:3000", "http://127.0.0.1:3000")
+            or request.headers.get("content-type", "").split(";")[0] != "application/json"):
+        raise HTTPException(403, "Use the local chart application.")
+    body = bytearray()
+    async for part in request.stream():
+        if len(body)+len(part) > 1024:
+            raise HTTPException(413, "Invalid strategy selection.")
+        body.extend(part)
+    try:
+        return await save(get_db(), json.loads(body, object_pairs_hook=unique),
+                          lambda: int(datetime.now(IST).timestamp()*1000))
+    except Changed:
+        raise HTTPException(409, "Session settings changed. Reload before applying.")
+    except (TypeError, ValueError, KeyError, RecursionError):
+        raise HTTPException(422, "Invalid strategy selection.")
+    except (PyMongoError, TimeoutError):
+        raise HTTPException(503, "Could not save session settings.")
 
 
 @api.get("/signals")

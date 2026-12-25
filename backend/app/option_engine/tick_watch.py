@@ -289,7 +289,7 @@ class Watch:
         """Recover only verified IDs and their compact states. Never replay mutable quotes."""
         from .live_view import load as read
 
-        view = await read(self.db, s, now, include_ticks=False)
+        view = await read(self.db, s, now, include_ticks=False, session_scope=False)
         specs = {}
         for event in view["events"]:
             if (
@@ -462,13 +462,20 @@ async def load(db, s, signals, cutoff):
     return updates
 
 
-async def messages(db, s):
+async def messages(db, s, *, session_scope=False):
     """UI coalescing only. Slow clients never backpressure the receiver."""
+    from . import session_strategies
+    schedule, scope_minute = (), None
     last, heartbeat = None, 0
     while tick_watch_enabled():
         now = now_ms()
         if now >= s.at(1440):
             return
+        if session_scope and scope_minute != now // 60000:
+            # Read once per minute, outside the receiver. An empty snapshot
+            # also clears a watch whose strategy was just paused.
+            schedule, _ = await session_strategies.read(db, s)
+            scope_minute, last = now // 60000, None
         owner = _active
         if owner is not None and owner.db is db and (
             last != (owner.sequence, owner.preview.generation)
@@ -481,10 +488,11 @@ async def messages(db, s):
                 if item.spec["symbol"] == s.symbol
                 and item.spec["session"] == s.day
                 and item.spec["decision_ms"] <= now
+                and (not schedule or session_strategies.include(schedule, item.spec))
             }
             day, stamp = owner.preview.commits.get(s.symbol, (None, None))
             body = dict(symbol=s.symbol, session=s.day, as_of_ms=now, tick_updates=rows,
-                        watch_events=owner.preview.snapshot(s, now),
+                        watch_events=session_strategies.previews(schedule, owner.preview.snapshot(s, now), now),
                         receipt_ms=stamp if day == s.day else None)
             yield "data: " + json.dumps(body, separators=(",", ":"), allow_nan=False) + "\n\n"
             heartbeat = now
