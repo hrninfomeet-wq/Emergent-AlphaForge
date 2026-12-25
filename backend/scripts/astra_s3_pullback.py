@@ -1,20 +1,18 @@
-"""Replay one fixed expiry pullback on the original midday S3 date and price inputs."""
-import hashlib
-from pathlib import Path
-
-from app.option_engine import market_regime
+"""Replay S3 with original index clocks. Option OHLC is still a simulation."""
+from app.option_engine.s3_spot import REGIME_SHA256, original_minutes, verify_regime
 from app.option_engine.strategies import s3_pullback
-from app.option_engine.terms import require
 from scripts import astra_s3_reversals as study
 
-# Git blob 22c74d150ee40a5a3745bb39f78a895e785188e9, normalized for Windows checkouts.
-REGIME_SHA256 = "695862bd337328433d401ec69c79f70307b1c3cad687a63840a8dadd4f51f21f"
+def original(db, s):
+    start = study.CUTS[0] - s3_pullback.LOOKBACK
+    stop = study.CUTS[-1] + 12
+    docs = db.candles_1m.find(dict(instrument=s.symbol, ts={"$gte": s.at(start), "$lt": s.at(stop)}))
+    return original_minutes(s, docs, start, stop)
 
 
 def main():
-    source = Path(market_regime.__file__).read_text(encoding="utf-8").encode()
-    require(hashlib.sha256(source).hexdigest() == REGIME_SHA256, "REGIME_DRIFT")
-    study.main(s3_pullback, __doc__)
+    verify_regime(REGIME_SHA256)
+    study.main(s3_pullback, __doc__, original)
 
 
 if __name__ == "__main__":

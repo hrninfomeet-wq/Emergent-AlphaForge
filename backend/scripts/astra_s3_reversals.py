@@ -92,9 +92,14 @@ def price_event(db, s, m, spot, pair, candidate, paths, width=16):
     return pricing.score(s, event, path)
 
 
-def replay(db, history, s, model=rule):
+def replay(db, history, s, model=rule, original=None):
     require(s.regular, "IRREGULAR_SESSION")
-    spot = market.rows(db, s, s.symbol, history)
+    if original is None:
+        spot = market.rows(db, s, s.symbol, history)
+        candles = {i: bar(s, i, s.index_key, row) for i, row in spot.items()}
+    else:
+        candles = original(db, s)
+        spot = {i: tuple(row[k] for k in ("open","high","low","close")) for i,row in candles.items()}
     root = history / "evaluation"
     terms = list(market.ladder(db, s, root).values())
     paths = {}
@@ -102,8 +107,7 @@ def replay(db, history, s, model=rule):
             for k in model.FAMILIES}
     for m in CUTS:
         try:
-            window = [bar(s, i, s.index_key, spot[i])
-                      for i in range(m-model.LOOKBACK+1, m+1) if i in spot]
+            window = [candles[i] for i in range(m-model.LOOKBACK+1, m+1) if i in candles]
             setup = model.pattern(s, m, window, s.at(m)+GRACE_MS)
         except MissingEvidence as exc:
             for arm in arms.values():
@@ -123,7 +127,7 @@ def replay(db, history, s, model=rule):
             continue
         try:
             require(m-15 in spot, "MISSING_ANCHOR")
-            anchor = bar(s, m-15, s.index_key, spot[m-15])
+            anchor = candles[m-15]
             pair, candidate = first_candidate(db, root, s, m, setup, anchor, terms, paths, model)
         except MissingEvidence as exc:
             reason = str(exc)
@@ -270,12 +274,16 @@ def export(days, folder):
                                          delay_state=e["delayed"]["state"], delay_net=e["delayed"].get("net")))
 
 
-def main(model=rule, description=__doc__):
+def main(model=rule, description=__doc__, original_spot=None):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("history", type=Path)
     parser.add_argument("compression", type=Path)
     parser.add_argument("output", type=Path)
+    if original_spot:
+        parser.add_argument("--revised-history", action="store_true",
+                            help="Reproduce the earlier latest-OHLC diagnostic, never a live decision.")
     args = parser.parse_args()
+    use_original = original_spot if not getattr(args, "revised_history", False) else None
     data = args.compression.read_bytes()
     require(hashlib.sha256(data).hexdigest() == LEDGER_SHA, "BASELINE_DRIFT")
     original = json.loads(data)
@@ -287,13 +295,22 @@ def main(model=rule, description=__doc__):
     days = []
     with MongoClient("mongodb://127.0.0.1:27017", retryWrites=False, serverSelectionTimeoutMS=3000) as client:
         for day, symbol in sorted(dates):
-            days.append(replay(client.alphaforge, args.history, Session(symbol, day), model))
+            days.append(replay(client.alphaforge, args.history, Session(symbol, day), model, use_original))
             if len(days) % 20 == 0:
                 market.write(args.output/"days.json", days)
                 print(len(days), "sessions", flush=True)
     market.write(args.output/"days.json", days)
     export(days, args.output)
     results = report(days, baseline, model)
+    if original_spot:
+        results["index_source"] = "ORIGINAL_PER_MINUTE" if use_original else "REVISED_HISTORY"
+        if use_original:
+            # The prior ledger used revised index bars. Do not mix its outcomes
+            # with clock-verified decisions or turn missing history into cash.
+            results.pop("common")
+            for group in results["groups"].values():
+                for row in group.values():
+                    row.pop("matched")
     market.write(args.output/"summary.json", results)
     for name, groups in results["groups"].items():
         for key in ("all", "NIFTY", "SENSEX", "earlier", "later"):
