@@ -10,6 +10,12 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### Charts · Session controls and cleanup · 26 December 2026
+
+- [x] Baseline `f866fbbc`. Verified December 24 S5 observations for both indices and the separate Premium Signals and Order Flow studies. December 25 was closed.
+- [ ] Check session selection before master arbitration and on tick previews. Preserve original strategy evidence, in-progress tracking and the existing Monday monitor.
+- [ ] Check keyboard focus, buy markers, retirement of Premium Momentum, regressions and installed paired build.
+
 ### ASTRA · Signal latency · 28 December 2026 session
 
 - [x] Preserve the paired build baseline `f4a5b482` and [define the evidence](astra/signal-latency.md). Reuse the existing 28 December heartbeat, no extra broker leases.
