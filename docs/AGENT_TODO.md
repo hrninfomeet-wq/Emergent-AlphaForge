@@ -10,6 +10,12 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA · Signal latency · 28 December 2026 session
+
+- [x] Preserve the paired build baseline `f4a5b482` and [define the evidence](astra/signal-latency.md). Reuse the existing 28 December heartbeat, no extra broker leases.
+- [ ] Verify generation, receipt, native marker frame and badge timing in isolation. Compare both installed panes and checkpoint any unavailable evidence separately.
+- [ ] Run the next live session read-only on NIFTY and SENSEX. Keep quiet cuts, stale data, warm-ups and missing marker samples distinct.
+
 ### ASTRA · Earlier chart decisions · 25 December 2026
 
 - [x] [Lock the one-minute comparison and one regime alternative](astra/minute-study-20261225.md). Preserve the paired baseline for reproducibility.
