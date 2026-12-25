@@ -7,12 +7,12 @@ import { observationSource } from "../../lib/astraVariants";
 import { journalTime } from "../../lib/s5JournalTime";
 import { s5Window } from "./S5Observations";
 import { readable } from "./chartPresentation";
-import { watchFor } from "./astraInspection";
+import { chartStage, watchFor } from "./astraInspection";
 import { chartAnnotations } from "./astraAnnotations";
 
 const price = n => Number.isFinite(n) && n > 0;
 const stamp = ms => journalTime(ms, true);
-const stage = e => e.kind !== "signal" ? readable(e.kind) + " " + e.side
+const stage = e => e.kind !== "signal" ? (e.chartOnly ? chartStage(e) : readable(e.kind)) + " " + e.side
   : (e.arbitration === "SIDE_CONFLICT" || e.reason === "SIDE_CONFLICT" ? "Conflict " : "BUY ") + e.side;
 export const optionMatches = (event, contract) => event.instrument_key === contract.instrument_key &&
   event.expiry === contract.expiry && event.side === contract.option_type && event.strike === contract.strike;
@@ -134,7 +134,8 @@ export function useLiveOverlay(subject, bars, now, replay, historyCandle, pair, 
   const expired = scope && subject.option && subject.expiry < scope.session;
   const { data, loading, error, refresh, tickFrame, tickDelayed } = useAstraLive(scope || {}, !!scope && !expired, true);
   // The tile's clock runs once per second. A bid can arrive between renders.
-  const clock = (data?.tick_updates || data?.watch_events) && scope && scope.as_of_ms == null ? Date.now() : now;
+  const clock = (data?.tick_updates || data?.watch_events || data?.early_events) &&
+    scope && scope.as_of_ms == null ? Date.now() : now;
   const projected = expired ? { signals: [], message: "Option expired before this session." }
     : liveView(data, subject, scope, bars, clock, prefs, tickFrame, tickDelayed);
   const view = pair ? resolvePairedReceipts(projected, s5Receipts, scope?.as_of_ms ? null : pair.peerS5) : projected;

@@ -51,6 +51,11 @@
   color: #ffd180;
   border-color: #67502d;
 }
+.paired-astra .paired-astra-watch[data-stage="early"] {
+  background: #102a38;
+  color: #80e7f8;
+  border-color: #265869;
+}
 .paired-astra button:hover { background: #233956; }
 .paired-astra :is(button, a):focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
 

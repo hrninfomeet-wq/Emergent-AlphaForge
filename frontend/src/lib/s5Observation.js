@@ -3,6 +3,9 @@ import { journalDay, validMs } from "./s5JournalTime";
 // Display only. All thresholds, timestamps and decisions come from the receipt.
 const reasons = {
   CONTROLLED_PULLBACK: "The breakout held, price resumed its trend and the option premium confirmed.",
+  CONTROLLED_PULLBACK_1M: "The experimental 1m pullback and option premium checks passed.",
+  PRICE_CLOSE_FAILED: "The next 1m close no longer met the price condition.",
+  EARLY_DATA_GAP: "The next 1m check lacked timely market data.",
   PREMIUM_ABOVE_TRIGGER: "The live option premium reached the trigger. Strategy checks are still pending.",
   STRADDLE_LEAD: "The watched leg moved above its prior VWAP while the other stayed below. The final strike can change.",
   VWAP_RECLAIM: "The premium reclaimed the previous VWAP reference.",

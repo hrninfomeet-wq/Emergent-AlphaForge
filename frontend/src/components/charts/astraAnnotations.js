@@ -20,6 +20,40 @@ function scoped(e, data, cutoff, prefs) {
     (prefs.direction === "all" || prefs.direction === e.side);
 }
 
+function shadowMatch(e, data, through, prefs) {
+  return scoped(e, data, through, prefs) && e.kind === "shadow" && e.mode === "shadow" &&
+    e.strategy === "S3" && e.expiry === e.session && journalDay(e.observed_ms) === data.session &&
+    e.decision_ms <= e.observed_ms && e.observed_ms <= through &&
+    ((e.variant === "controlled_pullback" && e.reason === "CONTROLLED_PULLBACK") ||
+      (e.variant === "controlled_pullback_1m" && e.reason === "CONTROLLED_PULLBACK_1M"));
+}
+
+// A tick or a stale, unsealed minute cannot manufacture a 1m close.
+function sealed(e, through) {
+  const end = e.closed_minute_ms;
+  return ["S1", "S2", "S6"].includes(e.strategy) &&
+    journalDay(end) === e.session && end % 60000 === 0 && end % 300000 !== 0 &&
+    end <= e.decision_ms && e.decision_ms < end + 20000 &&
+    (e.observed_ms == null || (journalDay(e.observed_ms) === e.session &&
+      e.decision_ms <= e.observed_ms && e.observed_ms <= through)) &&
+    journalDay(e.valid_until_ms) === e.session && e.valid_until_ms > e.decision_ms && e.valid_until_ms <= end + 80000 &&
+    (e.kind === "invalidated" || (price(e.details?.trigger) && e.premium >= e.details.trigger));
+}
+
+function latestByLane(rows, data, cutoff, prefs, kind) {
+  const latest = new Map();
+  for (const e of list(rows)) {
+    if (!scoped(e, data, cutoff, prefs) || ![kind, "invalidated"].includes(e.kind) ||
+        !validObservationBasis(e.mode, e.symbol, e.strategy, e.variant) ||
+        (prefs.mode !== "all" && e.mode !== prefs.mode) || (kind === "early" && !sealed(e, cutoff))) continue;
+    const lane = JSON.stringify([e.strategy, e.contract_key, e.strike, e.side, e.mode, e.variant]);
+    const prev = latest.get(lane);
+    if (!prev || e.decision_ms > prev.decision_ms ||
+        (e.decision_ms === prev.decision_ms && e.kind === "invalidated")) latest.set(lane, e);
+  }
+  return latest;
+}
+
 export function chartAnnotations(data, through, frame, now, prefs, delayed, historical) {
   const result = [], ids = new Set(data.events.map(e => e.id));
   const add = e => {
@@ -28,35 +62,42 @@ export function chartAnnotations(data, through, frame, now, prefs, delayed, hist
     result.push({ ...e, chartOnly: true });
   };
   if (prefs.shadowMarkers !== false && prefs.mode === "all") {
-    for (const e of list(data.shadow_events)) {
-      if (scoped(e, data, through, prefs) && e.kind === "shadow" && e.mode === "shadow" &&
-          e.strategy === "S3" && e.variant === "controlled_pullback" && e.expiry === e.session &&
-          e.reason === "CONTROLLED_PULLBACK" && journalDay(e.observed_ms) === data.session &&
-          e.decision_ms <= e.observed_ms && e.observed_ms <= through) add(e);
+    const shadows = list(data.shadow_events).filter(e => shadowMatch(e, data, through, prefs));
+    for (const e of shadows) {
+      if (e.variant === "controlled_pullback_1m" && shadows.some(other =>
+        other.variant === "controlled_pullback" && other.contract_key === e.contract_key &&
+        other.side === e.side && Math.floor(other.decision_ms / 60000) === Math.floor(e.decision_ms / 60000))) continue;
+      add(e);
     }
   }
   // Tick previews are ephemeral. A full empty frame explicitly clears them.
   if (historical || !data.expiry) return result;
   const snapshot = frame?.watch_events !== undefined ? frame : data;
-  const latest = new Map();
-  for (const e of list(snapshot.watch_events)) {
-    if (!scoped(e, data, Math.min(snapshot.as_of_ms, now), prefs) ||
-        !["watch", "invalidated"].includes(e.kind) ||
-        !validObservationBasis(e.mode, e.symbol, e.strategy, e.variant) ||
-        (prefs.mode !== "all" && e.mode !== prefs.mode)) continue;
-    const lane = JSON.stringify([e.strategy, e.contract_key, e.strike, e.side, e.mode, e.variant]);
-    const prev = latest.get(lane);
-    if (!prev || e.decision_ms > prev.decision_ms ||
-        (e.decision_ms === prev.decision_ms && e.kind === "invalidated")) latest.set(lane, e);
+  const ticks = latestByLane(snapshot.watch_events, data, Math.min(snapshot.as_of_ms, now), prefs, "watch");
+  // Even a filtered confirmation retires that strategy's provisional markers.
+  const superseded = e => data.events.some(row => row.kind === "signal" && row.strategy === e.strategy &&
+    row.side === e.side && row.decision_ms >= e.decision_ms && row.decision_ms <= through);
+  if (prefs.earlyMarkers !== false) {
+    const closed = latestByLane(data.early_events, data, through, prefs, "early");
+    for (const [lane, e] of closed) {
+      if (superseded(e) || ids.has(e.id) || now >= e.valid_until_ms) continue;
+      const tick = ticks.get(lane);
+      if (e.kind === "invalidated") {
+        if (tick?.kind === "watch" && tick.decision_ms > e.decision_ms) continue;
+        if (prefs.kinds.includes("invalidated")) add({ ...e, earlyClose: true });
+      } else {
+        // A later tick can warn about the setup without erasing the closed evidence.
+        const lost = tick?.kind === "invalidated" && tick.decision_ms >= e.closed_minute_ms;
+        add({ ...e, earlyClose: true, tickCaution: lost ? tick.reason : delayed ? "QUOTE_GAP" : null });
+      }
+      ticks.delete(lane);
+    }
   }
-  for (const e of latest.values()) {
+  for (const e of ticks.values()) {
     if (!prefs.kinds.includes(e.kind === "watch" ? "armed" : "invalidated")) continue;
     if (e.kind === "watch" && (delayed || now - snapshot.as_of_ms >= 5000 ||
         (e.valid_until_ms != null && now >= e.valid_until_ms))) continue;
-    // Even a filtered confirmation retires its preview. The fast channel can
-    // never reintroduce an earlier Watch ahead of a committed observation.
-    if (data.events.some(row => row.kind === "signal" && row.strategy === e.strategy && row.side === e.side &&
-        row.decision_ms >= e.decision_ms && row.decision_ms <= through)) continue;
+    if (superseded(e)) continue;
     add(e);
   }
   return result;

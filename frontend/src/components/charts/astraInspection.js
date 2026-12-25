@@ -4,7 +4,10 @@ import { readable } from "./chartPresentation";
 
 const price = n => Number.isFinite(n) && n > 0;
 const conflict = e => e.arbitration === "SIDE_CONFLICT" || e.reason === "SIDE_CONFLICT";
-export const label = e => conflict(e) ? "Conflict" : e.kind === "signal" ? "BUY " + e.side : readable(e.kind);
+export const chartStage = e => e.earlyClose ? (e.kind === "early" ? "1m EARLY" : "1m INVALIDATED")
+  : e.kind === "shadow" && e.variant === "controlled_pullback_1m" ? "1m SHADOW" : e.kind.toUpperCase();
+export const label = e => conflict(e) ? "Conflict" : e.kind === "signal" ? "BUY " + e.side
+  : e.chartOnly ? chartStage(e) : readable(e.kind);
 
 // Optional annotations can fail independently of the original, verified receipt.
 export function planFor(e) {
@@ -83,10 +86,14 @@ export function liveModel(event, option, update, error = false) {
   if (event.chartOnly) {
     const status = {
       watch: "Awaiting strategy confirmation",
-      invalidated: "Watch closed",
+      early: "Experimental · 1m price check passed",
+      invalidated: event.earlyClose ? "1m setup closed" : "Watch closed",
       shadow: "Research only · No trade alert",
     }[event.kind];
-    return { event, option, status, lastUpdate: event.observed_ms, links: [], targets: [] };
+    const note = event.kind === "early" ? "The full strategy checks the 5m close separately."
+      : event.kind === "shadow" && event.variant === "controlled_pullback_1m"
+        ? "The 5m resumption block was still forming at this 1m close." : "";
+    return { event, option, status, note, lastUpdate: event.observed_ms, links: [], targets: [] };
   }
   const p = planFor(event);
   const items = update?.events || [];

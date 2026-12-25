@@ -45,6 +45,73 @@ const watch = { ...event, kind: "watch", id: "w", signal_id: null, observation_o
   reason: "PREMIUM_ABOVE_TRIGGER", details: { trigger: 102, premium_basis: "Live option trade" } };
 const shadow = { ...watch, kind: "shadow", id: "s", strategy: "S3", mode: "shadow", spot: event.spot,
   variant: "controlled_pullback", reason: "CONTROLLED_PULLBACK", observed_ms: now, details: { premium_basis: "Best ask" } };
+const early = { ...watch, kind: "early", id: "first-minute", strategy: "S2", reason: "VWAP_RECLAIM",
+  closed_minute_ms: start, valid_until_ms: now + 60000, observed_ms: now, spot: event.spot,
+  details: { trigger: 102, premium_basis: "Closed 1m premium", regime_state: "TREND_UP", efficiency_pct: 64.25 } };
+
+test.each(["1m", "5m"])("%s: a sealed early close replaces only its own preview until the 5m decision", tf => {
+  const time = start / 1000 - (tf === "5m" ? 120 : 0);
+  const matching = { ...watch, strategy: early.strategy, reason: "VWAP_RECLAIM" };
+  const feed = { ...data, events: [], early_events: [early], watch_events: [matching, { ...watch, id: "s5" }], as_of_ms: now };
+  const view = (patch, filters, pane = index, clock = now, frame = null) =>
+    liveView({ ...feed, ...patch }, subject(pane, tf), params, [{ time }], clock, preferences(filters), frame).signals;
+  const ids = rows => rows.map(r => r.event.id).sort();
+  expect(ids(view())).toEqual(["first-minute", "s5"]);
+  expect(view({}, {}, option).find(row => row.event.id === early.id)).toMatchObject({
+    price: early.premium, event: { chartOnly: true, earlyClose: true, kind: "early" } });
+  expect(ids(view({}, { earlyMarkers: false }))).toEqual(["s5", "w"]);
+  expect(ids(view({}, { kinds: [] }))).toEqual(["first-minute"]);
+  expect(view({}, { mode: "local_ws_v1" })).toEqual([]);
+  expect(view({}, { direction: "PE" })).toEqual([]);
+  expect(view({}, {}, { ...option, strike: option.strike + 100 })).toEqual([]);
+  expect(view({}, {}, index, early.valid_until_ms)).toEqual([]);
+  const confirmed = { ...event, strategy: "S2", decision_ms: now, mode: "strict" };
+  expect(ids(view({ events: [confirmed] }))).toEqual(["s5", confirmed.id]);
+  expect(ids(view({ events: [confirmed] }, { kinds: ["armed"] }))).toEqual(["s5"]);
+  const lost = { ...matching, kind: "invalidated", reason: "PREMIUM_LOST_TRIGGER", decision_ms: now + 1, premium: 99 };
+  const frame = { ...params, as_of_ms: now + 2, watch_events: [lost] };
+  const after = view({}, {}, option, now + 2, frame);
+  expect(ids(after)).toEqual(["first-minute"]);
+  expect(after[0].event.tickCaution).toEqual("PREMIUM_LOST_TRIGGER");
+  expect(early.tickCaution).toBeUndefined();
+});
+
+test("a failed 1m close or missing input invalidates the experimental marker without reviving an old watch", () => {
+  const update = now + 60000;
+  for (const reason of ["PRICE_CLOSE_FAILED", "EARLY_DATA_GAP"]) {
+    const failed = { ...early, id: "failed", kind: "invalidated", reason, premium: null, closed_minute_ms: start + 60000,
+      decision_ms: early.decision_ms + 60000, observed_ms: update, valid_until_ms: update + 60000 };
+    const feed = { ...data, events: [], as_of_ms: update, early_events: [failed, early] };
+    const view = prefs => liveView(feed, subject(index), params, mockBars, update, preferences(prefs)).signals;
+    expect(view().map(r => r.event.id)).toEqual(["failed"]);
+    expect(view({ kinds: ["armed"] })).toEqual([]);
+    expect(view({ earlyMarkers: false })).toEqual([]);
+  }
+});
+
+test("only an eligible HTTP close can produce a 1m marker", () => {
+  const feed = { ...data, events: [], as_of_ms: now };
+  const frame = { ...params, as_of_ms: now + 1, early_events: [early], watch_events: [early] };
+  const view = row => liveView({ ...feed, early_events: [row] }, subject(option), params, mockBars,
+    now + 1, preferences(), frame).signals;
+  expect(view(null)).toEqual([]);
+  for (const patch of [{ strategy: "S5" }, { kind: "watch" }, { signal_id: "bad" }, { observation_only: false },
+    { decision_ms: now + 1 }, { closed_minute_ms: start + 5 }, { closed_minute_ms: start + 60000 },
+    { valid_until_ms: null }, { observed_ms: now + 1 }, { details: { trigger: 200 } }, { plan: {} },
+    { symbol: "NIFTY" }, { expiry: "2026-12-18" }, { contract_key: "X" }]) expect(view({ ...early, ...patch })).toEqual([]);
+  expect(liveView({ ...feed, early_events: [early] }, subject(option), { ...params, as_of_ms: now },
+    mockBars, now, preferences()).signals).toEqual([]);
+});
+
+test("the optional S3 1m shadow remains distinct and yields to an identical 5m shadow", () => {
+  const fast = { ...shadow, id: "fast", variant: "controlled_pullback_1m", reason: "CONTROLLED_PULLBACK_1M" };
+  const ids = rows => liveView({ ...data, events: [], shadow_events: rows, as_of_ms: now }, subject(option),
+    params, mockBars, now, preferences()).signals.map(r => r.event.id);
+  expect(ids([fast])).toEqual(["fast"]);
+  expect(liveModel({ ...fast, chartOnly: true }, true).note).toContain("5m resumption block was still forming");
+  expect(ids([fast, shadow])).toEqual(["s"]);
+  expect(ids([{ ...fast, reason: shadow.reason }])).toEqual([]);
+});
 
 test.each(["1m", "5m"])("%s: tick transitions replace previews without carrying them into historical cursors", tf => {
   const time = start / 1000 - (tf === "5m" ? 120 : 0);
@@ -235,6 +302,20 @@ test("paired inspector identifies S3 shadow without a BUY, links, journal receip
   expect(pair.inspector.textContent).not.toMatch(/BUY|CHoCH|Entry reference|Stop|Target/);
   expect(pair.inspector.querySelector("a")).toBeNull();
   expect(pair.footer.textContent).not.toMatch(/Observed|Watch|Reference/);
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+test("early inspection exposes the trigger and regime only on click without a plan or alert", async () => {
+  const { pair, render } = pairedS5();
+  apiClient.get.mockResolvedValue({ data: { ...data, events: [], early_events: [early], as_of_ms: now } });
+  await render();
+  expect(pair.footer.textContent).toContain("1m EARLY");
+  expect(pair.footer.textContent).not.toMatch(/Trigger|efficiency|Uptrend/);
+  await act(async () => host.querySelector("[data-live]").click());
+  for (const part of ["1m EARLY CE", "Experimental", "1m candle ended", "Trigger ₹102.00", "Uptrend",
+    "Path efficiency 64.3%", "5m close"]) expect(pair.inspector.textContent).toContain(part);
+  expect(pair.inspector.textContent).not.toMatch(/BUY|Entry reference|Stop|Target/);
+  expect(pair.inspector.querySelector("a")).toBeNull();
   expect(apiClient.post).not.toHaveBeenCalled();
 });
 

@@ -65,8 +65,11 @@ function summary(layer, option, now) {
   if (!validMs(layer.through)) return { message: layer.loading ? "Checking observations…" : layer.message || "Waiting for data" };
   if (!fresh(layer.through, now, 15000) || journalDay(now) !== layer.session) return { event, message: "Observations delayed" };
   if (!Array.isArray(layer.allEvents)) return { event, message: "Receipt history unavailable" };
-  const watch = rows.filter(({ event: e }) => (e.chartOnly && e.kind === "watch") ||
-    (activeArm(e, layer, now) && !hasGap(e, layer.gaps, now))).at(-1)?.event;
+  // Keep one provisional chip beside any verified plan. Early price evidence
+  // takes priority over previews, but never enters the plan or alert path.
+  const watch = rows.findLast(({ event: e }) => e.chartOnly && e.kind === "early" && e.valid_until_ms > now)?.event
+    || rows.findLast(({ event: e }) => (e.chartOnly && e.kind === "watch") ||
+      (activeArm(e, layer, now) && !hasGap(e, layer.gaps, now)))?.event;
   if (disputed) return { watch, message: layer.message };
   if (master?.signal_id && event?.id !== master.signal_id)
     return { watch, message: "Master observation outside view" };
@@ -104,9 +107,11 @@ function Levels({ model, touched }) {
 }
 
 function Receipt({ event, watch = false }) {
+  const early = event.kind === "early";
   return <>
-    <b>{watch ? "Watch" : "Observed"} · {event.strike} {event.side} · {event.expiry}</b>
-    <small>{event.strategy} · {event.chartOnly ? "Tick watch" : observationSource(event)} · {stamp(event.decision_ms)}</small>
+    <b>{early ? "1m EARLY" : watch ? "Watch" : "Observed"} · {event.strike} {event.side} · {event.expiry}</b>
+    <small>{event.strategy} · {early ? (event.tickCaution ? "Tick caution" : "Experimental")
+      : event.chartOnly ? "Tick watch" : observationSource(event)} · {stamp(event.decision_ms)}</small>
   </>;
 }
 
@@ -116,10 +121,17 @@ export default function PairedSignalBar({ layer, option, now, historyOnly, repla
     ? { message: replaying ? "Replay · Historical only" : "Historical view · Live levels paused" }
     : summary(layer, option, layer?.clock ?? now);
   const focus = event || watch;
+  const context = layer?.master?.regime;
+  const path = context && Object.hasOwn(context, "path");
   const regime = !historical && layer?.enabled && !layer.error && fresh(layer.through, now, 15000) &&
-    { TREND_UP: "Uptrend", TREND_DOWN: "Downtrend", RANGE: "Range" }[layer.master?.regime?.state];
+    { TREND_UP: "Uptrend", TREND_DOWN: "Downtrend", RANGE: "Range" }[path ? context.path?.state : context?.state];
   return <section className="paired-astra" aria-label="Paired ASTRA observations">
-    <div className="paired-astra-brand"><b>ASTRA{regime && " · " + regime}</b><small>Observation only</small></div>
+    <div className="paired-astra-brand">
+      <b title={regime && path ? "15-minute directional persistence. Descriptive only. No trade vote." : undefined}>
+        ASTRA{regime && " · " + regime}
+      </b>
+      <small>Observation only</small>
+    </div>
     {event && <div className={model ? "paired-astra-receipt" : ""}><Receipt event={event} /></div>}
     {model && <Levels model={model} touched={touched} />}
     {message && <div className="paired-astra-state">
@@ -127,7 +139,7 @@ export default function PairedSignalBar({ layer, option, now, historyOnly, repla
       {!historical && layer?.enabled && validMs(layer.through) && <small>As of {stamp(layer.through)}</small>}
     </div>}
     {chain && onOpenChain && <button type="button" onClick={() => onOpenChain()}>Option chain</button>}
-    {watch && <button type="button" className="paired-astra-watch" onClick={() => layer.select(watch.id)}>
+    {watch && <button type="button" className="paired-astra-watch" data-stage={watch.kind} onClick={() => layer.select(watch.id)}>
       <Receipt event={watch} watch />
     </button>}
     <div className="paired-astra-actions">

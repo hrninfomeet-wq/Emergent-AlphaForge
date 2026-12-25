@@ -69,6 +69,29 @@ test("a fresh tick watch stays accessible alongside the existing unrelated trade
   expect(render(layer)).not.toContain("Watch · 84000 PE");
 });
 
+test("the active 1m price check can be inspected without replacing a verified plan", () => {
+  const layer = view();
+  const early = { ...arm, id: "minute", chartOnly: true, strategy: "S2", kind: "early", valid_until_ms: now + 1 };
+  layer.signals.push({ event: early }, { event: { ...arm, id: "tick", chartOnly: true, strategy: "S5", kind: "watch" } });
+  expect(render(layer)).toContain("1m EARLY · 84000 PE");
+  expect(host.textContent).toContain("Reference₹103.00");
+  click("1m EARLY");
+  expect(layer.select).toHaveBeenCalledWith("minute");
+  expect(render(layer, { now: now + 1 })).toContain("Watch · 84000 PE");
+});
+
+test("directional persistence is descriptive and a missing current path cannot inherit an older state", () => {
+  const layer = view();
+  const master = { observation_only: true, signal_id: signal.id, regime: { state: "TREND_DOWN", path: { state: "TREND_UP" } } };
+  expect(render({ ...layer, master })).toContain("ASTRA · Uptrend");
+  expect(host.querySelector(".paired-astra-brand b").title).toContain("15-minute directional persistence");
+  expect(host.textContent).toContain("Reference₹103.00");
+  master.regime.path = { state: "UNKNOWN" };
+  expect(render({ ...layer, master })).not.toMatch(/Uptrend|Downtrend/);
+  delete master.regime.path;
+  expect(render({ ...layer, master })).toContain("ASTRA · Downtrend");
+});
+
 test("master chooses one eligible signal within a minute without overriding the bid guard or a hidden filter", () => {
   const peer = { ...signal, id: "late", signal_id: "late", strategy: "S2", decision_ms: signal.decision_ms + 5 };
   const master = { observation_only: true, signal_id: signal.id, regime: { state: "TREND_UP" } };

@@ -3,6 +3,7 @@ import { observationSource, strategyNames } from "../../lib/astraVariants";
 import { journalTime, validMs } from "../../lib/s5JournalTime";
 import { reasonText, thresholdText } from "../../lib/s5Observation";
 import { priceText, readable } from "./chartPresentation";
+import { chartStage } from "./astraInspection";
 
 const positive = n => Number.isFinite(n) && n > 0;
 const rupees = n => positive(n) ? "₹" + priceText(n) : "—";
@@ -22,13 +23,23 @@ function DetailColumn({ docked, children }) {
 
 function Evidence({ event: e, docked }) {
   const trigger = e.trigger ?? e.details?.trigger;
+  const efficiency = e.details?.efficiency_pct;
+  const regime = { TREND_UP: "Uptrend", TREND_DOWN: "Downtrend", RANGE: "Range", UNKNOWN: "Unknown" };
   const facts = Object.entries(e.details || {}).filter(([key, value]) =>
     !["premium_basis", "spot_target", "trigger", "recovered_history"].includes(key) &&
+    !(e.earlyClose && ["regime_state", "efficiency_pct"].includes(key)) &&
     (Number.isFinite(value) || typeof value === "boolean" || typeof value === "string"));
   return <details open={docked || undefined} key={e.id} className="text-[11px]">
     <summary className="cursor-pointer text-blue-200">Why? {reasonText(e.reason)}</summary>
     {e.arbitration && <p>{reasonText(e.arbitration)}</p>}
     {e.regime && <p>Regime · {readable(e.regime)}</p>}
+    {e.earlyClose && <>
+      <p>1m candle ended · {stamp(e.closed_minute_ms, true)}</p>
+      {e.kind === "early" && <p>Recheck by · {stamp(e.valid_until_ms, true)}</p>}
+      {Object.hasOwn(regime, e.details?.regime_state) && <p>Market context · {regime[e.details.regime_state]}
+        {Number.isFinite(efficiency) && efficiency >= 0 && efficiency <= 100 &&
+          " · Path efficiency " + Number(efficiency.toFixed(1)) + "%"}</p>}
+    </>}
     {positive(trigger) && <p>Trigger ₹{thresholdText(trigger)}</p>}
     {typeof trigger === "string" && <p>Trigger · {readable(trigger)}</p>}
     {facts.map(([key, value]) => <p key={key}>{readable(key)} · {key.endsWith("_ms")
@@ -65,7 +76,7 @@ export default function AstraSignalCard({ model, onClose, docked = false }) {
     trailRule, spotTarget, indicative, status, lastUpdate, note, bids, links = [] } = model;
   const conflict = e.arbitration === "SIDE_CONFLICT" || e.reason === "SIDE_CONFLICT";
   const signal = e.kind === "signal" && !conflict;
-  const stage = e.chartOnly ? e.kind.toUpperCase() : e.kind !== "signal" ? (docked && e.kind === "armed" ? "Watch" : readable(e.kind))
+  const stage = e.chartOnly ? chartStage(e) : e.kind !== "signal" ? (docked && e.kind === "armed" ? "Watch" : readable(e.kind))
     : conflict ? "Conflict" : docked && !replay ? "Observed" : "BUY";
   const source = replay ? (synthetic ? "Synthetic replay" : "Offline replay")
     : e.chartOnly || e.mode === "strict" || e.mode === "local_ws_v1" ? observationSource(e) : "Source unavailable";
@@ -85,8 +96,9 @@ export default function AstraSignalCard({ model, onClose, docked = false }) {
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-2">
         <strong className="text-[15px] leading-6 text-slate-50">{e.symbol} {e.strike} {e.side}</strong>
-        <span className={"rounded px-1.5 py-0.5 font-semibold uppercase " +
-          (e.kind === "shadow" ? "bg-violet-400/10 text-violet-200" : e.kind === "invalidated" ? "bg-rose-400/10 text-rose-200"
+        <span className={"rounded px-1.5 py-0.5 font-semibold " + (e.chartOnly ? "" : "uppercase ") +
+          (e.kind === "early" ? "bg-cyan-400/10 text-cyan-200" : e.kind === "shadow" ? "bg-violet-400/10 text-violet-200"
+          : e.kind === "invalidated" ? "bg-rose-400/10 text-rose-200"
           : !signal ? "bg-amber-400/10 text-amber-200" : e.side === "PE"
             ? "bg-rose-400/10 text-rose-300" : "bg-emerald-400/10 text-emerald-300")}>{stage} {e.side}</span>
       </div>
@@ -130,6 +142,9 @@ export default function AstraSignalCard({ model, onClose, docked = false }) {
           {validMs(lastUpdate) && <span className="text-[11px]">{stamp(lastUpdate, true)}</span>}
         </div>
         {note && <p className="text-[11px]">{note}</p>}
+        {e.tickCaution && <p className="text-[11px] text-amber-200">
+          {e.tickCaution === "QUOTE_GAP" ? "Live ticks unavailable." : "Latest ticks no longer meet the price rule."} Awaiting the next 1m check.
+        </p>}
         {model.preview ? <>
           <p className="text-[11px] text-blue-200">{reasonText(e.reason)}</p>
           <p className="text-[11px] text-slate-400">Click to pin and inspect evidence</p>

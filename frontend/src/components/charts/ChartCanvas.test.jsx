@@ -205,7 +205,8 @@ test.each([true, false])("outside-candle annotations stay distinct and clickable
     event: { chartOnly: kind !== "signal", kind, side, id, strategy: kind === "shadow" ? "S3" : "S5" } });
   const onSelectLive = jest.fn();
   const liveSignals = [row("watch", "a"), row("watch", "b"), row("invalidated", "v", "PE"),
-    row("shadow", "s"), row("signal", "buy")];
+    row("shadow", "s"), row("early", "early"), row("signal", "buy"), row("shadow", "fast")];
+  liveSignals.at(-1).event = { ...liveSignals.at(-1).event, variant: "controlled_pullback_1m", mode: "shadow" };
   await render({ paired, liveSignals, onSelectLive });
   const markers = createSeriesMarkers.mock.lastCall[1];
   expect(markers).toMatchObject([{ shape: "arrowUp", text: paired ? "" : "S5 BUY CE" }]);
@@ -223,7 +224,8 @@ test.each([true, false])("outside-candle annotations stay distinct and clickable
   badges.paneViews()[0].renderer().draw({ useMediaCoordinateSpace: draw =>
     draw({ context, mediaSize: { width: 300, height: 270 } }) });
   expect(labels).toMatchObject([{ text: "WATCH CE", color: "#fbbf24" },
-    { text: "INVALIDATED PE", color: "#fb7185" }, { text: "S3 SHADOW CE", color: "#c4a3ff" }]);
+    { text: "INVALIDATED PE", color: "#fb7185" }, { text: "S3 SHADOW CE", color: "#c4a3ff" },
+    { text: "1m EARLY CE", color: "#67e8f9" }, { text: "S3 1m SHADOW CE", color: "#c4a3ff" }]);
   for (const { x, y, text } of labels) {
     expect(x + context.measureText(text).width).toBeLessThan(300);
     const hit = badges.hitTest(x + 5, y);
@@ -231,7 +233,7 @@ test.each([true, false])("outside-candle annotations stay distinct and clickable
     chart.subscribeClick.mock.lastCall[0]({ hoveredObjectId: hit.externalId });
   }
   chart.subscribeClick.mock.lastCall[0]({ hoveredObjectId: markers[0].id });
-  expect(onSelectLive.mock.calls).toEqual([[["a", "b"]], ["v"], ["s"], ["buy"]]);
+  expect(onSelectLive.mock.calls).toEqual([[["a", "b"]], ["v"], ["s"], ["early"], ["fast"], ["buy"]]);
   await render();
   expect(series.detachPrimitive).toHaveBeenCalledWith(badges);
 });

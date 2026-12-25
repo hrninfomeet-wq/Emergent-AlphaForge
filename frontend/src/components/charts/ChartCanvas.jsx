@@ -75,7 +75,8 @@ function ReceiptMarkers({ chart, series, signals, theme, onSelect, onHover, astr
   for (const { event, time, price } of rows) {
     // One label per state on a candle. Strict/local copies and simultaneous
     // legs share a click target without merging with a BUY at the same price.
-    const key = live && event.chartOnly ? time + "/" + event.kind : time + "/" + price;
+    const key = live && event.chartOnly ? [time, event.kind, event.mode === "shadow" ? event.variant : ""].join("/")
+      : time + "/" + price;
     if (!points.has(key)) points.set(key, { time, price, sides: [], ids: [], events: [] });
     const point = points.get(key);
     const replayLabel = lifecycleLabels[event.kind]?.[0] ?? (event.strategy + " " + event.side);
@@ -136,14 +137,16 @@ const lifecycleLabels = {
 // Keep every receipt at a shared point addressable, with one compact marker.
 function livePoint(events, theme, paired, option) {
   if (events[0]?.chartOnly) {
-    const { kind } = events[0];
+    const { kind, variant } = events[0];
     const side = [...new Set(events.map(e => e.side))].sort().join("/");
     const [label, ink] = {
       watch: ["WATCH", "#fbbf24"],
+      early: ["1m EARLY", "#67e8f9"],
       invalidated: ["INVALIDATED", "#fb7185"],
-      shadow: ["S3 SHADOW", "#c4a3ff"],
+      shadow: [variant === "controlled_pullback_1m" ? "S3 1m SHADOW" : "S3 SHADOW", "#c4a3ff"],
     }[kind];
-    return { badge: kind, color: chartInk(ink, theme), text: label + " " + side };
+    const caution = events.some(e => e.tickCaution);
+    return { badge: kind, color: chartInk(ink, theme), text: label + " " + side + (caution ? " !" : "") };
   }
   const signals = events.filter(e => e.kind === "signal");
   const first = signals[0] || events[0];

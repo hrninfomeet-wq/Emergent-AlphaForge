@@ -20,24 +20,36 @@ export function astraBadges(chart, series, markers, theme) {
       if (high == null || low == null) continue;
       const width = Math.ceil(ctx.measureText(text).width) + 12;
       const left = Math.max(2, Math.min(mediaSize.width - width - 2, Math.round(x - width / 2)));
-      const below = high < 38 || (badge === "watch" && low + 38 <= mediaSize.height);
+      const below = high < 38 || (["watch", "early"].includes(badge) && low + 38 <= mediaSize.height);
       const dir = below ? 1 : -1;
       const dot = (below ? low : high) + dir * 6;
       let y = Math.round(dot + dir * (height / 2 + 7));
       while (boxes.some(b => left < b.right + 3 && left + width + 3 > b.left && Math.abs(b.y - y) < height + 3))
         y += dir * (height + 3);
       if (y < height / 2 || y + height / 2 > mediaSize.height) continue;
-      boxes.push({ left, right: left + width, y, x, dot, id });
-      ctx.fillStyle = ctx.strokeStyle = color;
-      ctx.beginPath();
-      ctx.moveTo(x, dot);
-      ctx.lineTo(x, y - dir * height / 2);
-      ctx.stroke();
-      ctx.beginPath();
-      if (badge === "shadow") ctx.rect(x - 3, dot - 3, 6, 6);
-      else ctx.arc(x, dot, 3, 0, 2 * Math.PI);
-      ctx.fill();
+      // Labels on the same side of a candle share one stem. Paint every
+      // connector first so a later badge never draws across earlier text.
+      if (!boxes.some(b => b.x === x && b.dot === dot)) {
+        ctx.fillStyle = ctx.strokeStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(x, dot);
+        ctx.lineTo(x, y - dir * height / 2);
+        ctx.stroke();
+        ctx.beginPath();
+        if (badge === "shadow") ctx.rect(x - 3, dot - 3, 6, 6);
+        else if (badge === "early") {
+          ctx.moveTo(x, dot - 4);
+          ctx.lineTo(x + 4, dot);
+          ctx.lineTo(x, dot + 4);
+          ctx.lineTo(x - 4, dot);
+        } else ctx.arc(x, dot, 3, 0, 2 * Math.PI);
+        ctx.fill();
+      }
+      boxes.push({ left, right: left + width, y, x, dot, id, color, width, text });
+    }
+    for (const { left, y, width, color, text } of boxes) {
       ctx.fillStyle = chartPalette(theme).background;
+      ctx.strokeStyle = color;
       ctx.beginPath();
       ctx.roundRect(left, y - height / 2, width, height, 4);
       ctx.fill();
