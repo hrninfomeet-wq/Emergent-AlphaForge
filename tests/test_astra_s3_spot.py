@@ -55,3 +55,16 @@ def test_clock_gaps_never_use_a_later_version(fault):
     else:
         row["bar_status"] = "partial"
     assert M-10 not in original_minutes(S, docs, M-25, M)
+
+
+def test_status_compares_revisions_but_refuses_to_rewrite_shadow_history():
+    from app.option_engine.s3_shadow import digest
+    from scripts.astra_s3_status import audit
+
+    docs = versions()
+    key = digest(original_minutes(S, docs, M-25, M))
+    cut = dict(minute=M, spot_hash=key)
+    assert audit(S, docs, [cut])["differences"] == [dict(minute=M, original=None, revised="PE")]
+    docs[14]["bar_history"][0]["close"] = 25418.45
+    assert audit(S, docs, [cut])["counts"] == {"receipt_drift":1}
+    assert cut == dict(minute=M, spot_hash=key)
