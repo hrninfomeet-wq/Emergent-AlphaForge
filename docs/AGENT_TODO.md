@@ -13,8 +13,10 @@
 ### Charts · Session controls and cleanup · 26 December 2026
 
 - [x] Baseline `f866fbbc`. Verified December 24 S5 observations for both indices and the separate Premium Signals and Order Flow studies. December 25 was closed.
-- [ ] Check session selection before master arbitration and on tick previews. Preserve original strategy evidence, in-progress tracking and the existing Monday monitor.
-- [ ] Check keyboard focus, buy markers, retirement of Premium Momentum, regressions and installed paired build.
+- [x] Dated selection before master voting, tick previews, restart recovery and prior bid tracking. Changes affect both indices at the next minute, or at the open. All six remain recorded. The S3 controlled pullback study remains shadow only.
+- [x] Paired controls and cleanup installed locally at `345c2975`, then spacing update `e3ecb708`. The 24 December evidence matched before and after. The scheduled Monday monitor remains active. No live performance conclusion from the browser fixtures.
+- [x] 2,316 selected backend checks passed with isolated Mongo, the other 21 passed with Node added to the test environment. All 631 frontend tests passed. Local release checkpoints live under `%LOCALAPPDATA%/AlphaForge/releases/20261226-astra-controls` and `20261226-astra-spacing`.
+- [ ] During the 28 December observation, record which strategies were selected at each cut. Keep research counts, master eligibility and on-screen markers separate. Leave operator choices alone.
 
 ### ASTRA · Signal latency · 28 December 2026 session
 

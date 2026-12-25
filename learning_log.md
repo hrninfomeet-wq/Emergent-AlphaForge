@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-26 — Session strategy selection and chart visibility
+
+- Lesson. Select eligible strategies at each original decision minute, before voting. Keep all source observations for research and restart recovery. A missing marker must never cancel an active opposing vote.
+- Worked. An isolated database reproduced a delayed save, a missing opposing marker and pauses before and after a decision. The installed app reproduced the two December 24 S5 calls. Simultaneous WATCH and buy markers on both charts exposed an overlap missed by shape and color checks. Reserve the wick and the arrow hit area before placing badges.
+- Avoid. Do not infer engine membership from a research toggle or blame a quiet session on shadow mode. Check the minute-by-minute reasons. Verify mounted optimizer plugins separately from image contents when checking a release.
+
 ## 2026-12-25 — Timing ASTRA signals
 
 - Lesson. A committed decision, an API response and a marker frame have different clocks. Separate cold option selection from an already visible contract. Keep the user's own chart timings separate from the automated monitor.

@@ -2,6 +2,13 @@
 
 All notable changes to AlphaForge Trading Lab.
 
+## 2026-12-26 · Chart controls and ASTRA session selection
+
+- In a live chart use **F** to expand or restore the active chart, **/** for indicators, **?** for search help, and **Esc** to close. Typing a letter or digit starts symbol search. **Shift+F** starts a symbol with F. Select a result to change charts.
+- Use **Signals → ASTRA strategies → Apply to session** to choose S1–S6 for both NIFTY and SENSEX. **None → Pause all signals** pauses new ASTRA calls. Choices start at the open or next minute and reset for the following session. Existing calls keep their bid tracking. The separate visibility and alert filters still apply.
+- Increased buy arrow size, moved the arrows clear of wicks and reserved their space when drawing preview labels. Dark charts use blue for calls and yellow for puts. White charts use blue and purple.
+- Removed the standalone Premium Momentum screen, navigation, tuner and two page-specific endpoints. Shared backtest, optimizer and trading paths remain. Premium Signals Flow v2 and Order Flow remain independent research studies.
+
 ## 2026-12-25 · ASTRA signal latency
 
 - Added independent decision, receipt and first-frame timing for the paired index and exact option. Reports separate native-frame estimates, drawn labels, and option warm-up.
