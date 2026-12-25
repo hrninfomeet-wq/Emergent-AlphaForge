@@ -529,8 +529,8 @@ async def run(db, stream=None):
             from . import recovery
             jobs.append(recovery.run(db, stream))
     if stream is not None and tick_watch_enabled():
-        from . import tick_watch
-        jobs.extend((tick_watch.run(db, stream), latency.run(db)))
+        from . import flow_shadow, tick_watch
+        jobs.extend((tick_watch.run(db, stream), latency.run(db), flow_shadow.run(db, stream)))
     if os.getenv(field_clocks.SOURCE) and os.getenv(field_clocks.DIRECTORY):
         jobs.append(market_inputs.run_fields(db))
     if stream is not None and expiry_books():

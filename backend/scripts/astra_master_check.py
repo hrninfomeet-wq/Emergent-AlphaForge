@@ -24,7 +24,7 @@ from app.option_engine.config import GRACE_MS, IST, MINUTE, OPEN, REFERENCE, SHA
 from app.option_engine.diagnostics import category
 from app.option_engine.local_fields import MODE
 from app.option_engine.market import BOOKS, discard_after
-from app.option_engine import market_inputs
+from app.option_engine import flow_shadow, latency, market_inputs
 from app.option_engine.observer import STOP, identity
 from app.option_engine.policy import ARMS, WINDOWS
 from app.option_engine.strategies.expiry import FILTER
@@ -169,6 +169,52 @@ def readiness_summary(status):
     return result
 
 
+def shadow_summary(events, samples, now):
+    """Compare immutable producer IDs once. Browser paints and daily reruns are not new cases."""
+    by_id = {r["_id"]: r for r in samples}
+    totals = Counter()
+    lanes = {"premium": Counter(), "book": Counter()}
+    signals, missing = [], []
+    matched = complete = missing_depth = 0
+    for e in events:
+        key = e["event_id"]
+        totals[e["kind"]] += 1
+        row = by_id.pop(key, None)
+        status = None
+        if row and (not row.get("observation_only") or any(
+                row.get(k) != e.get(k) for k in ("contract", "decision_ms", "strategy", "mode", "kind"))):
+            row, status = None, "MISMATCH"
+        elif not row:
+            status = "PENDING" if now - e["available_ms"] < 30_000 else "MISSING"
+        if row:
+            matched += 1
+            no_depth = row["book"]["state"] == "OBSERVED" and row["book"].get("depth") is None
+            missing_depth += no_depth
+            complete += all(row[lane]["state"] == "OBSERVED" for lane in lanes)
+        elif status != "PENDING":
+            missing.append(key)
+        for lane in lanes:
+            lanes[lane][row[lane]["state"] if row else status] += 1
+        if e["kind"] == "signal":
+            signal = select(e, "event_id", "decision_ms", "strategy", "mode", "contract")
+            signal.update(select(row, "premium", "book", "measured_ms") if row else {"state": status})
+            signals.append(signal)
+    state = ("NO_CANDIDATES" if not totals else "COMPLETE" if complete == sum(totals.values()) and not missing_depth
+             else "PARTIAL" if matched else "NO_SAMPLES" if missing else "PENDING")
+    return dict(state=state, candidates=dict(totals), matched=matched, both_observed=complete,
+                premium=dict(lanes["premium"]), book=dict(lanes["book"]), missing_depth=missing_depth,
+                signals=signals,
+                missing=len(missing), missing_ids=missing[:20], unmatched_samples=len(by_id))
+
+
+def shadow_check(db, s, now):
+    scope = dict(session=s.day, symbol=s.symbol)
+    query = flow_shadow.candidates(s.day, symbol=s.symbol, available_ms={"$lte": now})
+    events = db[latency.COLLECTION].find(query).max_time_ms(1500)
+    rows = db[flow_shadow.COLLECTION].find(dict(scope, measured_ms={"$lte": now})).max_time_ms(1500)
+    return shadow_summary(events, rows, now)
+
+
 def checkpoint(db, s, now):
     ms = int(now.timestamp() * 1000)
     # Leave time for the delayed S5 and shared observer commits before declaring any hole.
@@ -177,6 +223,11 @@ def checkpoint(db, s, now):
     errors = []
     view = {}
     result = {"symbol": s.symbol, "errors": errors}
+    try:
+        result["flow_shadow"] = shadow_check(db, s, ms) if ms >= s.at(OPEN) else {"state": "PENDING"}
+    except Exception:
+        errors.append("FLOW_SHADOW_UNAVAILABLE")
+        result["flow_shadow"] = {"state": "UNAVAILABLE"}
     if not future:
         try:
             view = projection(s, "signals")
@@ -199,6 +250,11 @@ def checkpoint(db, s, now):
     except Exception:
         errors.append("SUPPORT_UNAVAILABLE")
     result["expiry"] = expiry
+    expected = {e["id"] for e in view.get("events", []) if e.get("kind") == "signal"}
+    tracked = {r["event_id"] for r in result["flow_shadow"].get("signals", [])}
+    result["flow_shadow"]["visible_signals_without_producer"] = sorted(expected - tracked)
+    if expected - tracked and result["flow_shadow"]["state"] != "UNAVAILABLE":
+        result["flow_shadow"]["state"] = "PARTIAL"
     result["option_close"] = hm(session_spec(s.day, OPTIONS, index_expiry=expiry).close_min) if expiry else None
     result["strategies"] = strategies(s, view, expiry, minute)
     result["strict_summary"] = {k: v["strict"]["state"] for k, v in result["strategies"].items()}

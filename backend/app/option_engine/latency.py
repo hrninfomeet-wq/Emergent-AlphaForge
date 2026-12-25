@@ -47,7 +47,13 @@ class Recorder:
         self.known[key] = (row, set())
         if len(self.known) > LIMIT:
             self.known.popitem(last=False)
-        self.enqueue("event:" + key, row)
+        # Only the producer receipt carries the original contract. Client, route
+        # and paint samples cannot request studies or override the chosen leg.
+        contract = {k: e.get(k) for k in ("side", "strike", "expiry", "instrument_key", "variant")}
+        evidence = e.get("evidence")
+        contract["contract_key"] = e.get("contract_key") or (
+            evidence.get("contract_key") if isinstance(evidence, dict) else None)
+        self.enqueue("event:" + key, dict(row, contract=contract))
 
     def client(self, sample, now):
         if not isinstance(sample, dict) or not isinstance(sample.get("id"), str):
