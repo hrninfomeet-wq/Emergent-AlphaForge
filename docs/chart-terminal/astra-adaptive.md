@@ -1,6 +1,17 @@
 # ASTRA adaptive inputs and next-session validation
 
-**Installed on 24 December 2026 after the close.** The paired workspace on port 3000 and the API on 8001 both report `78e6468`. The master produces observations only. There is no new order path. [Prior input audit](astra-master-inputs.md) and [original session evidence](phase-2-close.md) remain historical checkpoints.
+**Installed locally on 26 December 2026.** The paired workspace on port 3000 and the API on 8001 run `01f6bcd5`. The master produces observations only. There is no new order path. [Prior input audit](astra-master-inputs.md) and [original session evidence](phase-2-close.md) remain historical checkpoints.
+
+## Monday 28 December · Release checks
+
+Keep the existing read-only observation schedule. The weekend probe returned PENDING for both indices, all six strategies selected. Monday's login, dated masters, subscriptions and on-time receipts are still unverified.
+
+1. **Pre-open.** Confirm authorization before 08:45 IST. Review the dated S2 manifests, front futures and S6 constituents. During regular sessions the existing feed supervisor may start the stream and roller from 09:13 if authorized. Manual suppression still applies. On 24 December the observed connection started at 09:15:15.737. Both first minutes were partial. Check the first full 09:15 bar by 09:16:10, then the first five-minute window. A chart recovered later cannot prove on-time data.
+2. **During trading.** Check REST and passive WebSocket observations individually. The listener arms before rollover. Only the post-close plan can admit data. The checkpoint's `explicit_flat_future` counts recorded unchanged zero-volume futures bars separately from traded bars. A local decision also requires price continuity with the preceding close, no conflicts and trades in the current five-minute interval. Strict gates remain unchanged. Inspect S5's first reference and any recoveries independently of chart availability.
+3. **S2.** If a timely complete primary ranking is absent and the exact listing exceeds the 500-contract full-quote limit, one low-priority [dated option chain](https://upstox.com/developer/api-documentation/get-pc-option-chain/) can provide the entire ranking. Reject a late or incomplete response. No merged snapshots, assumed OI, or extra retries. Check real coverage near 11:00, including the 21-bar volume requirement and fresh OI comparisons.
+4. **Expiry.** Read the actual 14:00 decision first. An invalid spot prefix on 24 December blocked both strict SENSEX expiry openings. The local S4 range rule rejected its setup. The next 49 local S4 checks were unarmed, not separate outages. Later independent gaps still count. On a non-expiry, mark these paths ineligible. Preserve the distinct S3 controlled pullback study.
+
+Release proof lives under `%LOCALAPPDATA%/AlphaForge/releases/20261226-astra-inputs`. The new receipt path replayed the dated futures below with simulated clocks in disposable Mongo (`historical.log`). SENSEX blocked 12:15, 12:20, 12:25 and 12:30 IST intervals by start. All 136 complete OHLCV comparisons agreed. The large-chain test used a synthetic 536-leg listing. The historical S5 IDs and hashes of 12 observation, bid and manifest records matched across deployment. No live timing inference. [Flow v2 and Order Flow evaluation](../astra/flow-integration-20261226.md).
 
 ## What the 10 of 344 measured
 
@@ -39,7 +50,7 @@ The next listed option expiries were 29 December for NIFTY and 31 December for S
 
 ### Checks before the open
 
-1. A real after-close request and the installed ranking parser reproduced 370 NIFTY chain legs for 376 terms. A single full quote returned 376 valid OI values including 14 explicit zeros. The SENSEX chain itself matched all 536 listed legs including 295 zeros. A partial SENSEX chain of this size cannot use the 500-instrument fallback. S2 must abstain if it cannot form a valid complete rank. The test used an artificial decision boundary and does not certify Monday's latency.
+1. A real after-close request and the 24 December ranking parser reproduced 370 NIFTY chain legs for 376 terms. A single full quote returned 376 valid OI values including 14 explicit zeros. The SENSEX chain itself matched all 536 listed legs including 295 zeros. This exceeds the single full quote size. See the 26 December dated-chain fallback above. S2 must abstain if it cannot form a valid complete rank. The test used an artificial decision boundary and does not certify Monday's latency.
 2. The historical range call omitted the current day. [Historical data](https://upstox.com/developer/api-documentation/v3/get-historical-candle-data/) supplied 23 December and intraday supplied 24 December. The last session's close and dated listing selected ten NIFTY contracts. Each day contributed 390 minutes per contract. All 7,800 rows passed and all 2,340 overlapping warehouse rows agreed. Prior expiry 22 December was checked against dated contracts and chain history.
 3. Staged only the NIFTY S2 section and its digested history in the existing read-only input mount, `/opt/astra-inputs/manifests/NIFTY-2026-12-28{.history,}.json`. The installed reader accepted both sessions and rejected a damaged digest. No future database receipt was inserted. The daily S6 section stays automatic. SENSEX starts its new cycle on Monday under the present listings, with no earlier day to preload. If the terms change, review the dated file before pre-open ends. A rejected file can block automatic acquisition of its section.
 

@@ -13,10 +13,11 @@
 ### ASTRA · Monday input readiness and independent flow review · 26 December 2026
 
 - [x] Baseline `e3ecb708` on both services. Preserve the installed paired controls, strategy rules, regime, observation journals, live timing and operator settings. The 24 December shared minute cache has expired. Do not rewrite that session.
-- [ ] Reproduce lost first frames and explicit quiet futures. Verify both indices with busy REST, conflicting observations, a missing minute, a reconnect and a wholly quiet interval. Keep strict and local clocks separate.
-- [ ] Reconcile opening evidence and expiry veto counts. Check the dated S2 and S6 inputs, and separate unobservable strict fields from local study coverage.
-- [ ] Review Premium Signals Flow v2 and Order Flow using their own source and recorded evidence. No additional order path or vote.
-- [ ] Run regression, paired local installation and the existing Monday monitor rehearsal. Live validation remains due 28 December.
+- [x] `17a99aa5` prewarms the stream and roller, arms passive minute reads and separates observed flat futures from absent bars. Both indices passed busy REST, conflict, missing bar, reconnect and quiet interval checks. December 24 receipt replay matched 136 completed five-minute intervals with simulated clocks.
+- [x] `6b77213` adds the single-snapshot large chain route and readiness evidence. `1b6c88bb` reconciles unarmed expiry periods with the actual opening decision. Keep strict fields and certified basket evidence separate from local studies.
+- [x] [Independent Flow review](astra/flow-integration-20261226.md). No additional vote, signal or order path. Test firm bids and premium response prospectively first.
+- [x] Paired local release `01f6bcd5`. 2,059 selected backend checks passed in isolation and the remaining Node-dependent check passed on the host. All 631 frontend tests passed. Both original S5 IDs and dated records survived the rollout. Weekend checkpoint PENDING. Monitor smoke had zero read or write failures.
+- [ ] Follow the [28 December input checks](chart-terminal/astra-adaptive.md) with the existing heartbeat. Verify live arrival times, S2 rank coverage, S5 continuity and the daily basket. Record expiry eligibility separately from failures. No need to schedule another monitor.
 
 ### Charts · Session controls and cleanup · 26 December 2026
 

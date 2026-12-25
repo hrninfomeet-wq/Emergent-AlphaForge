@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-26 — Market data at the decision boundary
+
+- Lesson. A chart can later show a complete session even when the first bar arrived too late. Trace the stream connection, receipt and decision times before classifying a missing prefix.
+- Worked. Pre-arm the existing listener, then retest admissions against the post-close plan. Verify individual OHLCV rows against independent five-minute bars. Only explicit unchanged zero-volume minutes with a matching preceding close can bridge local continuity. Replay matched 68 intervals per index and rejected four wholly quiet SENSEX intervals.
+- Avoid. Never join incomplete OI rankings from different times or count the minutes following a single expiry veto as new outages. Strict Flow v2 repeated seven standard paper attempts. Compare unique candidate IDs before judging incremental value.
+
 ## 2026-12-26 — Session strategy selection and chart visibility
 
 - Lesson. Select eligible strategies at each original decision minute, before voting. Keep all source observations for research and restart recovery. A missing marker must never cancel an active opposing vote.

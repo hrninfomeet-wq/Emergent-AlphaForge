@@ -2,6 +2,12 @@
 
 All notable changes to AlphaForge Trading Lab.
 
+## 2026-12-26 · ASTRA market inputs
+
+- Start the authorized feed and candle recorder before the regular open and listen for completed bars before each minute rolls over. Local futures checks distinguish an unchanged no-trade minute from missing evidence. A fully quiet five-minute interval still blocks confirmation.
+- Give S2 a single dated-chain fallback for oversized listings. Keep the full contract set and the existing decision deadline. Report the actual expiry opening veto or missing input separately from later unarmed minutes.
+- [Monday checklist](docs/chart-terminal/astra-adaptive.md) and [independent Flow review](docs/astra/flow-integration-20261226.md). No change to strategy voting, regime thresholds or execution.
+
 ## 2026-12-26 · Chart controls and ASTRA session selection
 
 - In a live chart use **F** to expand or restore the active chart, **/** for indicators, **?** for search help, and **Esc** to close. Typing a letter or digit starts symbol search. **Shift+F** starts a symbol with F. Select a result to change charts.
