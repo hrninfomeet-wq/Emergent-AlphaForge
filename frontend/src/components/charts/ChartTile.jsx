@@ -32,12 +32,13 @@ import { chartApi } from '../../lib/chartApi';
 import { defaultAnalysisSettings, normalizeAnalysisSettings } from '../../lib/chartAnalysisSettings';
 import { matchingPositions, priceText, readable, sessionQuote, streamFreshness, TIMEFRAMES, timeText } from './chartPresentation';
 import { instrumentIdentity, normalizeBars } from '../../lib/chartModel';
+import { optionId } from '../../lib/pairedContract';
 
 const NO_BARS = [];
 
 // The paired panel and classic tile share the same controls. Collapsing a
 // section changes visibility only, never the selected studies or their feeds.
-function ChartControlBar({ children, research, display, studies }) {
+function ChartControlBar({ children, research, display, studies, expandedResearch }) {
   const [open, setOpen] = useState(null);
   const id = useId();
   const controls = useRef(null);
@@ -46,9 +47,17 @@ function ChartControlBar({ children, research, display, studies }) {
     if (!open || !panel) return;
     // The paired drawer is height-limited. Reveal its controls without
     // scrolling the page or moving either price chart.
+    if (open === 'Research' && expandedResearch) {
+      const trigger = controls.current.querySelector('.chart-control-panel > button[aria-expanded=true]');
+      if (trigger) {
+        const top = panel.querySelector('header')?.getBoundingClientRect().bottom ?? panel.getBoundingClientRect().top;
+        panel.scrollTop += trigger.getBoundingClientRect().top - top - 6;
+        return;
+      }
+    }
     const overflow = controls.current.getBoundingClientRect().bottom - panel.getBoundingClientRect().bottom;
     if (overflow > 0) panel.scrollTop += overflow;
-  }, [open]);
+  }, [open, expandedResearch]);
   const disclosure = (name, title) => <button type="button" className="chart-control-trigger"
     title={title} aria-expanded={open === name} aria-controls={id + name}
     onClick={() => setOpen(current => current === name ? null : name)}>
@@ -226,15 +235,26 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
   const [journalSetup, setJournalSetup] = useState('');
   const [historyKey, setHistoryKey] = useState(null);
   const symbol = journalSymbol(selected, tile.timeframe);
-  const showJournal = journalOpen && !!symbol && !viewingHistory;
+  // The paired option is verified by the workspace. Never project index
+  // prices or activate index alerts on a premium chart.
+  const journalContract = paired && selected.kind === 'option' && !historyOnly && !picking && pair.option &&
+    optionId(pair.option) === optionId(selected) && optionId(pair.option) === optionId(tile.instrument) ? pair.option : null;
+  const journalIndex = symbol || (journalContract && journalSymbol({ kind: 'index', instrument_key: journalContract.underlying_key }, tile.timeframe));
+  const showJournal = journalOpen && !!journalIndex && !viewingHistory;
   const canShowResearchStatus = !historyOnly && !!symbol && !showJournal;
-  const journal = useOptionSignalJournal(historyOnly || (paired && !showJournal) ? null : symbol, showJournal && !historyOnly);
+  const journal = useOptionSignalJournal(historyOnly || (paired && !showJournal) || (journalContract && (!active || !pair.research))
+    ? null : journalIndex, showJournal && !historyOnly && !journalContract, !!journalContract);
   const sessionDay = journalDay(now) || journal.snapshot?.current_session;
-  const sessionKey = symbol + '/' + sessionDay;
+  const sessionKey = journalIndex + '/' + sessionDay;
   const history = showJournal && historyKey === sessionKey;
   const overlaySetup = showJournal ? journalSetup : '';
-  const view = useMemo(() => journalView(symbol, journal.items, overlaySetup, planId, { day: sessionDay, history }),
-    [symbol, journal.items, overlaySetup, planId, sessionDay, history]);
+  const view = useMemo(() => {
+    const plans = journalContract ? journal.items.filter(plan => plan.symbol === journalIndex &&
+      plan.contract?.instrument_key === journalContract.instrument_key && plan.contract.expiry === journalContract.expiry &&
+      plan.contract.strike === journalContract.strike && plan.contract.side === journalContract.option_type &&
+      plan.side === journalContract.option_type) : journal.items;
+    return journalView(journalIndex, plans, overlaySetup, planId, { day: sessionDay, history });
+  }, [journalIndex, journalContract, journal.items, overlaySetup, planId, sessionDay, history]);
   const selectChartPlan = useCallback(id => {
     if (!showJournal) {
       setHistoryKey(null);
@@ -288,9 +308,9 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
     : structure?.pattern?.kind === 'converging_triangle'
       ? `Triangle · ${priceText(structure.pattern.lower)}–${priceText(structure.pattern.upper)}`
       : structure?.lines?.length || structure?.event ? 'Structure' : 'Awaiting pivots';
-  const livePlan = (!paired || showJournal) && !historyOnly && sameInstrument && !(showJournal && history)
+  const livePlan = !journalContract && (!paired || showJournal) && !historyOnly && sameInstrument && !(showJournal && history)
     ? liveBuyPlan(journal, symbol, now, showJournal ? view.setup : "") : null;
-  const projection = livePlan || (!historyOnly && sameInstrument && showJournal && reviewedBuyPlan(view.selected, planId, symbol));
+  const projection = livePlan || (!journalContract && !historyOnly && sameInstrument && showJournal && reviewedBuyPlan(view.selected, planId, symbol));
   const liveSpot = !historyOnly && freshness.tone === "success" && data.snapshot?.instrument_key === selected.instrument_key
     ? data.snapshot?.tick?.last_price : null;
   const warnings = [...new Set([...(data.warnings || []), ...(data.snapshot?.warnings || [])].filter(Boolean))];
@@ -314,6 +334,12 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
     {structure && patternData.prediction?.status === 'waiting' && ' · Forecast waiting'}
     {structure && patternData.prediction?.status === 'unavailable' && ' · Forecast unavailable'}
   </small>;
+  const overlays = analysisOpen && <ChartAnalysisPanel settings={analysisSettings} onChange={value => onChange({ analysis: value })} analysis={analysis} now={chartNow} replaying={replaying} option={selected.kind === 'option'} />;
+  const signals = showJournal && (replaying ? <ReplayOptionSignals plans={replayPlans} loading={replay.loading}
+    selected={replayPlan} onSelect={selectReplayPlan} /> : <OptionSignalJournal symbol={journalIndex} contract={journalContract} journal={journal} view={view} selected={view.selected}
+    onScope={past => { setHistoryKey(past ? sessionKey : null); setPlanId(null); }}
+    onSelect={setPlanId} onSetup={setJournalSetup} now={now} />);
+  const expandedResearch = showJournal ? 'signals' : analysisOpen ? 'overlays' : null;
   const signalDisplay = patternTimeframe && <div className="chart-signal-box-controls" role="group" aria-label="Strategy research signal display">
     <label><input type="checkbox" checked={analysisSettings.showSignalBoxes}
       onChange={event => onChange({ analysis: { ...analysisSettings, showSignalBoxes: event.target.checked } })} />Show signal text boxes</label>
@@ -365,12 +391,17 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
           {patternTimeframe && replay.mode === 'live' && <BarReplayControls replay={replay} />}
         </div>
       </div>)}
-      {slot(pair?.research, <ChartControlBar
+      {slot(pair?.research, <ChartControlBar expandedResearch={paired && expandedResearch}
         studies={[target && s5.enabled && 'S5 current expiry', premiumEnabled && (flowStudy ? 'Flow v2' : 'Premium pullback'),
           orderFlowOn && 'Order flow', livePatterns && 'Patterns'].filter(Boolean)}
         research={<>
-          <button type="button" aria-expanded={analysisOpen} onClick={() => setAnalysisOpen(value => !value)}>Overlays &amp; forecast</button>
-          {symbol && !viewingHistory && <button type="button" aria-expanded={showJournal} onClick={() => setJournalOpen(value => !value)}>Option signals</button>}
+          <button type="button" aria-expanded={analysisOpen} aria-controls={paired && analysisOpen ? detailsId + 'overlays' : undefined}
+            onClick={() => { if (paired) setJournalOpen(false); setAnalysisOpen(value => !value); }}>Overlays &amp; forecast</button>
+          {journalIndex && !viewingHistory && <button type="button" aria-expanded={showJournal} aria-controls={paired && showJournal ? detailsId + 'signals' : undefined}
+            onClick={() => { if (paired) setAnalysisOpen(false); setJournalOpen(value => !value); }}>Option signals</button>}
+          {paired && expandedResearch && <div className="chart-research-body" id={detailsId + expandedResearch}>
+            {signals || overlays}
+          </div>}
           {patternTimeframe && <label className="chart-pattern-switch"
             title={replaying ? "Draw confirmed levels and the replay forecast" : "Draw confirmed levels and log the next-close forecast on this chart"}>
             <input type="checkbox" role="switch" aria-label="Live pattern analysis" checked={livePatterns}
@@ -447,7 +478,7 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
     </div>
     {slot(pair?.indicators, (paired || settings) && <IndicatorSettings configs={tile.configs} setConfigs={value => onChange({ configs: typeof value === 'function' ? value(tile.configs) : value })} volumeAvailable={data.volumeAvailable} timeframe={tile.timeframe} onClose={() => paired ? pair.toggle('indicators') : setSettings(false)} />)}
     {slot(pair?.research, <>
-    {analysisOpen && <ChartAnalysisPanel settings={analysisSettings} onChange={value => onChange({ analysis: value })} analysis={analysis} now={chartNow} replaying={replaying} option={selected.kind === 'option'} />}
+    {!paired && overlays}
     {premiumEnabled && <div className="chart-premium-status" role="status">
       <strong>{replaying ? 'Replay research' : 'Paper research'} · {flowStudy ? 'Flow v2 · unproven' : 'Afternoon pullback'}{premiumSubject.option_type ? ` · ${premiumSubject.option_type}` : ''}{strictChop ? ' · Strict sideways filter' : ''}</strong>
       <span>{premium.message}</span>
@@ -458,10 +489,7 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
     {orderFlowOn && <FlowStatus key={'paper-status|' + identity} view={orderFlow.view} loading={orderFlow.loading}
       onFocus={ms => tileRuntime.current?.focusPaperFill(ms)} />}
     {canShowResearchStatus && (!compactHeader || showResearchStatus) && <CompactResearchState journal={journal} symbol={symbol} now={now} />}
-    {showJournal && (replaying ? <ReplayOptionSignals plans={replayPlans} loading={replay.loading}
-      selected={replayPlan} onSelect={selectReplayPlan} /> : <OptionSignalJournal symbol={symbol} journal={journal} view={view} selected={view.selected}
-      onScope={past => { setHistoryKey(past ? sessionKey : null); setPlanId(null); }}
-      onSelect={setPlanId} onSetup={setJournalSetup} now={now} />)}
+    {!paired && signals}
     {!analysisOpen && analysis.error && <div className="chart-inline-warning" role="status">{analysis.error}</div>}
     {target && s5.enabled && <S5Status layer={s5} />}
     </>)}
@@ -505,8 +533,8 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
       astraSignals={astra.signals} onSelectAstra={astra.select} astraSynthetic={astra.synthetic}
       onHoverAstra={astra.hover} astraLifecycle={astra.lifecycle}
       strategyTick={liveSpot != null ? data.snapshot.tick : null}
-      journalPlans={(!paired || showJournal) && sameInstrument && symbol && !viewingHistory ? (replaying ? replayPlans : picking ? null : view.plans) : null} journalDetailsOpen={showJournal}
-      selectedPlan={showJournal ? (replaying ? replayPlan : view.selected) : null} onSelectPlan={replaying ? selectReplayPlan : selectChartPlan}
+      journalPlans={(!paired || showJournal) && sameInstrument && symbol && !viewingHistory ? (replaying ? replayPlans : picking ? null : view.plans) : null} journalDetailsOpen={showJournal && !journalContract}
+      selectedPlan={showJournal && !journalContract ? (replaying ? replayPlan : view.selected) : null} onSelectPlan={journalContract ? undefined : replaying ? selectReplayPlan : selectChartPlan}
       projectionPlan={projection} projectionSpot={liveSpot}
       positionsAt={data.positionsAt} now={chartNow} loading={replaying ? !replayFrame && replay.loading : !viewingHistory && data.loading}
       loadingOlder={!historyOnly && data.loadingOlder} hasMore={!historyOnly && data.hasMore} loadOlder={data.loadOlder}

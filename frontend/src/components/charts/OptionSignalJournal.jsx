@@ -36,9 +36,9 @@ function notifyOpportunity(plan) {
 const journals = new Map(["NIFTY", "SENSEX"].map(symbol => [symbol, createJournal(symbol, { alert: notifyOpportunity })]));
 const closedJournal = { subscribe: () => () => {}, getSnapshot: () => journalEmpty };
 
-export function useOptionSignalJournal(symbol, panelVisible = true) {
+export function useOptionSignalJournal(symbol, panelVisible = true, passive = false) {
   const journal = journals.get(symbol) || closedJournal;
-  const state = useSyncExternalStore(journal.subscribe, journal.getSnapshot, journal.getSnapshot);
+  const state = useSyncExternalStore(passive && journal.observe ? journal.observe : journal.subscribe, journal.getSnapshot, journal.getSnapshot);
   useLayoutEffect(() => {
     if (panelVisible) journal.chartCommitted?.(state.snapshot);
   }, [journal, state.snapshot, panelVisible]);
@@ -161,7 +161,7 @@ export function CompactResearchState({ journal, symbol, now }) {
   </div>;
 }
 
-export default function OptionSignalJournal({ symbol, journal, view, selected, onSelect, onSetup, onScope, now = Date.now() }) {
+export default function OptionSignalJournal({ symbol, journal, view, selected, onSelect, onSetup, onScope, contract, now = Date.now() }) {
   const { snapshot, livePattern, loading, error, transport, nextBefore, moreError, loadingMore, loadMore } = journal;
   const items = view.plans;
   const breadth = snapshot?.breadth;
@@ -172,6 +172,7 @@ export default function OptionSignalJournal({ symbol, journal, view, selected, o
   return <section className="option-journal" aria-label={`${symbol} option signal journal`}>
     <div className="option-journal-status">
       <strong>Option signal journal</strong><span>Shadow research</span><a href={`/backtest?tab=option-signals&symbol=${encodeURIComponent(symbol)}`}>Lab comparison</a>
+      {contract && <strong>{symbol} {contract.strike} {contract.option_type} · {contract.expiry}</strong>}
       {onScope && <label>Session <select aria-label="Journal session" value={view.scope?.history ? "history" : "current"}
         onChange={event => onScope(event.target.value === "history")}>
         <option value="current">Current session</option><option value="history">Previous sessions</option>
@@ -183,31 +184,34 @@ export default function OptionSignalJournal({ symbol, journal, view, selected, o
     </div>
     {loading && <p role="status">Loading journal…</p>}
     {(error || transport === "reconnecting") && <p role="status" className="option-journal-warning">{error || "Journal stream reconnecting."}{items.length > 0 ? " Showing last received plans." : ""}</p>}
-    {snapshot?.resumption_research && <p className="option-journal-muted">MTF resumption · Research only · {reasonText(snapshot.resumption_research.reason) || reasonText(snapshot.resumption_research.status)}{snapshot.resumption_research.target_expiry && ` · Paper expiry ${snapshot.resumption_research.target_expiry}`}{snapshot.resumption_research.setup_version && ` · ${snapshot.resumption_research.setup_version}`}{validMs(snapshot.resumption_research.observed_through_ms) && ` · Observed through ${journalTime(snapshot.resumption_research.observed_through_ms)} IST`}</p>}
-    {adaptive && <details className="option-journal-fold">
-      <summary>Adaptive paper comparison · {adaptive.reference_sessions} prior spot sessions</summary>
-      <p>Compares 15m directional efficiency with the same time of day in prior sessions. Outcomes are measured on the existing paper plans.</p>
-      {adaptive.comparison?.length ? adaptive.comparison.map(row => <p key={row.trigger + row.expiry_route}>
-        {row.trigger} · {expiryRoute[row.expiry_route]} · {row.paired} of {row.opportunities} comparable · {row.closed} closed
-        {row.paired > 0 && ` · Baseline ${amountText(row.baseline_net)} · With filter ${amountText(row.filter_net)}`}
-      </p>) : <p>Collecting paired paper outcomes.</p>}
-    </details>}
-    {snapshot && <p className="option-journal-muted">{reason || readable(snapshot.status)}{snapshot.regime && ` · Last confirmed 5m regime ${reasonText(snapshot.regime)}`}{breadth?.status && ` · Breadth ${readable(breadth.status)}`}{breadth?.reason && ` · ${reasonText(breadth.reason)}`}</p>}
-    {(snapshot || livePattern) && <DevelopingPatterns latest={livePattern} transport={transport} now={now} />}
-    {snapshot && <CurrentContext context={snapshot.higher_timeframe} />}
-    {Number.isFinite(breadth?.coverage) && <p className="option-journal-muted">Constituent coverage {chance(breadth.coverage)}
-      {Number.isFinite(breadth.up) && ` · Advancing ${chance(breadth.up)}`}{Number.isFinite(breadth.down) && ` · Declining ${chance(breadth.down)}`}</p>}
-    {typeof model?.eligible === "boolean" && <p className="option-journal-muted">{model.eligible ? "Validated alert bands available" : "Research only"}
-      {Number.isInteger(model.sessions) && ` · ${model.sessions} evidence sessions`}{model.reason && ` · ${reasonText(model.reason)}`}</p>}
-    <Feedback value={snapshot?.feedback} />
-    {snapshot && <PaperComparison comparison={snapshot.comparison} setup={view.setup} symbol={symbol} />}
-    {(snapshot?.latency || journal.transitMs != null || journal.chartLatency) &&
-      <SignalTiming latency={snapshot?.latency} transitMs={journal.transitMs} chartLatency={journal.chartLatency} />}
-    {snapshot && view.scope && !view.scope.history && coverage?.regular_session && <p className="option-journal-muted">
-      {coverage.entry_observed_closes} of {coverage.entry_elapsed_closes} elapsed entry-window closes observed
-      {validMs(coverage.first_close_ms) && ` · First observation ${journalTime(coverage.first_close_ms, true)} IST`}
-    </p>}
-    {snapshot && !items.length && <p>No journaled plans for {symbol}{view.setup && ` · ${setupLabel(view.setup)}`} {view.scope
+    {!contract && <>
+      {snapshot?.resumption_research && <p className="option-journal-muted">MTF resumption · Research only · {reasonText(snapshot.resumption_research.reason) || reasonText(snapshot.resumption_research.status)}{snapshot.resumption_research.target_expiry && ` · Paper expiry ${snapshot.resumption_research.target_expiry}`}{snapshot.resumption_research.setup_version && ` · ${snapshot.resumption_research.setup_version}`}{validMs(snapshot.resumption_research.observed_through_ms) && ` · Observed through ${journalTime(snapshot.resumption_research.observed_through_ms)} IST`}</p>}
+      {adaptive && <details className="option-journal-fold">
+        <summary>Adaptive paper comparison · {adaptive.reference_sessions} prior spot sessions</summary>
+        <p>Compares 15m directional efficiency with the same time of day in prior sessions. Outcomes are measured on the existing paper plans.</p>
+        {adaptive.comparison?.length ? adaptive.comparison.map(row => <p key={row.trigger + row.expiry_route}>
+          {row.trigger} · {expiryRoute[row.expiry_route]} · {row.paired} of {row.opportunities} comparable · {row.closed} closed
+          {row.paired > 0 && ` · Baseline ${amountText(row.baseline_net)} · With filter ${amountText(row.filter_net)}`}
+        </p>) : <p>Collecting paired paper outcomes.</p>}
+      </details>}
+      {snapshot && <p className="option-journal-muted">{reason || readable(snapshot.status)}{snapshot.regime && ` · Last confirmed 5m regime ${reasonText(snapshot.regime)}`}{breadth?.status && ` · Breadth ${readable(breadth.status)}`}{breadth?.reason && ` · ${reasonText(breadth.reason)}`}</p>}
+      {(snapshot || livePattern) && <DevelopingPatterns latest={livePattern} transport={transport} now={now} />}
+      {snapshot && <CurrentContext context={snapshot.higher_timeframe} />}
+      {Number.isFinite(breadth?.coverage) && <p className="option-journal-muted">Constituent coverage {chance(breadth.coverage)}
+        {Number.isFinite(breadth.up) && ` · Advancing ${chance(breadth.up)}`}{Number.isFinite(breadth.down) && ` · Declining ${chance(breadth.down)}`}</p>}
+      {typeof model?.eligible === "boolean" && <p className="option-journal-muted">{model.eligible ? "Validated alert bands available" : "Research only"}
+        {Number.isInteger(model.sessions) && ` · ${model.sessions} evidence sessions`}{model.reason && ` · ${reasonText(model.reason)}`}</p>}
+      <Feedback value={snapshot?.feedback} />
+      {snapshot && <PaperComparison comparison={snapshot.comparison} setup={view.setup} symbol={symbol} />}
+      {(snapshot?.latency || journal.transitMs != null || journal.chartLatency) &&
+        <SignalTiming latency={snapshot?.latency} transitMs={journal.transitMs} chartLatency={journal.chartLatency} />}
+      {snapshot && view.scope && !view.scope.history && coverage?.regular_session && <p className="option-journal-muted">
+        {coverage.entry_observed_closes} of {coverage.entry_elapsed_closes} elapsed entry-window closes observed
+        {validMs(coverage.first_close_ms) && ` · First observation ${journalTime(coverage.first_close_ms, true)} IST`}
+      </p>}
+    </>}
+    {snapshot && !items.length && contract && <p>No matching plans for this contract in the loaded results.</p>}
+    {snapshot && !items.length && !contract && <p>No journaled plans for {symbol}{view.setup && ` · ${setupLabel(view.setup)}`} {view.scope
       ? view.scope.history ? "in the loaded previous sessions." : `for the current session (${view.scope.day} IST).` : "in this window."}</p>}
     {items.length > 0 && <div className="option-journal-body">
       <div className="option-journal-list" role="group" aria-label="Journaled plans">
@@ -217,7 +221,7 @@ export default function OptionSignalJournal({ symbol, journal, view, selected, o
       </div>
       {selected && <PlanDetail plan={selected} />}
     </div>}
-    {items.some(row => row.kind === "experiment" || row.research_only) &&
+    {!contract && items.some(row => row.kind === "experiment" || row.research_only) &&
       <p className="option-journal-muted" aria-label="Research chart marker key">Paper markers · ● Research event · ↑ Call fill · ↓ Put fill · ■ Exit. Select a marker for the trade details.</p>}
     {nextBefore != null && (!view.scope || view.scope.history || journal.items.at(-1)?.session === view.scope.day) &&
       <button className="option-journal-more" type="button" disabled={loadingMore} onClick={loadMore}>{loadingMore ? "Loading…" : "Earlier plans"}</button>}

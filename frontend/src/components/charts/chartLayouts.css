@@ -165,6 +165,7 @@
   border-top: 1px solid #2b3b52; font-size: 11px; color: #b9c9dd;
 }
 .chart-control-panel:not([hidden]) { background: #101a29; }
+.chart-research-body { flex: 1 0 100%; min-width: 0; max-width: 100%; }
 .chart-independent-studies { padding: 6px 0 0; }
 .chart-independent-studies > span { color: #9fb7d7; font-weight: 600; }
 .chart-independent-studies select {

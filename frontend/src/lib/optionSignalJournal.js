@@ -89,6 +89,7 @@ export function createJournal(symbol, { api = journalApi, alert = () => {}, clai
   let state = journalEmpty, generation = 0, stream, controller, timer;
   let refreshing = false, repeat = false, paged = false, connectedAt = Infinity, patternRevision = 0;
   const listeners = new Set();
+  const alertListeners = new Set();
   const commitDelays = [];
   const istDay = ms => Math.floor((ms + 330 * 60000) / 86400000);
   let sampleDay = null, lastClose = 0, visibleSince = Infinity;
@@ -211,26 +212,28 @@ export function createJournal(symbol, { api = journalApi, alert = () => {}, clai
         try {
           const plan = JSON.parse(event.data);
           if (validPlan(plan, symbol) && validMs(plan.sent_ms)) publish({ transitMs: transit(plan) });
-          if (liveOpportunity(plan, symbol, connectedAt, Date.now()) && await claim(plan.id) &&
-              active === generation && liveOpportunity(plan, symbol, connectedAt, Date.now())) alert(plan);
+          if (alertListeners.size && liveOpportunity(plan, symbol, connectedAt, Date.now()) && await claim(plan.id) &&
+              alertListeners.size && active === generation && liveOpportunity(plan, symbol, connectedAt, Date.now())) alert(plan);
         } catch { /* Only a validated, unexpired live event may alert. */ }
       });
     } catch { publish({ transport: "reconnecting" }); }
     timer = setInterval(() => { if (!document.hidden && (state.transport !== "open" || state.error)) refresh(); }, 15000);
   }
-  return {
-    getSnapshot: () => state, loadMore, chartCommitted,
-    subscribe(listener) {
-      listeners.add(listener);
-      if (listeners.size === 1) start();
-      return () => {
-        listeners.delete(listener);
-        if (!listeners.size) {
-          ++generation; stream?.close(); stream = null; controller.abort(); clearInterval(timer); state = journalEmpty;
-          document.removeEventListener("visibilitychange", onVisibility);
-          commitDelays.length = 0; lastClose = 0; sampleDay = null;
-        }
-      };
-    },
-  };
+  function subscribe(listener, passive = false) {
+    listeners.add(listener);
+    if (!passive) alertListeners.add(listener);
+    if (listeners.size === 1) start();
+    return () => {
+      listeners.delete(listener);
+      alertListeners.delete(listener);
+      if (!listeners.size) {
+        ++generation; stream?.close(); stream = null; controller.abort(); clearInterval(timer); state = journalEmpty;
+        document.removeEventListener("visibilitychange", onVisibility);
+        commitDelays.length = 0; lastClose = 0; sampleDay = null;
+      }
+    };
+  }
+  return { getSnapshot: () => state, loadMore, chartCommitted, subscribe,
+    // A contract-only viewer shares data but never activates index alerts.
+    observe: listener => subscribe(listener, true) };
 }
