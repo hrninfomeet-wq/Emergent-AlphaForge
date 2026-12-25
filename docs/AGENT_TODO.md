@@ -10,6 +10,13 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA · Research panel and retrospective Flow checks · 26 December 2026
+
+- [x] Reproduced the paired drawer clipping on installed `30c26452`. Verify both controls by visible content, including on the option pane. Check Classic separately.
+- [ ] Preserve the original clocks and fees in the saved baseline ledger. Keep the controlled pullback cohort, sensitivity variants and recorded candidates separate. Check exact-contract data availability BEFORE classifying a winner or loss. Never backfill a missing book with OHLC.
+- [ ] Freeze one-feature comparisons from the installed code. Test premium outpacing, one-lot spread at most 45 bp, held bid, opposite-leg fade and queue support (own at least 0.10, advantage at least 0.18 and depth at least −0.15). Report blocked winners as well as avoided losses, after costs and stress. Do not tune or enable a veto.
+- [ ] Reconcile saved live decisions and delayed offer eligibility, separate from candle simulations. Verify index and exact-option marker visibility on installed assets and recheck the Monday monitor.
+
 ### ASTRA · Flow shadow and Charts cleanup · 26 December 2026
 
 - [x] Confirm installed pair `01f6bcd5`, clean development base `c3ea99ff` and 28 December heartbeat. The two 24 December S5 signals require their actual contracts, even off ATM.
