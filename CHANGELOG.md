@@ -2,6 +2,11 @@
 
 All notable changes to AlphaForge Trading Lab.
 
+## 2026-12-25 · ASTRA signal latency
+
+- Added independent decision, receipt and first-frame timing for the paired index and exact option. Reports separate native-frame estimates, drawn labels, and option warm-up.
+- Added a local observation page and [dated checkpoint runner](docs/astra/signal-latency.md). The live session remains pending. No signal rules, execution controls or broker subscriptions changed.
+
 ## 2026-12-25 · ASTRA one-minute chart observations
 
 - Added **1m EARLY** for S1, S2 and S6 against established levels on both the index and matching option. The markers have their own visibility setting, caution details and expiry.

@@ -13,7 +13,7 @@
 ### ASTRA · Signal latency · 28 December 2026 session
 
 - [x] Preserve the paired build baseline `f4a5b482` and [define the evidence](astra/signal-latency.md). Reuse the existing 28 December heartbeat, no extra broker leases.
-- [ ] Verify generation, receipt, native marker frame and badge timing in isolation. Compare both installed panes and checkpoint any unavailable evidence separately.
+- [x] Verified generation, receipt, native frames and badge timing in isolation. Both chart pairs passed simulated tests on installed build `f866fbbc`. The existing Monday heartbeat includes [latency checkpoints](astra/signal-latency.md#checkpoint-3--independent-session-observation).
 - [ ] Run the next live session read-only on NIFTY and SENSEX. Keep quiet cuts, stale data, warm-ups and missing marker samples distinct.
 
 ### ASTRA · Earlier chart decisions · 25 December 2026

@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-25 — Timing ASTRA signals
+
+- Lesson. A committed decision, an API response and a marker frame have different clocks. Separate cold option selection from an already visible contract. Keep the user's own chart timings separate from the automated monitor.
+- Worked. A bounded queue, a separate writer, a stalled-writer test and a real localhost smoke check covered both slow storage and the installed browser path. The monitor borrows the ASTRA stream and local tape without importing the app runtime into the observer.
+- Avoid. The frontend proxy handles the tick stream only for this feature. Send batches to the configured API. Use the allowed localhost UI origin and select one Node executable in Windows PowerShell. See [session steps](docs/astra/signal-latency.md).
+
 ## 2026-12-25 — ASTRA early prices and market context
 
 - Lesson. Moving the whole S3 window changes both the set of setups and the entry time. Holding the anchor fixed made it possible to separate gains on earlier matches from losses on extra attempts.
