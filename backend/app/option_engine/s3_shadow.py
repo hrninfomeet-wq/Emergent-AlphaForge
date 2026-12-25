@@ -10,7 +10,7 @@ from pymongo.errors import DuplicateKeyError
 
 from app.nse_calendar import is_trading_day
 from . import expiry_data, market, market_inputs, s3_books, simulation
-from .capture import now_ms
+from .capture import _until, now_ms
 from .config import GRACE_MS, IST, MINUTE, STUDIES, Session
 from .s3_spot import original_minutes, verify_regime
 from .strategies import expiry, s3_compression as base, s3_pullback as rule
@@ -241,13 +241,17 @@ async def run(db):
     """Dedicated collection only. Failure here never terminates a trading worker."""
     ready = False
     while enabled():
+        started = now_ms()
+        # VM timers can wake just before :20. Never poll the preceding slot
+        # or skip the target if a startup check spans its boundary.
+        target = started + ((WAKE - started) % MINUTE or MINUTE)
         try:
             if not ready:
                 verify_regime()
                 await db[COLLECTION].create_index("expires_at", expireAfterSeconds=0)
                 ready = True
                 log.info("ASTRA S3 pullback shadow enabled for %s", sorted(STUDIES))
-            await poll(db, now_ms())
+            await poll(db, started)
         except Exception as exc:
             log.warning("S3 shadow worker unavailable (%s)", type(exc).__name__)
-        await asyncio.sleep(((WAKE-now_ms()) % MINUTE or MINUTE)/1000)
+        await _until(target, now_ms, asyncio.sleep)
