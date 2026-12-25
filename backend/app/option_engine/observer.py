@@ -40,13 +40,14 @@ from .terms import MissingEvidence, require
 log = logging.getLogger(__name__)
 VERSION = "astra-shared-v1"
 STOP = max(end for _, end in WINDOWS.values())
-# S5 starts at +10s and the coordinator may spend eight seconds committing.
-# Its journal is no longer needed at 14:00. Keep the expiry clock independent.
-WAKE_MS = GRACE_MS + 10_000
+# Begin as soon as the +10s cut and the short quote-write margin have elapsed.
+# The old +20s wake is now only the fallback for an outstanding S5 receipt.
+S5_DEADLINE_MS = GRACE_MS + 10_000
+S5_RETRY_MS = 200
 
 
 def _wake(minute):
-    return WAKE_MS if minute < END else GRACE_MS + 250
+    return GRACE_MS + 250
 
 
 OBSERVATION = settings({"enabled": list(ARMS)})
@@ -333,14 +334,20 @@ def reduce(s, old, packet, *, local=False):
     return dict(last=minute, states=states, statuses=statuses, expiry=front), receipt
 
 
-async def observe_once(db, s, book, clock=now_ms, *, window=None):
+async def observe_once(db, s, book, clock=None, *, window=None):
+    """Check once. None means S5 can still arrive and no lane has committed."""
+    if clock is None:
+        clock = now_ms
     now = clock()
     minute = due(s, now)
     if minute is None or not shared_enabled():
         return False
-    if not local_enabled():
-        return await _observe(db, s, book, clock, now, minute, local=False, window=window)
     source = await _source(db, s, minute, now)
+    if (minute < END and enabled() and source in ("AWAITING_S5", "NO_S5_RECEIPT")
+            and now < s.at(minute) + S5_DEADLINE_MS):
+        return None
+    if not local_enabled():
+        return await _observe(db, s, book, clock, now, minute, local=False, source=source, window=window)
     outcomes = await asyncio.gather(
         *(
             _observe(db, s, book, clock, now, minute, local=local, source=source, window=window)
@@ -383,12 +390,16 @@ async def _observe(db, s, book, clock, now, minute, *, local, source=None, windo
     terms = {"chart_book": book} if book and extra.get("view_version") else {}
     if context is None and not watch:
         return await commit(db, s, state, packet, local=local, **terms)
+    sealed_states = {}
+    if tick_watch_enabled():
+        terms["state_out"] = sealed_states
     saved = await commit(db, s, state, packet, local=local, return_step=True, **terms)
     if not saved:
         return False
     if tick_watch_enabled():
-        from .tick_watch import confirmed
+        from .tick_watch import confirmed, sealed
         confirmed(db, s, saved["result"].get("view_events", []), book)
+        await sealed(db, s, packet, saved["result"], sealed_states, local)
     if context is not None:
         try:
             from .shadow_store import record
@@ -402,6 +413,28 @@ async def _observe(db, s, book, clock, now, minute, *, local, source=None, windo
         except Exception as exc:
             log.warning("ASTRA %s chart sample unavailable (%s)", s.symbol, type(exc).__name__)
     return True
+
+
+async def _observe_ready(db, s, book, window):
+    """Retry only the S5 journal read, never the market collection or a committed cut."""
+    started = now_ms()
+    minute = (started - s.at(0)) // MINUTE
+    deadline = s.at(minute) + S5_DEADLINE_MS
+    while True:
+        observation = observe_once(db, s, book, window=window) if window else observe_once(db, s, book)
+        # Polls finish before collection starts. The actual observation retains its full budget.
+        if await asyncio.wait_for(observation, 12) is not None:
+            return
+        if minute >= END or started >= deadline or not enabled() or not shared_enabled():
+            return
+        now = now_ms()
+        if now < started or due(s, now) != minute:
+            return
+        if now < deadline:
+            await asyncio.sleep(min(S5_RETRY_MS, deadline - now) / 1000)
+        started = now_ms()
+        if (started <= now and now < deadline) or due(s, started) != minute:
+            return
 
 
 async def _watch(db, symbol, stream=None):
@@ -447,8 +480,7 @@ async def _watch(db, symbol, stream=None):
             except Exception as exc:
                 log.warning("ASTRA %s pre-open evidence unavailable (%s)", symbol, type(exc).__name__)
         try:
-            observation = observe_once(db, s, book, window=window) if window else observe_once(db, s, book)
-            await asyncio.wait_for(observation, 12)
+            await _observe_ready(db, s, book, window)
         except Exception as exc:
             log.warning("ASTRA %s observation interrupted (%s)", symbol, type(exc).__name__)
         now = now_ms()

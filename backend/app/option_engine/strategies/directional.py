@@ -352,6 +352,11 @@ def _cycle(cut):
 
 
 def _reclaim(cut, key, days, tick):
+    return reclaim_reference(cut, key, days, tick)[0]
+
+
+def reclaim_reference(cut, key, days, tick):
+    """Closed-bar trigger and exact reference shared with the read-only preview."""
     # The anchor and first-bounce history belong to this dated token alone.
     weighted = volume = 0
     touched = False
@@ -383,7 +388,8 @@ def _reclaim(cut, key, days, tick):
             previous = above
         weighted += final["numerator"]
         volume += final["weight"]
-    return "CROSS" if cross else "FIRST_BOUNCE" if bounce else None
+    signal = "CROSS" if cross else "FIRST_BOUNCE" if bounce else None
+    return signal, max(weekly, bar["vwap"]), touched, weekly
 
 
 def _oi(cut, key, prior=False):

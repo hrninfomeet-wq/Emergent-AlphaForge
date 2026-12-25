@@ -79,7 +79,7 @@ def _transition(s, previous, packet, local=False):
     return state, dict(result=result, evidence=ref, checksum=digest([result, ref])), blocks
 
 
-async def commit(db, s, previous, packet, *, local=False, return_step=False, chart_book=None):
+async def commit(db, s, previous, packet, *, local=False, return_step=False, chart_book=None, state_out=None):
     state, step, blocks = await asyncio.to_thread(_transition, s, previous, packet, local)
     if chart_book and step["result"]["signals"]:
         from .chart_levels import retain_terms
@@ -104,6 +104,8 @@ async def commit(db, s, previous, packet, *, local=False, return_step=False, cha
                     checkpoint=digest(state),
                 )
             )
+            if state_out is not None:
+                state_out.update(state["states"])
             return step if return_step else True
         except DuplicateKeyError:
             return False
@@ -118,6 +120,8 @@ async def commit(db, s, previous, packet, *, local=False, return_step=False, cha
     )
     if result.modified_count != 1:
         return False
+    if state_out is not None:
+        state_out.update(state["states"])
     return step if return_step else True
 
 

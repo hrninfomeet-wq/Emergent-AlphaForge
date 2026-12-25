@@ -16,6 +16,9 @@ from .chart_levels import price_plan
 from .config import IST, OPEN, STUDIES, Session, tick_watch_enabled
 from .coordinator import now_ms
 from .local_ws import LIMIT, RESERVE
+from .intrabar import Previews
+from .local_fields import MODE
+from . import watch_rules
 from .terms import require
 from .tick_levels import COLLECTION, VERSION, SILENCE_MS, Track, book_for, scope
 
@@ -40,6 +43,52 @@ def needs_feed(stream, now):
 def master(db, s, book):
     if _active is not None and _active.db is db:
         _active.books[s.symbol] = book
+
+
+def preview_view(db, s, cutoff):
+    owner = _active
+    current = (owner is not None and owner.db is db and s.regular
+               and s.at(OPEN) <= cutoff < s.at(900) and 0 <= now_ms() - cutoff <= SILENCE_MS)
+    return dict(watch_stream=current, watch_events=owner.preview.snapshot(s, cutoff) if current else [])
+
+
+def pinned(db, s, state, events):
+    owner = _active
+    if owner is None or owner.db is not db:
+        return
+    try:
+        sides = {e["side"] for e in events if e["kind"] == "signal"}
+        owner.preview.replace(s, "S5", "strict", list(watch_rules.pinned(s, state)), now_ms(), sides)
+        owner.index()
+    except Exception as exc:
+        log.warning("ASTRA S5 preview unavailable (%s)", type(exc).__name__)
+
+
+async def sealed(db, s, packet, result, states, local):
+    """Notify chart readers after durable publication, never from an intrabar transition."""
+    owner = _active
+    if owner is None or owner.db is not db:
+        return
+    owner.preview.commits[s.symbol] = (s.day, now_ms())
+    owner.sequence += 1
+    mode = MODE if local else "strict"
+    try:
+        for name, frame in packet["inputs"].items():
+            if name == "S5" or frame == "AWAITING_5M":
+                continue
+            sides = {o["side"] for o in result["signals"] if o["strategy"] == name}
+            levels = []
+            if name in states and isinstance(frame, dict):
+                try:
+                    levels = await asyncio.to_thread(
+                        lambda: list(watch_rules.shared(s, name, states[name], packet, local))
+                    )
+                except (ValueError, TypeError, IndexError, KeyError, AttributeError, ArithmeticError) as exc:
+                    log.debug("ASTRA %s preview unavailable (%s)", name, type(exc).__name__)
+            owner.preview.replace(s, name, mode, levels, now_ms(), sides)
+        owner.index()
+    except Exception as exc:
+        log.warning("ASTRA preview deferred (%s)", type(exc).__name__)
 
 
 def confirmed(db, s, events, book=None):
@@ -69,12 +118,15 @@ class Watch:
         self.sequence = 0
         self.last_check = 0
         self.lease_changed = asyncio.Event()
+        self.preview = Previews()
 
     def index(self):
         buckets = {}
         for item in self.tracks.values():
             if item.active:
                 buckets.setdefault(item.spec["instrument_key"], []).append(item)
+        for token in self.preview.tokens():
+            buckets.setdefault(token, [])
         if buckets and self.queue is None:
             self.queue = self.stream.subscribe(max_queue=MAX_QUEUE, instrument_keys=buckets)
         elif not buckets and self.queue is not None:
@@ -113,6 +165,7 @@ class Watch:
         self.index()
 
     def interrupt(self, now, reason):
+        self.preview.gap(now)
         for items in self.by_token.values():
             for item in items:
                 item.gap(now, reason)
@@ -130,6 +183,12 @@ class Watch:
         for _ in range(min(256, q.qsize())):
             row = q.get_nowait()
             q.task_done()
+            if self.preview.levels:
+                try:
+                    self.preview.accept(row, now)
+                except (KeyError, TypeError, ValueError, ArithmeticError, AttributeError):
+                    # A malformed preview cannot suppress the confirmed bid lifecycle.
+                    self.preview.gap(now)
             for item in self.by_token.get(row.get("instrument_key"), ()):
                 if not item.active:
                     continue
@@ -143,12 +202,16 @@ class Watch:
             self.index()
 
     def check(self, now):
+        if self.preview.check(now):
+            self.index()
         if not self.by_token:
             self.connection = None
             return
         status = self.stream.status()
         current = (status.get("session_id"), status.get("reconnect_count"))
         connected = status.get("connected") and status.get("mode") == "full"
+        if not connected:
+            self.preview.gap(now)
         if self.connection is not None and current != self.connection:
             self.interrupt(now, "RECONNECT")
         self.connection = current
@@ -185,8 +248,9 @@ class Watch:
         if self.leased == wanted and wanted <= present:
             return
         self.next_lease = now + 2000
-        additions = sorted(wanted - present)[: max(0, LIMIT - RESERVE - len(present))]
-        desired = set((sorted(wanted & present) + additions)[:200])
+        priority = lambda key: (not self.by_token[key], key)
+        additions = sorted(wanted - present, key=priority)[: max(0, LIMIT - RESERVE - len(present))]
+        desired = set(sorted((wanted & present) | set(additions), key=priority)[:200])
         if not desired or (desired == self.leased and desired <= present):
             return
         new = await self.stream.acquire_quote_batch(sorted(desired))
@@ -388,8 +452,11 @@ async def messages(db, s):
         if now >= s.at(1440):
             return
         owner = _active
-        if owner is not None and owner.db is db and last != owner.sequence:
-            last = owner.sequence
+        if owner is not None and owner.db is db and (
+            last != (owner.sequence, owner.preview.generation)
+            or (owner.preview.events and now - heartbeat >= 2000)
+        ):
+            last = (owner.sequence, owner.preview.generation)
             rows = {
                 key: item.view(now)
                 for key, item in owner.tracks.items()
@@ -397,10 +464,13 @@ async def messages(db, s):
                 and item.spec["session"] == s.day
                 and item.spec["decision_ms"] <= now
             }
-            body = dict(symbol=s.symbol, session=s.day, as_of_ms=now, tick_updates=rows)
+            day, stamp = owner.preview.commits.get(s.symbol, (None, None))
+            body = dict(symbol=s.symbol, session=s.day, as_of_ms=now, tick_updates=rows,
+                        watch_events=owner.preview.snapshot(s, now),
+                        receipt_ms=stamp if day == s.day else None)
             yield "data: " + json.dumps(body, separators=(",", ":"), allow_nan=False) + "\n\n"
             heartbeat = now
         elif now - heartbeat >= 15000:
             yield ": keepalive\n\n"
             heartbeat = now
-        await asyncio.sleep(0.25)
+        await asyncio.sleep(0.05 if owner and owner.preview.levels else 0.25)

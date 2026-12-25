@@ -197,6 +197,11 @@ async def checkpoint(db, s, now):
     for m in range(state["last"]+1, through+1):
         if m <= LAST and (m-FIRST)%5 == 0:
             await decide(db, s, master, m, state)
+            # Stamp only a newly qualified observation. A catch-up can run much later
+            # than the evidence cutoff, and later simulated outcomes must not move it.
+            setup = state["arms"]["pullback"]["setup"]
+            if setup and setup["minute"] == m and setup["state"] == "PENDING_ENTRY":
+                setup["observed_ms"] = max(now, now_ms())
         sampled = False
         for arm in state["arms"].values():
             if arm["setup"] and arm["setup"]["state"] in ("PENDING_ENTRY","TRACKING"):

@@ -400,4 +400,10 @@ async def load(db, s, cutoff, *, include_ticks=True):
 
         if future_windows.enabled():
             result["master"] = master_router.route(s, result, bars=await _regime_bars(db, s, cutoff))
+        # Separate chart-only projections. Neither enters routing, alerts or the journal.
+        if tick_watch_enabled():
+            result.update(tick_watch.preview_view(db, s, cutoff))
+        if result["expiry"] in (None, s.day):
+            from .shadow_view import events as shadow_events
+            result["shadow_events"] = await shadow_events(db, s, cutoff)
     return result
