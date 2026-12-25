@@ -2,6 +2,12 @@
 
 All notable changes to AlphaForge Trading Lab.
 
+## 2026-12-25 · ASTRA one-minute chart observations
+
+- Added **1m EARLY** for S1, S2 and S6 against established levels on both the index and matching option. The markers have their own visibility setting, caution details and expiry.
+- Added **S3 1m SHADOW** for the first eligible fixed-anchor expiry resumption. Keep the five-minute shadow for comparison. The new annotations create no orders, alerts or strategy votes.
+- Show 15-minute path persistence as descriptive chart context. Existing regime decisions and strategy settings are unchanged. [Study and local release checks](docs/astra/minute-study-20261225.md).
+
 ## 2026-12-25 · ASTRA intrabar markers
 
 - Installed [paired release `6a00b20a`](docs/astra/intrabar-watch-20261225.md) with price-based WATCH, INVALIDATED and separately filtered S3 SHADOW labels. Each marker opens the reason on the index or matching option.

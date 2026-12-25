@@ -13,7 +13,9 @@
 ### ASTRA · Earlier chart decisions · 25 December 2026
 
 - [x] [Lock the one-minute comparison and one regime alternative](astra/minute-study-20261225.md). Preserve the paired baseline for reproducibility.
-- [ ] Verify sealed one-minute observations, compare S3 timing, test the new description and validate the paired application.
+- [x] Verified the sealed one-minute observations, compared both S3 schedules and the path description, and installed paired build `f4a5b48` locally. [Results, clocks and limits](astra/minute-study-20261225.md#checkpoint-5--installed-application). The routing classifier and full decision rules stay fixed.
+- [ ] Next open session, reconcile the first eligible S1/S2/S6 levels with WATCH, original 1m close, EARLY or invalidation and the full five-minute decision on both chart panes. Record receipt and display delay separately. Missing levels or clocks remain unassessed.
+- [ ] Next eligible expiry for each symbol, compare the first `s3-anchored-chart-v1` attempt with the original shadow. Separate earlier, new-only, missing evidence and failed books. Do not infer fills from chart labels. Review path v2 as context only.
 
 ### ASTRA · Intrabar chart markers · 25 December 2026
 

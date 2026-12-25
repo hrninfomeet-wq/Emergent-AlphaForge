@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-25 — ASTRA early prices and market context
+
+- Lesson. Moving the whole S3 window changes both the set of setups and the entry time. Holding the anchor fixed made it possible to separate gains on earlier matches from losses on extra attempts.
+- Worked. Keep the original aligned control, match by exact contract and compare the first qualifying minute. Test passive coverage when the next ATM moves past the old wings. Use simulated data with the installed chart bundle and verify both panes after a timeframe change.
+- Avoid. A smoother regime label can classify fewer trends without improving direction. Revised history and successful chart clicks cannot establish live opportunities or fills. [Evidence and next checks](docs/astra/minute-study-20261225.md).
+
 ## 2026-12-25 — Intrabar ASTRA markers
 
 - Lesson. The clock for a provisional display can differ from the clock for a confirmed signal. A BSE trade timestamp can lead the provider frame. Keep the bounded preview allowance out of the sealed decision path.
