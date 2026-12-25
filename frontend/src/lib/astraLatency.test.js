@@ -74,9 +74,10 @@ test("offscreen, old or unrelated events yield no active warm sample", () => {
 test("native marker timing requires an exact visible bar and price", () => {
   const report = jest.fn();
   const chart = {timeScale:()=>({timeToIndex:x=>x, timeToCoordinate:x=>x})};
-  const series = {dataByIndex:i=>({time:i===13?12:i}), priceToCoordinate:x=>x};
+  const series = {dataByIndex:i=>({time:i===13?12:i,high:10,low:45}), priceToCoordinate:x=>x};
   const probe = nativeTiming(chart,series,[{time:13,price:5},{time:15,price:-1},{time:99,price:1},
-    {time:18,price:9,id:"matched"}],report);
+    {time:18,price:9,id:"matched"}, {time:19,price:45,id:"wick",position:"aboveBar"},
+    {time:20,price:10,id:"outside",position:"belowBar"}],report);
   probe.paneViews()[0].renderer().draw({useMediaCoordinateSpace:f=>f({mediaSize:{width:50,height:40}})});
-  expect(report.mock.calls).toEqual([["matched","native_frame"]]);
+  expect(report.mock.calls).toEqual([["matched","native_frame"],["wick","native_frame"]]);
 });

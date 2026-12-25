@@ -256,7 +256,7 @@ test("paired live keeps opening pins neutral, armed watches hollow and conflicts
     { size: 0, text: "▽", id: "astra-live:watch-put" },
     { size: 0, text: "×" },
     { shape: "square", text: "" },
-    { shape: "arrowUp", position: "atPriceBottom", text: "" },
+    { shape: "arrowUp", position: "belowBar", color: "#55bdff", size: 1.4, text: "" },
   ]);
   const chart = mockCharts[0];
   chart.subscribeClick.mock.lastCall[0]({ hoveredObjectId: markers[0].id });
@@ -272,7 +272,7 @@ test("paired PE arrows follow the displayed price and retain tick receipts and d
   const time = bars[3].time, onSelectLive = jest.fn();
   await render({ paired: true, liveSignals: [{ event, time, price: 84001 }], liveDetail: event });
   expect(createSeriesMarkers.mock.lastCall[1]).toMatchObject([
-    { shape: "arrowDown", position: "atPriceTop", text: "", price: 84001 },
+    { shape: "arrowDown", position: "aboveBar", color: "#ffe45d", size: 1.4, text: "", price: 84001 },
   ]);
   expect(mockCharts[0].series[0].createPriceLine).not.toHaveBeenCalled();
   const props = { paired: true, instrument, onSelectLive, liveSignals: [{ event, time, price: 121 }],
@@ -287,11 +287,21 @@ test("paired PE arrows follow the displayed price and retain tick receipts and d
   expect(series.createPriceLine.mock.calls.map(([line]) => line.price)).toEqual([121, 101, 175]);
   const markers = createSeriesMarkers.mock.lastCall[1];
   expect(markers).toMatchObject([
-    { shape: "arrowUp", position: "atPriceBottom", text: "", id: "astra-live:put", price: 121 },
+    { shape: "arrowUp", position: "belowBar", color: "#ffe45d", size: 1.4, text: "", id: "astra-live:put", price: 121 },
     { text: "T1 touch", id: "astra-step:touch", price: 175 },
   ]);
   for (const marker of markers) chart.subscribeClick.mock.lastCall[0]({ hoveredObjectId: marker.id });
   expect(onSelectLive.mock.calls).toEqual([["put"], ["put"]]);
+});
+
+test.each([false, true])("light chart buys use contrasting call and put inks (paired %s)", async paired => {
+  const liveSignals = ["CE", "PE"].map((side, i) => ({ time: bars[i].time, price: 99 + i,
+    event: { strategy: "S1", kind: "signal", id: side, side } }));
+  await render({ chartBackground: "white", paired, liveSignals });
+  expect(createSeriesMarkers.mock.lastCall[1]).toMatchObject([
+    { position: "belowBar", shape: "arrowUp", size: 1.4, color: "#0757bd", text: paired ? "" : "S1 BUY CE" },
+    { position: "aboveBar", shape: "arrowDown", size: 1.4, color: "#7723af", text: paired ? "" : "S1 BUY PE" },
+  ]);
 });
 
 test("a replay signal and entry sharing a price and candle have one label and both receipt IDs", async () => {

@@ -167,6 +167,16 @@ function livePoint(events, theme, paired, option) {
   const first = signals[0] || events[0];
   const local = events.every(e => e.mode === "local_ws_v1");
   const conflict = signals.some(e => e.side !== first.side || e.arbitration === "SIDE_CONFLICT" || e.reason === "SIDE_CONFLICT");
+  if (signals.length && !conflict) {
+    // Use the outside of the wick for visibility. Keep time, price and the
+    // exact receipt on the marker for inspection and the premium guides.
+    const call = first.side === "CE", up = option || call;
+    const color = theme === "white" ? (call ? "#0757bd" : "#7723af") : (call ? "#55bdff" : "#ffe45d");
+    const variant = local && events.every(e => e.variant === first.variant) && variantLabel(first.variant);
+    const text = paired ? "" : (local && !variant ? "WS " : "") + first.strategy + " BUY " + first.side +
+      (variant ? " · " + variant : "") + (events.length > 1 ? " +" + (events.length - 1) : "");
+    return { position: up ? "belowBar" : "aboveBar", shape: up ? "arrowUp" : "arrowDown", size: 1.4, color, text };
+  }
   if (paired) {
     // Live rows are chronological. Keep a signal visible through any later
     // state changes at its price. Opening contract pins are neutral setups.
@@ -180,17 +190,14 @@ function livePoint(events, theme, paired, option) {
     const up = option || event.side === "CE";
     const position = up ? "atPriceBottom" : "atPriceTop";
     // A zero-size shape leaves just the hollow glyph and its native text hit area.
-    if (event.kind === "armed") return { position, shape: "circle", size: 0, text: up ? "△" : "▽",
+    return { position, shape: "circle", size: 0, text: up ? "△" : "▽",
       color: chartInk("#fbbf24", theme) };
-    return { position, shape: up ? "arrowUp" : "arrowDown", size: 0.85, text: "",
-      color: chartInk(event.side === "CE" ? "#34d399" : "#fb7185", theme) };
   }
   const kind = { setup: "Setup", armed: "Armed", signal: "BUY", invalidated: "Void" }[first.kind];
-  const color = first.kind === "invalidated" ? "#a4acbd" : !signals.length || conflict ? "#70b8ef"
-    : first.side === "CE" ? "#34d399" : "#fb7185";
+  const color = first.kind === "invalidated" ? "#a4acbd" : "#70b8ef";
   const label = conflict ? "Conflict" : first.strategy + " " + kind + " " + first.side;
   const variant = local && events.every(e => e.variant === first.variant) && variantLabel(first.variant);
-  return { shape: !signals.length ? "circle" : conflict ? "square" : first.side === "CE" ? "arrowUp" : "arrowDown",
+  return { shape: conflict ? "square" : "circle",
     color: chartInk(color, theme), text: (local && !variant ? "WS " : "") + label + (variant ? " · " + variant : "")
       + (events.length > 1 ? " +" + (events.length - 1) : "") };
 }

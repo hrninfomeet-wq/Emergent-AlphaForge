@@ -112,10 +112,12 @@ export function nativeTiming(chart, series, markers, report) {
     try {
       target.useMediaCoordinateSpace(({ mediaSize }) => {
         const scale = chart.timeScale();
-        for (const { time, price, id } of markers) {
+        for (const { time, price, id, position } of markers) {
           const i = scale.timeToIndex(time);
-          if (i == null || series.dataByIndex(i)?.time !== time) continue;
-          const x = scale.timeToCoordinate(time), y = series.priceToCoordinate(price);
+          const bar = i == null ? null : series.dataByIndex(i);
+          if (bar?.time !== time) continue;
+          const anchor = position === "aboveBar" ? bar.high : position === "belowBar" ? bar.low : price;
+          const x = scale.timeToCoordinate(time), y = series.priceToCoordinate(anchor);
           if (Number.isFinite(x) && x >= 0 && x < mediaSize.width &&
               Number.isFinite(y) && y >= 0 && y < mediaSize.height) report(id, "native_frame");
         }
