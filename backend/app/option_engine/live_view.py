@@ -396,14 +396,20 @@ async def load(db, s, cutoff, *, include_ticks=True):
     if not result["expiry"]:
         result["expiry"] = result["readiness"]["master_expiry"]
     if include_ticks:
-        from . import future_windows, master_router
+        from . import future_windows, master_router, path_regime
 
         if future_windows.enabled():
-            result["master"] = master_router.route(s, result, bars=await _regime_bars(db, s, cutoff))
+            bars = await _regime_bars(db, s, cutoff)
+            master = result["master"] = master_router.route(s, result, bars=bars)
+            # Derived after arbitration. A quieter chart label is not a strategy vote.
+            master["regime"]["path"] = path_regime.classify(
+                s, bars, master["minute"], master["decision_ms"] or cutoff)
         # Separate chart-only projections. Neither enters routing, alerts or the journal.
         if tick_watch_enabled():
             result.update(tick_watch.preview_view(db, s, cutoff))
         if result["expiry"] in (None, s.day):
+            from . import s3_minute
             from .shadow_view import events as shadow_events
-            result["shadow_events"] = await shadow_events(db, s, cutoff)
+            early, baseline = await asyncio.gather(s3_minute.events(db, s, cutoff), shadow_events(db, s, cutoff))
+            result["shadow_events"] = early + baseline
     return result

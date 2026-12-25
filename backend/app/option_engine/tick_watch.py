@@ -17,6 +17,7 @@ from .config import IST, OPEN, STUDIES, Session, tick_watch_enabled
 from .coordinator import now_ms
 from .local_ws import LIMIT, RESERVE
 from .intrabar import Previews
+from .minute_price import Early
 from .local_fields import MODE
 from . import watch_rules
 from .terms import require
@@ -49,7 +50,19 @@ def preview_view(db, s, cutoff):
     owner = _active
     current = (owner is not None and owner.db is db and s.regular
                and s.at(OPEN) <= cutoff < s.at(900) and 0 <= now_ms() - cutoff <= SILENCE_MS)
-    return dict(watch_stream=current, watch_events=owner.preview.snapshot(s, cutoff) if current else [])
+    return dict(watch_stream=current, watch_events=owner.preview.snapshot(s, cutoff) if current else [],
+                early_events=owner.early.visible(s, cutoff) if current else [])
+
+
+def minute_ready(db, s, minute):
+    if _active is not None and _active.db is db and minute % 5:
+        _active.early.notify(s, minute)
+
+
+def chart_changed(db, s):
+    if _active is not None and _active.db is db:
+        _active.preview.commits[s.symbol] = (s.day, now_ms())
+        _active.sequence += 1
 
 
 def pinned(db, s, state, events):
@@ -69,10 +82,10 @@ async def sealed(db, s, packet, result, states, local):
     owner = _active
     if owner is None or owner.db is not db:
         return
-    owner.preview.commits[s.symbol] = (s.day, now_ms())
-    owner.sequence += 1
+    chart_changed(db, s)
     mode = MODE if local else "strict"
     try:
+        owner.early.retire(s, mode, packet["minute"])
         for name, frame in packet["inputs"].items():
             if name == "S5" or frame == "AWAITING_5M":
                 continue
@@ -119,6 +132,7 @@ class Watch:
         self.last_check = 0
         self.lease_changed = asyncio.Event()
         self.preview = Previews()
+        self.early = Early()
 
     def index(self):
         buckets = {}
@@ -348,6 +362,9 @@ class Watch:
             else:
                 await asyncio.sleep(period)
 
+    async def closed_prices(self, now):
+        await self.early.poll(self, now_ms)
+
     async def consume(self):
         while tick_watch_enabled():
             try:
@@ -385,6 +402,7 @@ async def run(db, stream):
         asyncio.create_task(job)
         for job in (
             owner.consume(),
+            owner.loop(owner.closed_prices, 0.25, owner.early.wake),
             owner.loop(owner.save, 0.2),
             owner.loop(owner.lease_once, 0.5, owner.lease_changed),
             owner.loop(owner.reconcile, 5),

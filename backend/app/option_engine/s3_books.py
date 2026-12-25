@@ -32,10 +32,16 @@ def _key(s, cutoff):
 
 async def _scope(db, s, minute, book):
     """Rebuild the recent pins from original anchor receipts, including after a restart."""
+    from . import s3_shadow
+    from .strategies.s3_early import aligned
+
     known = stamp(book["known_ms"])
     strikes = sorted({t["strike_paise"] for t in book["terms"]})
     wanted = set()
-    for m in range(base.FIRST, min(minute, base.LAST) + 1, 5):
+    # An interim resumption uses the next block's already-known ATM. It can
+    # move beyond the previous wings. Preserve all existing book slots first.
+    last = aligned(minute) if s3_shadow.enabled() else minute
+    for m in range(base.FIRST, min(last, base.LAST) + 1, 5):
         end = s.at(m - 15)
         if minute > m + 1 + base.HORIZON or not s.at(0) <= known <= end:
             continue
@@ -47,7 +53,12 @@ async def _scope(db, s, minute, book):
             pair = base.pin(s, m, anchor, book["terms"], known)
         except MissingEvidence:
             continue
-        i = strikes.index(pair["CE"]["strike_paise"])
+        strike = pair["CE"]["strike_paise"]
+        if m > minute:
+            if 2 * (len(wanted) + 1) <= MAX_KEYS:
+                wanted.add(strike)
+            continue
+        i = strikes.index(strike)
         wanted.update(strikes[max(i - 1, 0):i + 2])
     terms = {t["instrument_key"]: t["contract_key"] for t in book["terms"] if t["strike_paise"] in wanted}
     require(len(terms) <= MAX_KEYS, "S3_BOOK_SCOPE")

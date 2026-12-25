@@ -278,6 +278,10 @@ async def _save(db, item, quotes, minute, started, received):
             await db[BOOKS].insert_one(doc)
             if not archive:
                 _log_support(item, minute, SOURCE, bars, gaps)
+                from .config import tick_watch_enabled
+                if tick_watch_enabled():
+                    from .tick_watch import minute_ready
+                    minute_ready(db, s, minute)
         except DuplicateKeyError:
             pass
     return len(bars), len(gaps)

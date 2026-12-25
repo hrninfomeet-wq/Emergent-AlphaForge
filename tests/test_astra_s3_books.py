@@ -89,6 +89,25 @@ def switches(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("s", [NIFTY, SENSEX])
+@pytest.mark.parametrize("capacity", [6, 18])
+async def test_interim_atm_uses_spare_slots_without_evicting_existing_pins(monkeypatch, s, capacity):
+    monkeypatch.setenv("ALPHAFORGE_ASTRA_S3_PULLBACK", "1")
+    monkeypatch.setattr(books, "MAX_KEYS", capacity)
+    env = Fixtures(s, 661)
+
+    def moved(query):
+        row = env.anchor(query)
+        if query["ts"] == s.at(649):  # 11:05 pin is the original 10:50 close.
+            row["bar_history"][0].update(high=102, close=102)
+        return row
+
+    env.candles_1m.find_one.side_effect = moved
+    assert await env.capture()
+    assert env.watched == set(env.keys[2:10 if capacity == 18 else 8])
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("s", [NIFTY,SENSEX])
 @pytest.mark.parametrize("minute", [660,670,810,821])
 async def test_passive_original_anchor_and_followup_seals(s,minute):

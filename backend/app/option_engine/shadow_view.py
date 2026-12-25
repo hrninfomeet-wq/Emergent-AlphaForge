@@ -4,18 +4,20 @@ import asyncio
 
 from pymongo.errors import PyMongoError
 
-from . import s3_shadow
+from . import s3_minute, s3_shadow
 from .config import GRACE_MS, SIDES
 from .strategies import expiry, s3_morning, s3_pullback
 from .terms import require, stamp
 
 
-def _marker(s, setup, cutoff):
+def _marker(s, setup, cutoff, *, early=False):
     m, observed = setup["minute"], stamp(setup["observed_ms"])
-    require(isinstance(m, int) and s3_shadow.FIRST <= m <= s3_shadow.LAST and m % 5 == 0,
+    require(isinstance(m, int) and s3_shadow.FIRST <= m <= s3_shadow.LAST and bool(m % 5) == early,
             "INVALID_SHADOW_MINUTE")
     decision = s.at(m) + GRACE_MS
-    require(setup["decision_ms"] == decision and s.at(m) + s3_shadow.WAKE <= observed <= cutoff,
+    wake = s3_minute.WAKE if early else s3_shadow.WAKE
+    require(setup["decision_ms"] == decision and s.at(m) + wake <= observed <= cutoff
+            and (not early or observed < s.at(m)+20_000),
             "INVALID_SHADOW_CLOCK")
     term, side = setup["term"], setup["side"]
     token, key = term["instrument_key"], term["contract_key"]
@@ -27,10 +29,12 @@ def _marker(s, setup, cutoff):
     spot, book = setup["spot"][-1], setup["books"][key]
     s3_morning._window(s, m, [spot], s.index_key, 1)
     s3_morning.gate(term, setup["floor_paise"], book, decision)
+    version = s3_minute.VERSION if early else s3_shadow.VERSION
     return dict(
-        id=f"{s3_shadow.VERSION}:{s.symbol}:{s.day}:{m}:{key}", signal_id=None,
+        id=f"{version}:{s.symbol}:{s.day}:{m}:{key}", signal_id=None,
         kind="shadow", mode="shadow", observation_only=True,
-        strategy="S3", variant=s3_pullback.FAMILY, reason="CONTROLLED_PULLBACK",
+        strategy="S3", variant="controlled_pullback_1m" if early else s3_pullback.FAMILY,
+        reason="CONTROLLED_PULLBACK_1M" if early else "CONTROLLED_PULLBACK",
         symbol=s.symbol, session=s.day, expiry=s.day, side=side,
         contract_key=key, instrument_key=token, strike=term["strike_paise"] / 100,
         decision_ms=decision, observed_ms=observed, spot=spot["close"] / 100,

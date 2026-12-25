@@ -534,9 +534,9 @@ async def run(db, stream=None):
         jobs.append(market_inputs.run_fields(db))
     if stream is not None and expiry_books():
         from .quote_window import run_quotes
-        from . import s3_books, s3_shadow
+        from . import s3_books, s3_minute, s3_shadow
 
         jobs.extend(run_quotes(db, stream, symbol) for symbol in STUDIES)
         if s3_shadow.enabled():
-            jobs.extend((s3_books.run(db, stream), s3_shadow.run(db)))
+            jobs.extend((s3_books.run(db, stream), s3_shadow.run(db), s3_minute.run(db)))
     await asyncio.gather(*jobs, *(_watch(db, symbol, stream) for symbol in STUDIES))
