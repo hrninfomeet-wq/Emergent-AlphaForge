@@ -226,6 +226,10 @@ test.each([true, false])("outside-candle annotations stay distinct and clickable
   expect(labels).toMatchObject([{ text: "WATCH CE", color: "#fbbf24" },
     { text: "INVALIDATED PE", color: "#fb7185" }, { text: "S3 SHADOW CE", color: "#c4a3ff" },
     { text: "1m EARLY CE", color: "#67e8f9" }, { text: "S3 1m SHADOW CE", color: "#c4a3ff" }]);
+  const wick = series.priceToCoordinate(bars[0].low);
+  expect(labels[0].y - 9).toBeGreaterThan(wick + 22);
+  expect(badges.hitTest(294, wick + 6)).toBeNull();
+  expect(badges.hitTest(294, wick + 19)).toBeNull();
   for (const { x, y, text } of labels) {
     expect(x + context.measureText(text).width).toBeLessThan(300);
     const hit = badges.hitTest(x + 5, y);

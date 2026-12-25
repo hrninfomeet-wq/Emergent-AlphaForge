@@ -113,7 +113,8 @@ function ReceiptMarkers({ chart, series, signals, theme, onSelect, onHover, astr
     const notes = markers.filter(m => m.badge);
     const attached = createSeriesMarkers(series, markers.filter(m => !m.badge), { autoScale: false });
     const report = timing ? (id, stage) => markerTiming(timing, receipts, id, stage) : null;
-    const badges = notes.length ? astraBadges(chart, series, notes, theme, report) : null;
+    const badges = notes.length ? astraBadges(chart, series, notes, theme, report,
+      markers.filter(m => m.shape === "arrowUp" || m.shape === "arrowDown")) : null;
     if (badges) series.attachPrimitive(badges);
     let probe;
     if (report) {
