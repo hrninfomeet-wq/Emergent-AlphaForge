@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-26 — Premium evidence and closed candles
+
+- Lesson. Coverage can remain unchanged while the actual decision flips. Every assumed delay gave 25 usable chain windows, but five changed their selected snapshots. The 8 October SENSEX winner changed the sign of the estimated effect.
+- Worked. Rejoin the exact option without an unrelated book requirement. Count receipt clocks separately from request clocks. Check original timing against the recorder's insertion order and compare every outcome to the frozen ledger. Independent delta calculations and SQL totals agreed.
+- Avoid. A matching candle and a converged delta estimate do not reproduce a chain observation. Four of seven recorded decisions differed from the minute estimate. Keep recording early enough to collect three observations before a setup. [Study](docs/astra/premium-strength-20261226.md).
+
 ## 2026-12-26 — Visible panels and Flow eligibility
 
 - Lesson. An expanded button or a mounted panel can still leave the entire result outside a scrollable drawer. Check actual visible height and interact with one control inside each panel.

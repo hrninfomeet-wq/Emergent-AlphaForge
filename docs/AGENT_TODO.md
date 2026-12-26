@@ -17,7 +17,7 @@
 - [x] Ran the installed rule with real receipts and then on archived copies with capture plus 1 second. At 5 and 10 seconds, one SENSEX winner switched. The ObjectId end-of-second check agreed with all 25 one-second verdicts. No imputed clocks in the database.
 - [x] Additional sensitivity after the fixed-delta check. Used the existing spot Black-Scholes solver at the earlier close, repo default 6.5% rate, exact calendar time to 15:30 IST expiry, no dividend or time floor. All 131 model decisions agreed with independent bisection, but just 3 of 7 agreed with the actual chain. No tuning.
 - [x] Ran frozen 1% floor, fixed delta, one-bar lag, stress and shorter-exit checks. Kept S3 pullback and S4 rejection separate. Ran all 63 Flow and study tests in the installed image against isolated disposable Mongo. No voting changes.
-- [ ] Cross-check the results independently, document evidence and limitations, register detailed files for expiry.
+- [x] [Premium strength results](astra/premium-strength-20261226.md) from `1060d528`. All 462 summary rows reconciled. The 23 additional priced chain estimates missed five winners. The 129 priced candle estimates missed nine and disagreed with four of seven recorded verdicts. Keep Flow observational. Both files in `%LOCALAPPDATA%/AlphaForge/astra-live-study-20261226` registered for 20 February 2027 expiry.
 
 ### ASTRA · Research panel and retrospective Flow checks · 26 December 2026
 
