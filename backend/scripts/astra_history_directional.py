@@ -229,10 +229,10 @@ def basket(s, keys, known):
                 published_ms=known, received_ms=known, known_ms=known)
 
 
-def chain_rows(db, s, expiry):
+def chain_rows(db, s, expiry, *, through=880):
     # Fetch the last completed source minute ahead of each five-minute boundary,
     # and the opening minute for comparison. No use of a later quote in the same minute.
-    slots = [s.at(m - 1) for m in range(560, 885, 5)]
+    slots = [s.at(m - 1) for m in range(560, through+1, 5)]
     query = dict(instrument=s.symbol, session_date=s.day, expiry_date=expiry, requested_expiry_date=expiry,
                  source=snapshot_rank.CHAIN_SOURCE, underlying_key=s.index_key, ts={"$in": slots})
     fields = {"captured_at_ms": 1, "received_at_ms": 1, "ts": 1, "strikes.strike": 1}
@@ -290,6 +290,7 @@ def candidate(s, m, arm, state, terms, bars, chain):
                 contract_key=key, side=t["side"], strike=t["strike"], lot_size=t["lot_size"],
                 tick_paise=t["tick_paise"], premium_paise=bars[key][-1]["close"],
                 structural_stop_paise=state.get("structural_stop_paise", 0),
+                thesis=state["thesis"], entry_reason=state["reason"],
                 stop_paise=state["candidate"]["stop_paise"], mode=LABEL,
                 inferred_chain_time=chain.get("inferred_receipt") if arm != "S6" else None)
 
@@ -334,7 +335,7 @@ def replay(args):
     return result
 
 
-def replay_day(root, db, s, result, wide=False, *, cycle_builder=cycle, arms=ARMS):
+def replay_day(root, db, s, result, wide=False, *, cycle_builder=cycle, arms=ARMS, through=880):
     symbol, day = s.symbol, s.day
     expiries = sorted(db.option_contracts.distinct("expiry_date", dict(underlying=symbol)))
     expiry = next((d for d in expiries if d >= day), None)
@@ -362,18 +363,19 @@ def replay_day(root, db, s, result, wide=False, *, cycle_builder=cycle, arms=ARM
     previous_close = prior_close(db, s)
     q = dict(instrument=symbol, ts={"$gte": known, "$lt": s.at(900)})
     spot = closed_prefix(s, s.index_key, (minute_tuple(r) for r in db.candles_1m.find(q)))
-    chains = snapshots(s, expiry, chain_rows(db, s, expiry))
+    chains = snapshots(s, expiry, chain_rows(db, s, expiry, through=through)) if set(arms) != {"S6"} else {}
     result.update(spot_prefix=len(spot), cash_prefix={k: len(v) for k, v in cash.items()},
                   listed=len(terms), chain_samples=len(chains),
                   inferred_receipts=sum(c["inferred_receipt"] for c in chains.values()))
-    try:
-        require(chains, "MISSING_REST_CHAIN")
-        anchor = cycle_builder(db, s, book, previous, previous_close, known, root,
-                               result.setdefault("sensitivity", {}) if wide else None)
-    except MissingEvidence as exc:
-        fault["S2"] = str(exc)
+    if "S2" in arms:
+        try:
+            require(chains, "MISSING_REST_CHAIN")
+            anchor = cycle_builder(db, s, book, previous, previous_close, known, root,
+                                   result.setdefault("sensitivity", {}) if wide else None)
+        except MissingEvidence as exc:
+            fault["S2"] = str(exc)
     result["input_gates"] = fault
-    if not chains:
+    if "S1" in arms and not chains:
         fault["S1"] = "MISSING_REST_CHAIN"
     common = dict(schema=directional.SCHEMA, symbol=symbol, session=day, master_ms=known,
                   chain_complete=True, strike_step=grid[0], volume_mode="minute_delta", **book,
@@ -382,7 +384,7 @@ def replay_day(root, db, s, result, wide=False, *, cycle_builder=cycle, arms=ARM
     cash_proof = basket(s, list(cash), known)
     states = {arm: {} for arm in ARMS}
     options = {}
-    for m in range(570, 885, 5):
+    for m in range(570, min(through, 880)+1, 5):
         active = [arm for arm in arms if m in cuts(arm)]
         if not active:
             continue

@@ -113,8 +113,7 @@ def main():
             for r in items:
                 reasons.update(r[name]["reasons"])
                 for e in r[events]:
-                    s = Session(sym, r["day"])
-                    signals.append(dict(e, **price.outcome(e, s, price.series(db, args.root, e, s))))
+                    signals.append(price.score_event(db, args.root, e))
             group[name] = dict(past_warmup=sum(r[name]["past_warmup"] for r in items),
                                days_warm=sum(r[name]["past_warmup"] > 0 for r in items),
                                reasons=reasons, signals=signals)

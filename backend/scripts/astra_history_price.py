@@ -14,7 +14,8 @@ from pymongo import MongoClient
 
 from app.option_engine import simulation
 from app.option_engine.config import IST, Session
-from app.option_engine.terms import paise, require
+from app.option_engine.terms import MissingEvidence, paise, require
+from scripts.astra_history_exits import Management
 from scripts.astra_history_expiry import write
 
 
@@ -53,7 +54,7 @@ def series(db, root, e, s):
             and all(price % e["tick_paise"] == 0 for price in r[:4])}
 
 
-def outcome(e, s, bars, horizon=None):
+def outcome(e, s, bars, horizon=None, *, manager=None, legacy=False):
     name, tick, lot = e["strategy"], e["tick_paise"], e["lot_size"]
     end = 918 if name in ("S3", "S4") else 910
     m = (e["decision_ms"] - s.at(0)) // 60000
@@ -70,7 +71,9 @@ def outcome(e, s, bars, horizon=None):
     stop = simulation.stop(order, entry)
     if not 0 < stop < entry or name == "S4" and entry*lot > 250000:
         return dict(state="INVALID_STOP_OR_BUDGET")
-    reason, peak = None, entry
+    managed = name in ("S1", "S2", "S6") and not legacy
+    require(not managed or manager is not None, "MISSING_EXIT_CONTEXT")
+    reason, peak, checks, quiet = None, entry, 0, []
     for i in range(first, end+1):
         if i not in bars:
             return dict(state="PATH_GAP", missing_minute=i)
@@ -85,9 +88,26 @@ def outcome(e, s, bars, horizon=None):
                 fees = simulation.charges(s.symbol, {"brokerage": 20}, buy, sale, lot, s.at(i))
                 amounts["fees"+suffix] = fees
                 amounts["net"+suffix] = (sale-buy)*lot-fees
+            if managed:
+                amounts["exit_checks"] = checks
+                amounts["quiet_future_cuts"] = quiet
             return dict(state="PRICED", entry=entry, exit=o-tick, first=first, last=i,
                         stop=stop, reason=reason or "TIME", **amounts)
-        # No fractional sale for one lot. No synthetic structural exit signal.
+        # A resting stop touched in the preceding minute has already exited above.
+        # A structural cut at i + 10 seconds can sell no earlier than open i+1.
+        if managed and i > first and i % 5 == 0:
+            try:
+                reason = manager.check(i, first, entry, stop)
+            except MissingEvidence as exc:
+                # Explicit flat exchange minutes with zero trades cause no new hint
+                # in the live adapter. The old stop remains active. Never fill a hole.
+                if str(exc) != "NO_CURRENT_FUTURE_TRADES":
+                    return dict(state="EXIT_INPUT_GAP", missing_minute=i, detail=str(exc), exit_checks=checks)
+                quiet.append(i)
+            else:
+                checks += 1
+            if reason:
+                continue
         if low <= stop:
             reason = "STOP"
         else:
@@ -96,6 +116,29 @@ def outcome(e, s, bars, horizon=None):
             if close <= stop:
                 reason = "TRAIL_CLOSE"
     raise AssertionError("no exit")
+
+
+def score_event(db, root, e):
+    s = Session(e["symbol"], e["day"])
+    bars = series(db, root, e, s)
+    manager = None
+    if e["strategy"] in ("S1", "S2", "S6"):
+        reference = (e["decision_ms"] - s.at(0))//60000 - 1
+        if reference not in bars or bars[reference][3] != e["premium_paise"]:
+            gap = dict(state="REFERENCE_NOT_VERIFIED")
+            return dict(e, **gap, ten_minute=gap)
+        try:
+            manager = Management(db, root, s, e)
+        except MissingEvidence as exc:
+            gap = dict(state="EXIT_INPUT_GAP", detail=str(exc))
+            return dict(e, **gap, ten_minute=gap)
+    record = dict(e)
+    if manager:
+        record["thesis"] = manager.thesis
+    if "reason" in record:
+        record["entry_reason"] = record.pop("reason")
+    return dict(record, **outcome(e, s, bars, manager=manager),
+                ten_minute=outcome(e, s, bars, 10, manager=manager))
 
 
 def summary(rows):
@@ -114,9 +157,7 @@ def main():
     args = p.parse_args()
     db = MongoClient("mongodb://127.0.0.1:27017", serverSelectionTimeoutMS=3000).alphaforge
     def score(e):
-        s = Session(e["symbol"], e["day"])
-        bars = series(db, args.root, e, s)
-        return dict(e, **outcome(e, s, bars), ten_minute=outcome(e, s, bars, 10))
+        return score_event(db, args.root, e)
 
     rows = []
     for category in ("directional", "expiry"):
