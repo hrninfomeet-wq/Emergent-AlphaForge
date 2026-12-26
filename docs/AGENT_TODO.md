@@ -12,8 +12,8 @@
 
 ### ASTRA · Loss attribution · 26 December 2026
 
-- [ ] Reconcile every frozen candidate to the original one-lot ledger by date, option and decision. Reproduce both the original and hypothetical filtered totals. The previous model flags are accounting labels only. No new Greeks or live changes.
-- [ ] Separate pre-cost movement, slippage, charges, winner concentration, elapsed time and exit type by index and strategy. Use the prior 1 September split and pre-existing stress and ten-minute cases. Keep alternate S3 and S4 cohorts separate. Review stop handling against archived prices and current strategy routing. No parameter selection.
+- [x] Reconciled original 129 priced setups (−₹29,575.38) and previous hypothetical 89 retained (−₹28,949.01). Previous flags used only to reconcile totals. No new Greeks or live changes.
+- [x] Replayed all 70 S5 paths, restored S4 entry reasons separately from exit labels and split at 1 September. Checked charges, one-lot risk, holding periods, sensitivity to outliers, time caps and costs. SENSEX S5 one trading day before expiry lost on nine distinct dates. Eight puts limit interpretation. New S3 and S4 remain separate. All 68 focused tests passed in the installed image with isolated Mongo.
 - [ ] Independently verify aggregate net, current shadow isolation, tests, actionable priorities and limitations. Write the report and learning log.
 
 ### ASTRA · Premium strength coverage · 26 December 2026
