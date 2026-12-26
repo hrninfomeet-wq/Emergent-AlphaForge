@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-26 — ASTRA loss attribution
+
+- Lesson. Reconcile the basket and simulator before interpreting a net total. The earlier filter saved ₹2,367.87 of trading friction while worsening price movement by ₹1,741.50. The original ledger contained neither replacement expiry rule.
+- Worked. Join frozen contract and decision identifiers, recover S4 trigger reasons from the original candidates, and replay S5 from actual minute bars with the previous floor checked before the high. All 70 S5 paths matched. Of 61 stop exits, 16 made money.
+- Avoid. Counting all STOP labels as losses or choosing a live exclusion from nine SENSEX cases. Eight were puts. Preserve entry and exit reasons separately. Keep diagnostics on post-entry moves out of the signal decision. [Loss review](docs/astra/loss-attribution-20261226.md).
+
 ## 2026-12-26 — Premium evidence and closed candles
 
 - Lesson. Coverage can remain unchanged while the actual decision flips. Every assumed delay gave 25 usable chain windows, but five changed their selected snapshots. The 8 October SENSEX winner changed the sign of the estimated effect.
