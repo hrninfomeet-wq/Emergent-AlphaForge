@@ -10,6 +10,13 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA · Structural exits and S5 redesign · 26 December 2026
+
+- [ ] Freeze before scoring. Reprice the frozen S1/S2/S6 decisions with original contract, thesis and five-minute structural checks. Separate the extra NIFTY S2 candidate. No synthetic Greeks, replacement strikes, fractional lots or claims of live fills. Report missing evidence and legacy comparisons.
+- [ ] One S5 candidate on both indices. Keep the original one-minute crossing at 150% of the pinned premium as WATCH. At the next minute close require the premium still at or above that same level and spot strictly beyond its signal close in the trade direction. Respect the original signal window. Admit once, earliest simulated entry at the following full minute open (m+2). Exit on a completed minute closing back below the original breakout while the initial stop is active. Existing protective stop and trail take priority. Keep one lot, fees and 15:10 cap. Test a one-minute wait alone as a control, no retuning.
+- [ ] Freeze the 70 S5 events, both sides and all expiry distances. Compare matched net before and from 1 September, two adverse ticks, an additional minute of delay, removal of the best day, paired calendar-week resampling and missed winners. Require improvement on both indices and periods, positive stressed net and evidence beyond outliers before considering promotion. Already-seen dates are exploratory. No live change.
+- [ ] Verify independently against original ledgers and regression tests, register expiring results and document findings.
+
 ### ASTRA · Loss attribution · 26 December 2026
 
 - [x] Reconciled original 129 priced setups (−₹29,575.38) and previous hypothetical 89 retained (−₹28,949.01). Previous flags used only to reconcile totals. No new Greeks or live changes.
