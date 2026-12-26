@@ -10,6 +10,12 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA · Loss attribution · 26 December 2026
+
+- [ ] Reconcile every frozen candidate to the original one-lot ledger by date, option and decision. Reproduce both the original and hypothetical filtered totals. The previous model flags are accounting labels only. No new Greeks or live changes.
+- [ ] Separate pre-cost movement, slippage, charges, winner concentration, elapsed time and exit type by index and strategy. Use the prior 1 September split and pre-existing stress and ten-minute cases. Keep alternate S3 and S4 cohorts separate. Review stop handling against archived prices and current strategy routing. No parameter selection.
+- [ ] Independently verify aggregate net, current shadow isolation, tests, actionable priorities and limitations. Write the report and learning log.
+
 ### ASTRA · Premium strength coverage · 26 December 2026
 
 - [x] Audit the 131 frozen baseline candidates by exact option. Inspect the 72 dated-pair failures and 52 chain gaps separately. A first independent count found 7 with receipts, 25 with only capture clocks, 99 without a matching chain window.
