@@ -181,13 +181,15 @@ def reference(s, minute, spots, data, keys):
                 bars=[data[k][i][0] for k in keys])
 
 
-def price(s, minute, path, lot, ticks, *, high_first=False, horizon=None):
+def price(s, minute, path, lot, ticks, *, high_first=False, horizon=None, failure_reference=None):
     """Wait one extra minute after the close. No fills at the preceding trigger.
 
     Conservative bar convention. The first complete following open is used for
     entry, low checks the previous stop, and a high-earned trail applies on the
     following bar. A touched stop exits at the next bar open. A data gap leaves
     the leg unpriced. No bar is inspected beyond the 15:10 exit open.
+    The optional research failure rule is a new close decision. A bar starting
+    at k arrives at k+1 plus grace and can only be sold at the k+2 full open.
     """
     first = minute + 1
     last = EXIT if horizon is None else min(first+horizon, EXIT)
@@ -197,10 +199,13 @@ def price(s, minute, path, lot, ticks, *, high_first=False, horizon=None):
     buy = path[first][0] + slip
     floor = simulation.stop(POLICY, buy)
     peak, reason = buy, None
+    pending = None
     for m in range(first, last + 1):
         if m not in path:
             return dict(state="EXIT_PATH_GAP", entry_minute=first, missing_minute=m)
         opening, high, low, close = path[m]
+        if pending == m and not reason:
+            reason = "BREAKOUT_FAILED"
         if reason or m == last:
             sale = opening - slip
             if sale <= 0:
@@ -217,6 +222,9 @@ def price(s, minute, path, lot, ticks, *, high_first=False, horizon=None):
             floor = simulation.peak_trail("S5", buy, peak, 0, TICK, floor)
             if (low if high_first else close) <= floor:
                 reason = "TRAIL_LOW" if high_first else "TRAIL_CLOSE"
+            elif (failure_reference is not None and pending is None and floor < buy
+                  and 2*close < 3*failure_reference and m+2 < last):
+                pending = m+2
     raise AssertionError("Missing time exit")
 
 
