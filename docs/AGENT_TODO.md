@@ -10,6 +10,13 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA · Premium strength coverage · 26 December 2026
+
+- [x] Audit the 131 frozen baseline candidates by exact option. Inspect the 72 dated-pair failures and 52 chain gaps separately. A first independent count found 7 with receipts, 25 with only capture clocks, 99 without a matching chain window.
+- [ ] Check dated Upstox candles against the warehouse. Run the installed premium rule on original receipts and, separately, on archived copies with capture plus 1 second (0, 5 and 10 seconds as checks). Never write assumed clocks to the database.
+- [ ] Freeze the broader comparison here. Use the two latest closed minute bars at the original decision. Reject only premium gains of 1% or less in the conservative test. Flag gains above 1% but no larger than the direction-adjusted index move as delta-dependent. Test the other extreme, fixed absolute deltas 0.25/0.50/0.75 and a one-bar lag. Compare missed winners, avoided losses and paired net after costs including stress and shorter exits. Keep S3 pullback and S4 rejection separate. No voting changes.
+- [ ] Cross-check the results independently, document evidence and limitations, register detailed files for expiry.
+
 ### ASTRA · Research panel and retrospective Flow checks · 26 December 2026
 
 - [x] Reproduced the paired drawer clipping on installed `30c26452`. Verify both controls by visible content, including on the option pane. Check Classic separately.
