@@ -14,9 +14,9 @@
 
 - [x] Audit the 131 frozen baseline candidates by exact option. Inspect the 72 dated-pair failures and 52 chain gaps separately. A first independent count found 7 with receipts, 25 with only capture clocks, 99 without a matching chain window.
 - [x] Checked Upstox expired 1m candles for NIFTY 17 Nov, SENSEX 17 Sep and the two unpriced NIFTY 7 Sep decisions. All eight bars matched stored OHLCV and OI. Two original tick-grid failures remain unpriced. No database writes.
-- [ ] Run the installed premium rule on original receipts and, separately, on archived copies with capture plus 1 second (0, 5 and 10 seconds as checks). Never write assumed clocks to the database.
-- [ ] Additional sensitivity after the fixed-delta check. Use the existing spot Black-Scholes solver at the earlier close, repo default 6.5% rate, exact calendar time to 15:30 IST expiry, no dividend or time floor, reject unreliable solves. Compare this approximation with actual chain decisions where available. No tuning.
-- [ ] Freeze the broader comparison here. Use the two latest closed minute bars at the original decision. Reject only premium gains of 1% or less in the conservative test. Flag gains above 1% but no larger than the direction-adjusted index move as delta-dependent. Test the other extreme, fixed absolute deltas 0.25/0.50/0.75 and a one-bar lag. Compare missed winners, avoided losses and paired net after costs including stress and shorter exits. Keep S3 pullback and S4 rejection separate. No voting changes.
+- [x] Ran the installed rule with real receipts and then on archived copies with capture plus 1 second. At 5 and 10 seconds, one SENSEX winner switched. The ObjectId end-of-second check agreed with all 25 one-second verdicts. No imputed clocks in the database.
+- [x] Additional sensitivity after the fixed-delta check. Used the existing spot Black-Scholes solver at the earlier close, repo default 6.5% rate, exact calendar time to 15:30 IST expiry, no dividend or time floor. All 131 model decisions agreed with independent bisection, but just 3 of 7 agreed with the actual chain. No tuning.
+- [x] Ran frozen 1% floor, fixed delta, one-bar lag, stress and shorter-exit checks. Kept S3 pullback and S4 rejection separate. Ran all 63 Flow and study tests in the installed image against isolated disposable Mongo. No voting changes.
 - [ ] Cross-check the results independently, document evidence and limitations, register detailed files for expiry.
 
 ### ASTRA · Research panel and retrospective Flow checks · 26 December 2026
