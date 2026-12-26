@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-26 — Whole-lot exits and S5 counterfactuals
+
+- Lesson. A signal and a position have different evaluation windows. Carry the original pair or wick into management, keep position checks running at midday, enforce whole lots and sell only after the relevant cut. Count explicit quiet futures windows separately from missing data.
+- Worked. The frozen entry ledger and the independent replay agreed on four earlier S1 exits and one S2 exit. Two overlapping SENSEX setups drove most of the improvement. Excluding them left a ₹580.37 improvement. A timing-only control separated the S5 exit effect from the delayed entry.
+- Avoid. The first close below the breakout level removed 12 winners on otherwise identical delayed entries. Never promote a rule based on a single period or tune around these same failures. [Reproducible comparison](docs/astra/exit-study-20261226.md).
+
 ## 2026-12-26 — ASTRA loss attribution
 
 - Lesson. Reconcile the basket and simulator before interpreting a net total. The earlier filter saved ₹2,367.87 of trading friction while worsening price movement by ₹1,741.50. The original ledger contained neither replacement expiry rule.
