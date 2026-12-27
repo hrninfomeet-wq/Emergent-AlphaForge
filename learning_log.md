@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-28 — Verifying forward overlays
+
+- Check the reported Upstox expiry against market hours. The login around 01:35 IST returned a 03:30 expiry. A stored connection alone cannot establish live readiness.
+- Confirmed on installed assets with simulated input that both independent candle hits, click details and freshness labels can be checked from the original event and two passive price series. The old latency route alone cannot attest TEST BUY overlays. Keep its timing samples and the isolated paired rendering check separate.
+- Record gaps, late verification and price corrections separately. No observed marker is a fill. No setup is conclusive only if every required window had usable evidence.
+
 ## 2026-12-28 — Opening range paper calls
 
 - A one-tick increase in slippage barely taxed these premiums. Stress both by tick and by percentage. December SENSEX retest fell from +₹1,035.64 to −₹45.54 at 0.5% per side. Removing each rule’s best December date erased both gains. Keep the two shortlisted setups paper-only.

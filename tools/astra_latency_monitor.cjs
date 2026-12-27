@@ -229,6 +229,11 @@ async function monitor() {
     initialized = true;
     const first = await checkpoint();
     if (smoke) return finish("closed",first.state === "running" ? 0 : 1);
+    try {
+      require("./astra_forward_monitor.cjs").start(browser, session, path.dirname(output), revision);
+    } catch {
+      emit("forward-check-unavailable");
+    }
   } catch (err) {
     if (stage === "lock" && err.code === "EADDRINUSE") return;
     return finish("failed",1);

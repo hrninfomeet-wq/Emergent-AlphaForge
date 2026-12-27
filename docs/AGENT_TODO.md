@@ -12,6 +12,9 @@
 
 ### ASTRA · Published intraday ideas · 28 December 2026
 
+- [x] Extended the existing 28 December heartbeat without changing its times or the installed app. It now runs `tools/astra_forward_checkpoint.py 2026-12-28 --save` after the other two checks. Premarket 01:38 IST returned NOT_DUE on each symbol. The 01:35 Upstox login expires at 03:30 IST. Verify fresh authentication through close before interpreting feed evidence.
+- [ ] Verify today's forward.ndjson READY entry after the 08:23 monitor start. Match original IDs, cutoffs, exact terms and both independent pane results for each rule. At 15:52 include the score for each recorded call and distinguish input failures from no setup. See [the session checks](ASTRA_OPENING_RANGE_2026-12-28.md#live-checks-for-28-december).
+
 - [x] Installed local paired build `67f06d28`. See [selection, sources and risks](ASTRA_OPENING_RANGE_2026-12-28.md). NIFTY Range reversal and SENSEX Range retest are observation-only. Keep them independent of all votes, orders and alerts. Rejected variants were removed. Prior observer flags, regime and 12 reference records unchanged. Rehearsed the rollback using the 26 December pair.
 - [x] Verified 1,859 ASTRA tests against the release backend, 648 frontend tests, 30 installed browser checks with mock events, and two historical candle examples. Both APIs returned the one intended rule per index. Local research expires 22 February 2027. Observer TTL is 55 days.
 - [ ] First real session requires Upstox sign-in. At pre-open the session was expired (HTTP 401). Check for timely spot and both ATM premiums before interpreting missing events. After close use `python -B tools/astra_forward_score.py YYYY-MM-DD` to price only original event IDs. Distinguish unpriced, outside-plan and no recorded call. Check December 14 NIFTY 25,950 and 25,900 calls and puts expiring December 15 separately once authenticated. Do not overwrite the frozen evaluation.
