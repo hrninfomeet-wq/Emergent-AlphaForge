@@ -12,6 +12,8 @@
 
 ### ASTRA · Published intraday ideas · 28 December 2026
 
+- [x] Pre-December selection locked after 39 regular sessions per index in October–November. Plain NIFTY range retest, failed break, EMA20 bounce, Supertrend flip, displacement gap and gap continuation. SENSEX retest and EMA20 require premium rise, Supertrend plain. No other finalists. Identical dates, costs, and stop rules for validation. The calendar split is a later sample for these rules, other ASTRA studies have already used these markets.
+
 - [x] Additional price-action request before any scoring. Same calendar, selection and friction checks for four 1m patterns. Use existing 12-bar sweep reclaim with 0.1/0.8 prior ATR penetration/body, three-candle gap on 1.5 ATR middle displacement, gap-and-go above or below the first 15m range on gaps of at least 0.3%, and failed gap fade on 0.3–0.8% gaps on the opposite first 15m candle before noon, unfilled to prior close. No tick interpolation.
 
 - [x] Freeze once before P&L. Test six spot adaptations separately by index using closed 5m bars from 09:35 to 14:30. First 15m close breakout, later retest after an outside close, failed break back inside, rising/falling EMA20 pullback and next close through the trigger, Wilder ATR10 ×3 Supertrend flip, Wilder RSI14 return through 30/70. Indicators start fresh each session. No optimization of times, indicators, weekdays, direction or expiry. No reconstructed Greeks.
