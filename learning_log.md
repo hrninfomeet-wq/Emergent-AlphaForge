@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-28 — Opening range paper calls
+
+- A one-tick increase in slippage barely taxed these premiums. Stress both by tick and by percentage. December SENSEX retest fell from +₹1,035.64 to −₹45.54 at 0.5% per side. Removing each rule’s best December date erased both gains. Keep the two shortlisted setups paper-only.
+- Freeze the index and premium variant before later data. Reuse identical rules in the observer and replay, then recompute independently. All 74 attempts matched. Never turn a missing ATM pair into a different strike. Skip the December 14 NIFTY gap unless the exact contracts are recovered.
+- Delete failed trial code after retaining aggregate results. Test the allowed GET route, mock every infinite worker in lifecycle tests and run against a disposable database. Price recorded events directly after close. Rerunning a signal on repaired candles changes what the observer could have seen.
+
 ## 2026-12-26 — Whole-lot exits and S5 counterfactuals
 
 - Lesson. A signal and a position have different evaluation windows. Carry the original pair or wick into management, keep position checks running at midday, enforce whole lots and sell only after the relevant cut. Count explicit quiet futures windows separately from missing data.

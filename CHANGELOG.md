@@ -2,6 +2,11 @@
 
 All notable changes to AlphaForge Trading Lab.
 
+## 2026-12-28 · Opening range observations
+
+- Added chart-only NIFTY Range reversal and SENSEX Range retest with separate TEST BUY markers, click-through reasons and premium levels. Per-rule visibility applies in Index + Option and Classic on 1m and 5m charts.
+- Added a read-only observation endpoint, a 55-day journal and an offline checker for recorded calls. Existing signal decisions, alerts and order handling are unchanged. [Study results and limits](docs/ASTRA_OPENING_RANGE_2026-12-28.md).
+
 ## 2026-12-26 · Paired Research panels
 
 - In **Index + Option**, **Overlays & forecast** and **Option signals** now open inside the visible Research drawer. The option journal filters loaded plans to the selected contract. It cannot fire index alerts or project index levels on option prices. Use **Earlier plans** to retrieve older pages.

@@ -484,14 +484,15 @@ async def test_restart_before_auth_leaves_pinned_sections_unchanged(database, en
 
 @pytest.mark.parametrize("active", [False, True])
 async def test_worker_is_owned_by_shared_observer_and_dormant_by_default(enabled, monkeypatch, active):
-    from app.option_engine import field_clocks, maintenance
+    from app.option_engine import field_clocks, forward_setups, maintenance
     if not active:
         monkeypatch.delenv(FLAG)
     for key in (field_clocks.SOURCE, field_clocks.DIRECTORY):
         monkeypatch.delenv(key, raising=False)
     for module, fn in ((observer, "_watch"), (maintenance, "maintain"), (market_inputs, "run"),
-                       (market_inputs, "run_fields"), (daily, "run")):
+                       (market_inputs, "run_fields"), (forward_setups, "run"), (daily, "run")):
         monkeypatch.setattr(module, fn, AsyncMock())
     await observer.run(None)
     assert daily.run.await_count == int(active)
+    forward_setups.run.assert_awaited_once_with(None)
     assert observer._watch.await_count == 2 and market_inputs.run.await_count == 1

@@ -71,6 +71,7 @@ def test_no_application_startup_or_execution_imports():
         (URL + "/coverage", ("GET",)),
         (URL + "/observations", ("GET",)),
         (URL + "/signals", ("GET",)),
+        (URL + "/experiments", ("GET",)),
         (URL + "/tick-stream", ("GET",)),
         (URL + "/monitor-bars", ("GET",)),
         (URL + "/latency", ("POST",)),
@@ -92,10 +93,13 @@ def test_no_application_startup_or_execution_imports():
                 "app.option_engine.session_strategies",
                 "app.nse_calendar",
                 "app.option_engine.live_view",
+                "app.option_engine.forward_setups",
                 "app.option_engine.sample",
                 "app.option_engine.lab",
                 "app.option_engine.terms",
             }
+            if node.module == "app.option_engine.forward_setups":
+                assert [item.name for item in node.names] == ["load"]
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
             assert node.func.attr not in {
                 "insert_one",
