@@ -10,6 +10,13 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA · Published intraday ideas · 28 December 2026
+
+- [x] Freeze once before P&L. Test six spot adaptations separately by index using closed 5m bars from 09:35 to 14:30. First 15m close breakout, later retest after an outside close, failed break back inside, rising/falling EMA20 pullback and next close through the trigger, Wilder ATR10 ×3 Supertrend flip, Wilder RSI14 return through 30/70. Indicators start fresh each session. No optimization of times, indicators, weekdays, direction or expiry. No reconstructed Greeks.
+- [ ] Use the exact nearest-expiry ATM at decision, lower strike on a tie. First qualifying signal per rule and index each day. Require five traded option minutes. Compare plain vs requiring the selected premium to rise over that five-minute bar. Choose the higher two-tick net on Oct–Nov 2026 per rule/index, ties plain, at least 10 priced. Lock selection before December. No recovery of a loser by switching variants. Screen only positive after costs and stress. Test once through Dec 24, including delayed entry and removal of best day. Retain for chart-only testing only if December has at least 5 priced, positive base and two-tick net, and full-period net positive without best day. Report fragility. Never call this proof of profitability.
+- [ ] One dated lot. Premium stop 20% and target 40% from reference, rounded to tick. Close plus 10s decision then next full minute open, one adverse tick per side, dated fees, stop first in ambiguous bars, exit following open after touch or 15:10. No simulated entries outside the plan or on incomplete paths. Separate coverage gaps. No portfolio claim.
+- [ ] Keep only passing modules in the app. Test read-only forward persistence, independent chart markers on index and matching option, visibility toggles, paired installation, rollback, retention and learning log.
+
 ### ASTRA · Structural exits and S5 redesign · 26 December 2026
 
 - [x] Repriced frozen S1/S2/S6 decisions with original contract, thesis and five-minute positional checks, including noon. Kept wider NIFTY S2 separate. Four S1 and one S2 exits changed. No synthetic Greeks, replacement strikes or fractional lots. Flag the two overlapping SENSEX observations with three explicit quiet future cuts. Exit, directional and expiry tests passed 72/72.
