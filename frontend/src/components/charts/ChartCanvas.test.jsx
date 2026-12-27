@@ -242,6 +242,45 @@ test.each([true, false])("outside-candle annotations stay distinct and clickable
   expect(series.detachPrimitive).toHaveBeenCalledWith(badges);
 });
 
+test("TEST BUY shares label placement only, with separate click handling and no replay or index guides", async () => {
+  const onSelectLive = jest.fn(), select = jest.fn();
+  const liveSignals = [{ time: bars[0].time, price: 101, event: { id: "same", kind: "signal", strategy: "S5", side: "CE" } }];
+  const event = { id: "same", side: "CE", instrument_key: "NSE_FO|123", expiry: "2026-12-29", strike: 25000,
+    entry: 103, stop: 97, target: 110 };
+  const testCalls = { markers: [{ time: bars[0].time, id: "astra-test:same", ids: ["same"], text: "TEST BUY CE",
+    color: "#5eead4", badge: "test" }], select, detail: { event } };
+  await render({ liveSignals, onSelectLive, testCalls });
+  const chart = mockCharts[0], series = chart.series[0];
+  series.detachPrimitive = jest.fn();
+  expect(createSeriesMarkers.mock.lastCall[1].map(m => m.id)).toEqual(["astra-live:same"]);
+  const click = chart.subscribeClick.mock.lastCall[0];
+  click({ hoveredObjectId: "astra-test:same" });
+  expect(select).toHaveBeenCalledWith("same");
+  expect(onSelectLive).not.toHaveBeenCalled();
+  click({ hoveredObjectId: "astra-live:same" });
+  expect(onSelectLive).toHaveBeenCalledWith("same");
+  expect(select).toHaveBeenCalledTimes(1);
+  expect(series.createPriceLine).not.toHaveBeenCalled();
+  await render({ testCalls, replaying: true });
+  expect(series.detachPrimitive).toHaveBeenCalled();
+  expect(chart.unsubscribeClick).toHaveBeenCalledWith(click);
+});
+
+test("only a selected, unexpired exact test contract gets temporary TEST price lines", async () => {
+  const instrument = { kind: "option", symbol: "NIFTY", underlying_key: "NSE_INDEX|Nifty 50", instrument_key: "NSE_FO|123",
+    expiry: "2026-12-29", strike: 25000, option_type: "PE" };
+  const event = { ...instrument, side: "PE", entry: 101, stop: 90, target: 120 };
+  const draw = (patch = {}, expired = false) => render({ instrument, testCalls: { detail: { event: { ...event, ...patch }, expired } } });
+  await draw({ expiry: "2026-12-31" });
+  const series = mockCharts[0].series[0];
+  expect(series.createPriceLine).not.toHaveBeenCalled();
+  await draw();
+  expect(series.createPriceLine.mock.calls.map(([p]) => [p.title, p.price])).toEqual([
+    ["TEST · Entry ref", 101], ["TEST · Stop", 90], ["TEST · Target", 120]]);
+  await draw({}, true);
+  expect(series.removePriceLine).toHaveBeenCalledTimes(3);
+});
+
 test("paired live keeps opening pins neutral, armed watches hollow and conflicts undirected", async () => {
   const row = (index, kind, side, id) => ({ time: bars[index].time, price: 100 + index, event: { kind, side, id } });
   const liveSignals = [

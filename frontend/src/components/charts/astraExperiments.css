@@ -1,0 +1,22 @@
+.astra-tests { display: grid; gap: 5px; min-width: 0; color: #a6bbd2; }
+.astra-test-rules { display: flex; align-items: center; gap: 4px 14px; flex-wrap: wrap; min-width: 0; }
+.astra-test-rules small { color: #9bb2cf; font-size: 10px; }
+.astra-tests select, .astra-test-card select {
+  min-width: 0; max-width: 100%; border: 1px solid #394e67; border-radius: 5px;
+  background: #172538; padding: 4px; color: #e1edff; font-size: 11px; color-scheme: dark;
+}
+.astra-test-card {
+  position: absolute; inset: 8px auto auto 8px; z-index: 6; overflow-y: auto; overscroll-behavior: contain;
+  display: grid; gap: 4px; width: min(275px, calc(100% - 16px)); max-height: calc(100% - 16px);
+  padding: 9px 11px 11px; border-radius: 7px; border: 1px solid #435b77; background: #101c2d;
+  box-shadow: 0 4px 14px #0004; font-size: 12px; color: #e2edff; line-height: 1.35;
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.astra-test-card header { display: flex; align-items: center; gap: 8px; font-size: 11px; color: #b6cbe3; }
+.astra-test-card strong { letter-spacing: .04em; color: #8ce8dd; }
+.astra-test-card header button { margin-left: auto; padding: 4px; border-radius: 4px; }
+.astra-test-card header button:hover { background: #2a3d54; }
+.astra-test-card dl { display: flex; justify-content: space-between; border-block: 1px solid #2d425d; padding: 6px 0; margin: 3px 0; }
+.astra-test-card dt, .astra-test-card small { color: #a1b8d2; font-size: 11px; }
+.astra-test-card dd { font-weight: 600; }
+.astra-test-card p { color: #cad9ec; margin: 0 0 2px; }

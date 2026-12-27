@@ -21,6 +21,7 @@ export function preferences(input) {
   const result = { alerts: raw.alerts === true, sound: raw.sound === true,
     shadowMarkers: raw.shadowMarkers !== false,
     earlyMarkers: raw.earlyMarkers !== false,
+    hiddenTestRules: Array.isArray(raw.hiddenTestRules) ? raw.hiddenTestRules.filter(id => typeof id === "string") : [],
     mode: modes.includes(raw.mode) ? raw.mode : "all",
     direction: ["CE", "PE"].includes(raw.direction) ? raw.direction : "all" };
   for (const [key, allowed] of Object.entries(options)) result[key] = selected(raw[key], allowed);

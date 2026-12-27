@@ -66,8 +66,8 @@ export function crosshairTarget(bars, time, timeframe) {
 
 // Receipt markers live on the candle series only. Their IDs are independent of
 // drawings, order lines and the existing option journal.
-function ReceiptMarkers({ chart, series, signals, theme, onSelect, onHover, astra = false, synthetic = false,
-  live = false, lifecycle, paired = false, option = false, timing }) {
+function ReceiptMarkers({ chart, series, signals = [], theme, onSelect, onHover, astra = false, synthetic = false,
+  live = false, lifecycle, paired = false, option = false, timing, testCalls }) {
   // Price ticks do not change a receipt. Keep its click handler and markers
   // attached until the visible set or the selected series actually changes.
   // Concurrent legs can share the same index point. The inspector retains both receipts.
@@ -104,15 +104,23 @@ function ReceiptMarkers({ chart, series, signals, theme, onSelect, onHover, astr
     color: chartInk(astra ? "#f2c14e" : "#c4a3ff", theme),
     text: astra ? `ASTRA ${sides.join(" + ")} · ${synthetic ? "synthetic" : "offline"}` : `S5 ${sides.join(" + ")} · observed`,
   })));
+  // Test calls share collision avoidance only. They have a separate click
+  // target and are never counted as live receipts or latency samples.
+  const testPayload = JSON.stringify(testCalls?.markers || []);
+  const selectTest = testCalls?.select;
   useLayoutEffect(() => {
-    const receipts = new Map();
+    const receipts = new Map(), tests = new Map();
     const markers = JSON.parse(payload).map(({ ids, ...marker }) => {
       receipts.set(marker.id, ids.length === 1 ? ids[0] : ids);
       return marker;
     });
     const notes = markers.filter(m => m.badge);
+    for (const marker of JSON.parse(testPayload)) {
+      tests.set(marker.id, marker.ids[0]);
+      notes.push({ ...marker, color: chartInk(marker.color, theme) });
+    }
     const attached = createSeriesMarkers(series, markers.filter(m => !m.badge), { autoScale: false });
-    const report = timing ? (id, stage) => markerTiming(timing, receipts, id, stage) : null;
+    const report = timing ? (id, stage) => receipts.has(id) && markerTiming(timing, receipts, id, stage) : null;
     const badges = notes.length ? astraBadges(chart, series, notes, theme, report,
       markers.filter(m => m.shape === "arrowUp" || m.shape === "arrowDown")) : null;
     if (badges) series.attachPrimitive(badges);
@@ -127,6 +135,7 @@ function ReceiptMarkers({ chart, series, signals, theme, onSelect, onHover, astr
       }
     }
     const inspect = ({ hoveredObjectId }) => {
+      if (tests.has(hoveredObjectId)) selectTest(tests.get(hoveredObjectId));
       if (receipts.has(hoveredObjectId)) onSelect?.(receipts.get(hoveredObjectId));
     };
     chart.subscribeClick(inspect);
@@ -141,7 +150,7 @@ function ReceiptMarkers({ chart, series, signals, theme, onSelect, onHover, astr
         try { series.detachPrimitive(probe); } catch { /* chart already disposed */ }
       }
     };
-  }, [chart, series, payload, onSelect, onHover, theme, timing]);
+  }, [chart, series, payload, onSelect, onHover, theme, timing, testPayload, selectTest]);
   return null;
 }
 
@@ -204,7 +213,7 @@ function livePoint(events, theme, paired, option) {
 }
 
 // Temporary inspection guides. These never enter position, drawing or order state.
-function LiveGuides({ series, theme, model }) {
+function LiveGuides({ series, theme, model, test = false }) {
   const { entry, stop, targets, trail, replay, indicative } = model;
   const first = targets[0]?.price, second = targets[1]?.price;
   useLayoutEffect(() => {
@@ -213,10 +222,10 @@ function LiveGuides({ series, theme, model }) {
       [trail, "Trail", "#fbbf24"]];
     const lines = rows.filter(([price]) => Number.isFinite(price) && price > 0).map(([price, label, ink]) =>
       series.createPriceLine({ price, color: chartInk(ink, theme), lineStyle: LineStyle.Dashed,
-        lineWidth: 1, axisLabelVisible: true, title: (replay ? "Replay" : "ASTRA") + " · " + label +
+        lineWidth: 1, axisLabelVisible: true, title: (test ? "TEST" : replay ? "Replay" : "ASTRA") + " · " + label +
           (indicative && price !== entry ? " (indicative)" : "") }));
     return () => lines.forEach(line => series.removePriceLine(line));
-  }, [series, theme, entry, stop, first, second, trail, replay, indicative]);
+  }, [series, theme, entry, stop, first, second, trail, replay, indicative, test]);
   return null;
 }
 
@@ -228,10 +237,13 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
   premiumSignals, journalPlans, journalDetailsOpen, selectedPlan, onSelectPlan, projectionPlan, projectionSpot,
   s5Signals, onSelectS5, astraSignals, onSelectAstra, onHoverAstra, astraSynthetic, astraLifecycle,
   liveSignals, liveLifecycle, liveDetail, liveLatency, onSelectLive, onHoverLive, guideModel, paired = false,
+  testCalls, testDetails,
   reversalModel, replaying = false, onReplayPick, replayControls, detailsControl, onDateJump, onOpenDateJump, historyCandle, onReturnLatest }) {
   const themeRef = useRef(chartBackground);
   const guides = guideModel || (liveDetail && liveModel(liveDetail, true));
   const guideEvent = guides?.event;
+  const tests = !replaying && !historyCandle && !onReplayPick ? testCalls : null;
+  const testEvent = tests?.detail && !tests.detail.expired ? tests.detail.event : null;
   themeRef.current = chartBackground;
   const host = useRef(null);
   const timing = useRef(null);
@@ -591,10 +603,16 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
         signals={s5Signals} onSelect={onSelectS5} />}
       {orderRuntime && !onReplayPick && !!astraSignals?.length && <ReceiptMarkers {...orderRuntime} theme={chartBackground}
         astra synthetic={astraSynthetic} signals={astraSignals} lifecycle={astraLifecycle} onSelect={onSelectAstra} onHover={onHoverAstra} />}
-      {orderRuntime && !onReplayPick && !!liveSignals?.length && <ReceiptMarkers {...orderRuntime} theme={chartBackground}
-        live paired={paired} option={instrument.kind === "option"} signals={liveSignals} lifecycle={liveLifecycle}
+      {orderRuntime && !onReplayPick && (!!liveSignals?.length || !!tests?.markers?.length) && <ReceiptMarkers {...orderRuntime} theme={chartBackground}
+        live paired={paired} option={instrument.kind === "option"} signals={liveSignals} lifecycle={liveLifecycle} testCalls={tests}
         timing={timingKey ? timing : undefined}
         onSelect={onSelectLive} onHover={onHoverLive} />}
+      {orderRuntime && tests && testDetails}
+      {orderRuntime && !guides && testEvent && instrument.kind === "option" &&
+        instrument.instrument_key === testEvent.instrument_key && instrument.expiry === testEvent.expiry &&
+        instrument.option_type === testEvent.side && instrument.strike === testEvent.strike &&
+        <LiveGuides test series={orderRuntime.series} theme={chartBackground}
+          model={{ entry: testEvent.entry, stop: testEvent.stop, targets: [{ price: testEvent.target }] }} />}
       {orderRuntime && !onReplayPick && instrument.kind === "option" && guideEvent?.kind === "signal" &&
         guideEvent.arbitration !== "SIDE_CONFLICT" && guideEvent.reason !== "SIDE_CONFLICT" &&
         instrument.instrument_key === guideEvent.instrument_key && instrument.expiry === guideEvent.expiry &&

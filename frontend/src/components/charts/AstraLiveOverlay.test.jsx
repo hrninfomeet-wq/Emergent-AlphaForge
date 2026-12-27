@@ -11,6 +11,7 @@ import AstraReceiptChart from "./AstraReceiptChart";
 import ChartTile from "./ChartTile";
 
 jest.mock("../../lib/api", () => ({ apiClient: { get: jest.fn(), post: jest.fn() } }));
+jest.mock("./AstraExperiments", () => ({ useTestCalls: () => null }));
 jest.mock("../../lib/chartStreamBase", () => ({ chartStreamBase: "/api" }));
 jest.mock("./useChartData", () => instrument => ({ instrument, bars: mockBars, positions: [], warnings: [] }));
 jest.mock("./useChartAnalysis", () => ({ __esModule: true, ...jest.requireActual("./useChartAnalysis"),

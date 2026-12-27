@@ -4,6 +4,7 @@ import ChartTile from "./ChartTile";
 import { defaultAnalysisSettings } from "../../lib/chartAnalysisSettings";
 
 jest.mock("./ChartCanvas", () => () => <div data-testid="canvas" />);
+jest.mock("./AstraExperiments", () => ({ useTestCalls: () => null }));
 jest.mock("./useChartData", () => inst => ({ instrument:inst, positions:[], bars:[], warnings:[] }));
 jest.mock("./useChartAnalysis", () => ({ __esModule:true, default:() => ({ strategyIds:[] }), useResearchRequest:() => ({}) }));
 jest.mock("./useBarReplay", () => () => ({ mode:"live" }));

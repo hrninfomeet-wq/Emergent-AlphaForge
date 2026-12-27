@@ -10,6 +10,7 @@ import ChartTile from "./ChartTile";
 import { chartAnalysisApi } from "../../lib/chartAnalysisApi";
 
 jest.mock("../../lib/api", () => ({ apiClient: { get: jest.fn(), post: jest.fn() } }));
+jest.mock("./AstraExperiments", () => ({ useTestCalls: () => null }));
 jest.mock("./useChartData", () => instrument => ({ instrument, bars: mockBars, positions: [], warnings: [] }));
 jest.mock("./useChartAnalysis", () => ({ __esModule: true, ...jest.requireActual("./useChartAnalysis"),
   default: () => ({ strategyIds: [] }) }));

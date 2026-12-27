@@ -9,6 +9,7 @@ import ChartShortcuts from './ChartShortcuts';
 import { S5Status, s5Subject, useS5Observations } from './S5Observations';
 import { AstraStatus, useAstraOverlay } from './AstraOverlay';
 import { AstraLiveStatus, useLiveOverlay } from './AstraLiveOverlay';
+import { TestCallControls, TestCallDetails, useTestCalls } from './AstraExperiments';
 import AstraSignalDock from './AstraSignalDock';
 import { liveModel, replayModel } from './astraInspection';
 import { useReversalZones, ReversalZoneSummary } from './ReversalZones';
@@ -38,7 +39,7 @@ const NO_BARS = [];
 
 // The paired panel and classic tile share the same controls. Collapsing a
 // section changes visibility only, never the selected studies or their feeds.
-function ChartControlBar({ children, research, display, studies, expandedResearch }) {
+function ChartControlBar({ children, research, display, studies, expandedResearch, tests }) {
   const [open, setOpen] = useState(null);
   const id = useId();
   const controls = useRef(null);
@@ -59,7 +60,7 @@ function ChartControlBar({ children, research, display, studies, expandedResearc
     if (overflow > 0) panel.scrollTop += overflow;
   }, [open, expandedResearch]);
   const disclosure = (name, title) => <button type="button" className="chart-control-trigger"
-    title={title} aria-expanded={open === name} aria-controls={id + name}
+    title={title} aria-expanded={open === name} aria-controls={id + name.replaceAll(' ', '')}
     onClick={() => setOpen(current => current === name ? null : name)}>
     {name}
     {name === 'Research' && studies.length > 0 && <span className="chart-study-count"
@@ -68,8 +69,12 @@ function ChartControlBar({ children, research, display, studies, expandedResearc
   </button>;
   return <div ref={controls} className="chart-data-actions chart-research-actions">
     {children}
+    {tests && disclosure('Test calls', 'Experimental BUY markers and visibility by rule')}
     {disclosure('Research', studies.length ? 'Enabled · ' + studies.join(', ') : 'Overlays, forecast and independent studies')}
     {disclosure('Display', 'Chart appearance and data controls')}
+    {tests && <div hidden={open !== 'Test calls'} id={id + 'Testcalls'} role="group" aria-label="Test call visibility" className="chart-control-panel">
+      <TestCallControls layer={tests} />
+    </div>}
     <div hidden={open !== 'Research'} id={id + 'Research'} role="group" aria-label="Research controls" className="chart-control-panel">
       {research}
     </div>
@@ -180,6 +185,9 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
   const s5 = useS5Observations(target, chartBars, now, replay, historyWindow?.candle);
   const astra = useAstraOverlay(target, chartBars, now, replay, historyWindow?.candle, pair);
   const live = useLiveOverlay(target, chartBars, now, replay, historyWindow?.candle, pair, s5.receipts);
+  const testScope = replay.mode === 'live' && !historyWindow && !pair?.hidden && !pair?.replaying && !pair?.historyOnly &&
+    (!paired || !target?.option || optionId(pair.option) === optionId(selected));
+  const tests = useTestCalls(testScope ? target : null, chartBars, now);
   const liveCard = liveModel(live.detail, target?.option, live.updates?.get(live.detail?.id), live.error);
   const replayCard = replayModel(astra, target?.option);
   const inspectReplay = astra.hovered != null || (live.hovered == null && live.selected == null);
@@ -391,7 +399,7 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
           {patternTimeframe && replay.mode === 'live' && <BarReplayControls replay={replay} />}
         </div>
       </div>)}
-      {slot(pair?.research, <ChartControlBar expandedResearch={paired && expandedResearch}
+      {slot(pair?.research, <ChartControlBar tests={tests} expandedResearch={paired && expandedResearch}
         studies={[target && s5.enabled && 'S5 current expiry', premiumEnabled && (flowStudy ? 'Flow v2' : 'Premium pullback'),
           orderFlowOn && 'Order flow', livePatterns && 'Patterns'].filter(Boolean)}
         research={<>
@@ -524,6 +532,7 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
       premiumSignals={displayedSignals}
       s5Signals={independent} onSelectS5={paired ? inspectS5 : s5.select}
       liveSignals={live.signals} onSelectLive={live.select} onHoverLive={live.hover}
+      testCalls={tests} testDetails={tests?.detail && <TestCallDetails layer={tests} />}
       liveLatency={paired && !pair.hidden && !pair.historyOnly && !pair.replaying && replay.mode === "live" &&
         !historyWindow && live.enabled && !live.historical && target && live.session ? {
           source: "chart", symbol: target.symbol, session: live.session, pane: target.option ? "option" : "index",
