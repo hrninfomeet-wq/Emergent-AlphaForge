@@ -168,6 +168,29 @@ async def signals(
         raise HTTPException(409, "Signal journal verification failed.") from exc
 
 
+@api.get("/experiments")
+async def experiments(
+    response: Response, symbol: Literal["NIFTY", "SENSEX"], session: str, as_of_ms: int | None = None
+):
+    """Separate paper observations. A read never evaluates a strategy or opens a feed."""
+    from app.option_engine.forward_setups import load
+
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        s = Session(symbol, session)
+        now = int(datetime.now(IST).timestamp() * 1000)
+        if now < s.at(0) or as_of_ms is not None and not s.at(0) <= as_of_ms < s.at(1440):
+            raise ValueError()
+    except (ValueError, OverflowError, OSError) as exc:
+        raise HTTPException(422, "Invalid IST session or cursor.") from exc
+    try:
+        return await load(get_db(), s, min(now, as_of_ms or s.at(1440)-1))
+    except (PyMongoError, TimeoutError, OSError) as exc:
+        raise HTTPException(503, "Experiment journal unavailable.") from exc
+    except (KeyError, ValueError, TypeError, AttributeError, ArithmeticError, IndexError) as exc:
+        raise HTTPException(409, "Experiment journal verification failed.") from exc
+
+
 @api.post("/latency", status_code=204)
 async def timing_receipts(request: Request):
     """Accept bounded, best-effort timings for known live events only. No journal writes."""
