@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-28 — Post-close release
+
+- Separate market time, receipt time and the cutoff of the consuming reader. A leading BSE print hid a valid previous trade in the monitor. Testing both recorded clock sequences reproduced it. Keep the same-minute, fresh, same-connection trade until the leading price becomes eligible. A delayed pane alone cannot establish a missed signal.
+- The 10:12 spot bars were late in the warehouse despite timely matching REST and WebSocket prices. Verify seal times and arbitration scope before considering any substitution. Never backdate the repair. Likewise check each zone preview against its complete minute tape and next calendar date. The same-day daily close can differ.
+- Reproduce quote pressure through the real client with mocked 429 responses. Two header snapshots went from eight requests to one while preserving cooldown. Do not shorten provider cooldowns or loosen strategy gates. [Evidence and remaining limits](docs/astra/2026-12-28-live-validation.md#installed-repairs-and-checks).
+
 ## 2026-12-28 — Closing evidence
 
 - Match the contract, entry time, reference and price source before comparing a trail to a paper exit. The S5 passive bid peak of ₹153.30 cleared the ₹149.03 trigger derived from the closed premium. The next-minute model's trigger was ₹157.71. Keep the observed stop touch separate from the simulated exit. Never combine S5 with the 25,200 CE TEST.

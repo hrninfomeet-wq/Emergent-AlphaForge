@@ -10,11 +10,17 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA · Post-close audit and release · 28 December 2026
+
+- [x] [After-close audit](astra/2026-12-28-live-validation.md#after-close-release-audit) complete. Installed `e690c687` with `main.7582129b.js` at 16:22 IST. Reproduced and fixed global header retry amplification and leading BSE trades in the isolated monitor. All 2,034 isolated tests passed. Verified the running images, source hash, eight zone views and unchanged hashes for 2,324 session records. Preserve the earlier market cohorts. No market samples exist for the closing repair.
+- [x] The 10:12 gap was in the warehouse regime reader. Separate spot quotes agreed early. No backdating. No SENSEX producer overlapped the delayed 82,300 CE samples. One NIFTY master and one independent TEST remain paper observations. No promotion or tuning. End the 28 December monitoring and follow-up here.
+- [ ] Remaining issues are the personal five-minute chart's missing frame reasons, eleven unexplained SENSEX monitor delays, SENSEX opening and futures gaps, S5 clock comparability and the seal-time requirements for any alternate regime source. No monitoring is scheduled by this item.
+
 ### ASTRA · Session close · 28 December 2026
 
 - [x] Finished the [closing report](astra/2026-12-28-live-validation.md) and [evidence tables](astra/2026-12-28-observation-evidence.md). Both dated journals reconciled across the switch. One NIFTY S5 observation and one independent TEST. SENSEX had no confirmed event. Keep paper mode. No threshold changes.
 - [x] Saved both same-day price supplements at 15:53 IST. The 16:10 review can reuse them without another request. No additional master winners. All 84 eligible Flow IDs matched. Only the post-switch cohort had complete book evidence.
-- [ ] Diagnose the five-minute chart's missing eligible frames using the original event IDs. Audit shared quote cooldowns and header retries, SENSEX opening and futures coverage, and S5 entry/exit clock differences before tuning. Do not replay signals into the live journal.
+- [x] Audited the five-minute frame receipts, quote contention, SENSEX inputs and S5 clock differences. The outstanding issues are listed under the post-close release above. No signals were replayed into the live journal.
 
 ### ASTRA · Futures volume revisions · 28 December 2026
 
@@ -30,7 +36,7 @@
 
 - [x] Reproduced on both indices before the open. The 24 December chart still used 23 December pivots. The [calendar-aware preview](chart-terminal/adaptive-reversal-zones.md#next-session-preview) uses the full 24 December tape for 28 December. Verified both layouts and both 1m and 5m charts with archived data and a simulated first tick. Frontend 651/651 and Node 67/67 passed.
 - [x] Reversal zones shipped in the same 10:11 build.
-- [ ] After close verify the next-session preview on both indices using the installed bundle and today's completed data.
+- [x] Verified the 29 December preview on both installed builds with 375 closed minutes per index. All 1m and 5m views in Classic and Index + Option agreed on the graded cards. The summary uses 28 December as its basis. See [pivot bands and source caveat](astra/2026-12-28-live-validation.md#reversal-zones).
 
 ### ASTRA · Published intraday ideas · 28 December 2026
 
