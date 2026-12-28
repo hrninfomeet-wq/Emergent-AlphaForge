@@ -161,3 +161,87 @@ async def test_option_frozen_master_history_cache_and_real_ticks(database, monke
         dict(time=end//1000, open=98, high=107, low=98, close=102)]
     tick["side"] = "PE"
     assert (await monitor.load(database, s, key, now))["bars"] == r["bars"][:2]
+
+
+class _Tape:
+    """Local tick query stub for monitor timing checks without a configured database."""
+    def __init__(self, rows):
+        self.rows = rows
+
+    def find(self, query, projection):
+        self.matches = [r for r in self.rows
+                        if r["instrument_key"] == query["instrument_key"]
+                        and r["stream_connection"] == query["stream_connection"]
+                        and query["ts"]["$gte"] <= r["ts"] <= query["ts"]["$lte"]
+                        and r["ingest_ts"] <= query["ingest_ts"]["$lte"]]
+        return self
+
+    def sort(self, key, order):
+        self.matches.sort(key=lambda row: row[key], reverse=order < 0)
+        return self
+
+    def limit(self, n):
+        self.matches = self.matches[:n]
+        return self
+
+    def max_time_ms(self, _):
+        return self
+
+    async def to_list(self, length):
+        return self.matches[:length]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("minute, offset, latest, prior", [
+    (630, 40804, (40920, 40226, 40323), (39729, 40131, 40236)),
+    (631, 40799, (40980, 40629, 40731), (39122, 39526, 39629)),
+])
+async def test_monitor_bse_leading_print_waits_for_its_own_clock(monkeypatch, minute, offset, latest, prior):
+    # Recorded trade, provider and ingestion clocks relative to minute start. Synthetic prices.
+    s = Session("SENSEX", "2026-12-28")
+    key = "BSE_FO|821721"
+    term = dict(tick_paise=5, expiry="2026-12-31", side="CE", strike=82300, contract_key=key+"|2026-12-31")
+    start = s.at(minute)
+    now = start + offset
+    tick = stream(monkeypatch, key, now, ts=start+latest[0], received_ts=start+latest[1],
+                  ingest_ts=start+latest[2], last_price=900)
+    previous = dict(tick, ts=start+prior[0], received_ts=start+prior[1], ingest_ts=start+prior[2], last_price=104)
+    earlier = dict(tick, ts=start+100, received_ts=start+200, ingest_ts=start+300, last_price=98)
+    db = SimpleNamespace(ticks=_Tape([tick, previous, earlier]))
+    assert not monitor._trade(tick, key, term, start, now, "foo")
+    assert await monitor._forming(db, s, key, term, start, now) == dict(
+        time=start//1000, open=98, high=104, low=98, close=104)
+    assert await monitor._forming(db, s, key, term, start, tick["ts"]) == dict(
+        time=start//1000, open=98, high=900, low=98, close=900)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", [
+    "no_tape", "future_only", "new_connection", "stale", "wrong_leg", "other_minute",
+    "ingested_later", "over_cap", "bad_head", "excess_lead", "nse", "next_minute",
+])
+async def test_monitor_ahead_fallback_fails_closed(monkeypatch, case):
+    s = NIFTY if case == "nse" else SENSEX
+    key = s.study.segment+"|123"
+    term = dict(tick_paise=5, expiry=s.day, side="CE", strike=23000, contract_key=key+"|"+s.day)
+    start = s.at(630)
+    now = start + (59950 if case == "next_minute" else 10000)
+    tick = stream(monkeypatch, key, now, ts=now+100)
+    prior = dict(tick, ts=now-1000, received_ts=now-900, ingest_ts=now-800, last_price=104)
+    rows = {
+        "no_tape": [],
+        "future_only": [tick],
+        "new_connection": [dict(prior, stream_connection="old")],
+        "stale": [dict(prior, ts=now-monitor.SILENCE_MS-1)],
+        "wrong_leg": [dict(prior, side="PE")],
+        "other_minute": [dict(prior, ts=start-1)],
+        "ingested_later": [dict(prior, ingest_ts=now+1)],
+    }.get(case, [prior])
+    if case == "over_cap":
+        rows = [dict(prior, ts=prior["ts"]-i) for i in range(513)]
+    elif case == "bad_head":
+        tick["initial_snapshot"] = True
+    elif case == "excess_lead":
+        tick["ts"] = tick["received_ts"] + monitor.BSE_LEAD_MS + 1
+    db = SimpleNamespace(ticks=_Tape(rows))
+    assert await monitor._forming(db, s, key, term, start, now) is None

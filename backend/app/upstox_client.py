@@ -361,13 +361,15 @@ async def fetch_market_quote_by_key(
     instrument_key: str,
     user_id: str = DEFAULT_USER_ID,
     instrument: str = "",
+    *,
+    retry_429: bool = True,
 ) -> Dict[str, Any]:
     """Fetch a full market quote snapshot for a concrete Upstox instrument key."""
     if not instrument_key:
         raise ValueError("instrument_key is required")
     encoded = quote(instrument_key, safe="")
     url = f"{_base_url()}/v2/market-quote/quotes?instrument_key={encoded}"
-    data = await _authenticated_get(url, user_id)
+    data = await _authenticated_get(url, user_id, retry_429=retry_429)
     return normalize_market_quote(data, instrument or instrument_key)
 
 

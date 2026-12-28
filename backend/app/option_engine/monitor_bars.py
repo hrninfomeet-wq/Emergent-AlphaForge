@@ -121,7 +121,8 @@ async def _history(db, s, term, known, start, end, now):
     return [closed[ts] for ts in sorted(closed)]
 
 
-def _trade(row, key, term, start, now, connection):
+def _frame_price(row, key, term, start, now, connection):
+    """Validate the received frame. A BSE trade may still be ahead of the cutoff."""
     traded, frame, seen, opened = (stamp(row.get(k)) for k in
                                     ("ts", "received_ts", "ingest_ts", "stream_connected_ms"))
     lead = BSE_LEAD_MS if key.startswith("BSE_FO|") else 0
@@ -130,12 +131,18 @@ def _trade(row, key, term, start, now, connection):
             or row.get("initial_snapshot") is not False or row.get("inferred_clock")
             or not isinstance(connection, str) or not connection or row.get("stream_connection") != connection
             or not opened or not max(opened, start) <= min(traded, frame)
-            or not frame <= seen <= now or traded > min(now, frame + lead)):
+            or not frame <= seen <= now or traded > frame + lead):
         return 0
     if term and (price % term["tick_paise"] or row.get("expiry_date", term["expiry"]) != term["expiry"]
                  or any(row.get(k, term[k]) != term[k] for k in ("contract_key", "side", "strike", "expiry"))):
         return 0
     return price
+
+
+def _trade(row, key, term, start, now, connection):
+    if stamp(row.get("ts")) > now:
+        return 0
+    return _frame_price(row, key, term, start, now, connection)
 
 
 async def _forming(db, s, key, term, start, now):
@@ -147,12 +154,14 @@ async def _forming(db, s, key, term, start, now):
         return None
     tick = stream.latest_tick_for(key) or {}
     conn = tick.get("stream_connection")
-    price = _trade(tick, key, term, max(start, now - SILENCE_MS), now, conn)
-    if not price:
+    fresh = max(start, now - SILENCE_MS)
+    traded = stamp(tick.get("ts"))
+    head = _frame_price(tick, key, term, fresh, now, conn)
+    if not head or traded >= start + MINUTE:
         return None
     # Only baseline tokens have a persisted tape. Include the latest observed
     # print even if this option is held solely by an existing in-memory viewer.
-    query = {"instrument_key": key, "ts": {"$gte": start, "$lte": tick["ts"]},
+    query = {"instrument_key": key, "ts": {"$gte": start, "$lte": min(traded, now)},
              "stream_connection": conn, "ingest_ts": {"$lte": tick["ingest_ts"]}}
     projection = {k: 1 for k in ("instrument_key", "source", "ts", "ingest_ts", "received_ts",
                                  "stream_connection", "stream_connected_ms", "initial_snapshot",
@@ -161,6 +170,14 @@ async def _forming(db, s, key, term, start, now):
     tape = await db.ticks.find(query, projection).sort("ts", 1).limit(513).max_time_ms(500).to_list(length=513)
     if len(tape) > 512:
         return None
+    if traded <= now:
+        price = head
+    else:
+        # A BSE frame can arrive before its trade timestamp. Keep the last fresh
+        # same-connection print until then. A missing tape cannot supply a bar.
+        price = next(filter(None, (_trade(r, key, term, fresh, now, conn) for r in reversed(tape))), 0)
+        if not price:
+            return None
     prices = list(filter(None, (_trade(r, key, term, start, now, conn) for r in tape)))
     prices.append(price)
     return _bar(start, (prices[0], max(prices), min(prices), price))
