@@ -180,7 +180,9 @@ export default function ChartTile({ tile, pair, chartBackground, index, active, 
     ? chartBars.filter(bar => bar.time <= historyWindow.candle.time) : NO_BARS : chartBars,
     [viewingHistory, historyWindow, chartBars]);
   const reversalNow = viewingHistory ? Math.min(now, ((historyWindow?.candle?.time ?? 0) + (REVERSAL_DURATIONS[tile.timeframe] || 0)) * 1000) : now;
-  const reversalModel = useReversalZones({instrument:selected,timeframe:tile.timeframe,bars:reversalBars,configs:tile.configs,now:reversalNow,replay});
+  const reversalModel = useReversalZones({instrument:selected,timeframe:tile.timeframe,bars:reversalBars,
+    configs:tile.configs,now:reversalNow,replay,hours:data.sessionHours,
+    historyOnly:historyOnly || pair?.historyOnly || pair?.replaying});
   const target = s5Subject(selected, contract, tile.timeframe);
   const s5 = useS5Observations(target, chartBars, now, replay, historyWindow?.candle);
   const astra = useAstraOverlay(target, chartBars, now, replay, historyWindow?.candle, pair);

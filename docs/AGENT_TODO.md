@@ -10,6 +10,11 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### Adaptive Reversal Zones · 28 December 2026
+
+- [x] Reproduced on both indices before the open. The 24 December chart still used 23 December pivots. The [calendar-aware preview](chart-terminal/adaptive-reversal-zones.md#next-session-preview) uses the full 24 December tape for 28 December. Verified both layouts and both 1m and 5m charts with archived data and a simulated first tick. Frontend 651/651 and Node 67/67 passed.
+- [ ] Keep the installed build pinned through today's ASTRA checks. After close verify the paired installation, served asset, unchanged journals and next-session preview on both indices.
+
 ### ASTRA · Published intraday ideas · 28 December 2026
 
 - [x] Extended the existing 28 December heartbeat without changing its times or the installed app. It now runs `tools/astra_forward_checkpoint.py 2026-12-28 --save` after the other two checks. Premarket 01:38 IST returned NOT_DUE on each symbol. The 01:35 Upstox login expires at 03:30 IST. Verify fresh authentication through close before interpreting feed evidence.

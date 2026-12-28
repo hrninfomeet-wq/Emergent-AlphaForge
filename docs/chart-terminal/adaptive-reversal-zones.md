@@ -14,11 +14,19 @@ Research-only frontend overlay. Add it from **Charts → Indicators → Adaptive
 
 The current session's zones are drawn from the first visible session bar for static levels and from the latest completed chart bar for a dynamic snapshot. The details bar shows the cutoff, price bounds, source labels and latest cue. Current projected zones should not be interpreted as historical lines visible before their computation. Replay uses the visible cursor and only preceding-session daily data. It is archive-based reconstruction, not evidence that all data was received at the historical time.
 
+## Next-session preview
+
+On live charts the session close triggers a preview even without another tick. The summary gives the next trading date and the day used to calculate it. For example, after 24 December 2026 the holiday and weekend move the preview to 28 December. The calendar includes exceptional weekend sessions. Missing calendar coverage suppresses the preview.
+
+The latest input is the completed index session assembled from contiguous one-minute candles (375 in a regular session, through 15:29 IST). The chart requests this tape even on higher timeframes. A missing candle clears the stale levels and shows a waiting message with bounded retries. After a later repair, reopen the indicator to retry. All earlier daily observations come from the archive.
+
+The preview draws the static graded levels at the last real candle. It carries no prior touches, reclaims, invalidations or intraday range projections. The first new session candle restores intraday mode. Projections and cues need completed bars. Historical views and replay stay on the selected session.
+
 ## Data limitations
 
 ### ASTRA integration checks · 23 December 2026
 
-The study uses the chart's existing daily history reader. The date comes from visible candles at the replay clock. A loading, picking or mismatched cursor suspends the study. For regular sessions it follows the continuous index cutoff in `backend/app/session_spec.py`, including the older 15:30 close before 3 August 2026. Special-session bounds and receipt-level provenance remain unavailable to this chart calculation.
+The study uses the chart's daily history reader. The date comes from visible candles at the replay clock. A loading, picking or mismatched cursor suspends the study. Dated chart hours apply when available. The regular index cutoff follows `backend/app/session_spec.py` at 15:15 IST from 3 August through 6 December 2026 and 15:30 otherwise. Receipt-level provenance remains unavailable to this chart calculation.
 
 The first missing completed candle ends the usable prefix, including a gap at the end of the series. Previously observed cue markers remain on their own candles. New projections and cues wait for contiguous history. The summary reports the last covered date and time, and distinguishes the cue's decision time from its candle. Archive reconstruction can change after a data repair. These annotations never promote or suppress an ASTRA signal, and leave the S5 and ASTRA receipt IDs untouched.
 

@@ -7,6 +7,9 @@ const chartStreams = createChartStreamPool(chartStreamBase);
 // This adapter deliberately exposes only read endpoints. Closing a browser
 // stream releases its chart lease on the server, never an execution lease.
 export const chartApi = {
+  calendar: (year, { signal } = {}) => apiClient.get("/calendar/holidays", {
+    params: { year }, signal,
+  }).then(response => response.data.calendar),
   instruments: (q = "", { signal } = {}) => apiClient.get("/charts/instruments", {
     params: { q, limit: 30 }, signal,
   }).then((response) => response.data),

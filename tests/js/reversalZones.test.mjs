@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { computeReversalZones, pivotLevels, clusterLevels, sessionMidnight } from "../../frontend/src/lib/reversalZones.js";
+import { computeReversalZones, pivotLevels, clusterLevels, sessionMidnight, nextZoneSession, closedZoneCandle } from "../../frontend/src/lib/reversalZones.js";
 import { newIndicator, saveIndicatorSettings, readIndicatorSettings } from "../../frontend/src/lib/chartIndicatorConfig.js";
 const day=Math.floor((Date.parse("2026-12-22T00:00:00+05:30")/1000+19800)/86400);
 const start=sessionMidnight(day)+555*60;
@@ -78,4 +78,57 @@ test("indicator is persisted through existing chart config without changing defa
   let value;const storage={setItem(k,v){value=v},getItem(){return value}};
   assert.equal(saveIndicatorSettings(storage,[indicator]).ok,true);
   assert.deepEqual(readIndicatorSettings(storage).configs,[indicator]);
+});
+
+const istDay = iso => Date.parse(iso+"T00:00:00Z")/86400000;
+const holidayCalendar = year => ({year,verified_through:2027,
+  holidays:[{date:"2026-12-25"},{date:"2026-11-08"}],special_sessions:[{date:"2026-11-08"}]});
+
+test("next session respects special weekends, closures and year boundaries",async()=>{
+  for(const [from,to] of [["2026-12-24","2026-12-28"],["2026-11-06","2026-11-08"],
+      ["2026-12-31","2027-01-01"],["2026-12-28","2026-12-29"]]){
+    assert.equal(await nextZoneSession(istDay(from),holidayCalendar),istDay(to));
+  }
+  assert.equal(await nextZoneSession(istDay("2027-12-31"),holidayCalendar),null);
+  assert.equal(await nextZoneSession(istDay("2026-12-24"),()=>null),null);
+});
+
+test("post-close basis requires the exact tape including the closing minutes",()=>{
+  const hours={date:"2026-12-22",open:"09:15",close:"15:30"};
+  const full=Array.from({length:375},(_,i)=>candle(start+i*60,25500,25520,25480,25500));
+  full[374]=candle(start+374*60,25500,25660,25400,25425);
+  const last=closedZoneCandle(day,full,hours);
+  assert.deepEqual([last.high,last.low,last.close],[25660,25400,25425]);
+  for(const i of [0,27,374])assert.equal(closedZoneCandle(day,full.filter((_,j)=>i!==j),hours),null);
+  assert.equal(closedZoneCandle(day,full,{...hours,date:"2026-12-21"}),null);
+  const preview={session:day+1,candle:last};
+  const close=start+375*60;
+  assert.equal(run({bars:full,cutoffMs:close*1000-1,preview}).zones.length,0);
+  const out=run({bars:full,cutoffMs:close*1000,preview});
+  assert.equal(out.priorDay,day);
+  assert.equal(out.session,day+1);
+  assert.equal(out.asOf,close);
+  assert.ok(out.preview && out.zones.length && out.zones.every(z=>!z.dynamic && z.start===full.at(-1).time));
+  assert.deepEqual(out.events,[]);
+  const tomorrow=run({bars:[...full,candle(start+86400,25425,25425,25425,25425)],
+      cutoffMs:(start+86400)*1000,daily:[...daily,last]});
+  assert.deepEqual(out.zones.map(z=>z.center),tomorrow.zones.map(z=>z.center));
+  assert.equal(run({bars:full,cutoffMs:(close+86400)*1000,preview}).zones.length,0);
+});
+
+test("December 7 cutoff and final shortened candles use the actual close",()=>{
+  for(const [iso,minutes] of [["2026-12-04",360],["2026-12-07",375],["2026-12-24",375]]){
+    for(const [timeframe,step] of [["1m",1],["5m",5],["30m",30],["1h",60]]){
+      const shift=(istDay(iso)-day)*86400;
+      const end=start+shift+minutes*60;
+      const full=Array.from({length:Math.ceil(minutes/step)},(_,i)=>
+        candle(start+shift+i*step*60,25500,25520,25480,25500));
+      const args={timeframe,daily:daily.map(b=>({...b,time:b.time+shift})),bars:full};
+      const result=run({...args,cutoffMs:end*1000});
+      assert.equal(result.complete,true);
+      assert.equal(result.asOf,end);
+      assert.ok(run({...args,cutoffMs:end*1000-1}).asOf < end);
+      assert.ok(result.events.every(e=>e.decisionMs<=end*1000));
+    }
+  }
 });

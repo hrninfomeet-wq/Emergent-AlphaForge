@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { chartApi } from "../../lib/chartApi";
-import { computeReversalZones, DURATIONS, REVERSAL_ID, reversalSupported, sessionDay, sessionMidnight } from "../../lib/reversalZones";
+import { closedZoneCandle, computeReversalZones, DURATIONS, nextZoneSession, REVERSAL_ID,
+  reversalSupported, sessionDay, sessionMidnight, spotBounds } from "../../lib/reversalZones";
 import { chartInk, chartPalette } from "./chartTheme";
 import "./reversalZones.css";
 
@@ -8,7 +9,9 @@ const colors={support:"#34d399",resistance:"#f87171",watch:"#fbbf24"};
 const price=x=>Number(x).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
 const date=seconds=>new Date(seconds*1000).toLocaleDateString("en-IN",{timeZone:"Asia/Kolkata"});
 const time=seconds=>new Date(seconds*1000).toLocaleTimeString("en-IN",{timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit",hour12:false});
-export function useReversalZones({instrument,timeframe,bars,configs,now,replay}) {
+const sessionLabel=day=>new Date(sessionMidnight(day)*1000).toLocaleDateString("en-IN",
+  {timeZone:"Asia/Kolkata",day:"numeric",month:"short",year:"numeric"});
+export function useReversalZones({instrument,timeframe,bars,configs,now,replay,hours,historyOnly=false}) {
   const config=configs?.find(x=>x.id===REVERSAL_ID&&x.enabled);
   const enabled=Boolean(config);
   const replaying=replay?.mode==="replaying";
@@ -24,29 +27,60 @@ export function useReversalZones({instrument,timeframe,bars,configs,now,replay})
   // alone cannot produce a new cue.
   const through=Math.floor(cursor/60000)*60000;
   const supported=enabled&&reversalSupported(instrument,timeframe)&&replayReady&&day!==null;
-  const key=instrument?.instrument_key, requestKey=supported?`${key}/${day}`:"";
+  const {start,close}=supported?spotBounds(day,hours):{};
+  const preview=supported && !historyOnly && !replaying && through>=close*1000;
+  const key=instrument?.instrument_key, requestKey=supported?`${key}/${day}/${preview?close:"session"}`:"";
   const [history,setHistory]=useState(null);
   useEffect(()=>{
     if(!requestKey)return undefined;
     const controller=new AbortController();
-    let disposed=false;
-    chartApi.history(key,"1d",{before:sessionMidnight(day),limit:180,signal:controller.signal}).then(data=>{
-      if(disposed)return;
-      if(data.instrument?.instrument_key!==key||data.timeframe!=="1d"||!Array.isArray(data.bars))
-        throw new Error("Mismatched daily history");
-      setHistory({requestKey,bars:data.bars,source:data.source});
-    }).catch(()=>{if(!disposed)setHistory({requestKey,error:"Daily history could not be loaded."});});
-    return ()=>{disposed=true;controller.abort();};
-  },[requestKey,key,day]);
+    const {signal}=controller;
+    let timer,attempt=0;
+    const historyFor=async (timeframe,before,limit)=>{
+      const data=await chartApi.history(key,timeframe,{before,limit,signal});
+      if(data.instrument?.instrument_key!==key||data.timeframe!==timeframe||!Array.isArray(data.bars))
+        throw new Error("Mismatched zone history");
+      return data;
+    };
+    const load=async ()=>{
+      let error="Daily history could not be loaded.";
+      try {
+        const daily=await historyFor("1d",sessionMidnight(day),180);
+        if(signal.aborted)return;
+        const result={requestKey,bars:daily.bars,source:daily.source};
+        if(preview){
+          error="Next trading session unavailable. Check the exchange calendar.";
+          const session=await nextZoneSession(day,year=>chartApi.calendar(year,{signal}));
+          if(signal.aborted)return;
+          if(!session)throw new Error(error);
+          error=`Waiting for complete ${sessionLabel(day)} candles to calculate ${sessionLabel(session)} zones.`;
+          const tape=await historyFor("1m",close,(close-start)/60);
+          const candle=closedZoneCandle(day,tape.bars,tape.session_hours);
+          if(!candle)throw new Error(error);
+          result.preview={session,candle};
+        }
+        if(!signal.aborted)setHistory(result);
+      } catch {
+        if(signal.aborted)return;
+        setHistory({requestKey,error});
+        // The last bar may still be sealing when a chart crosses the close.
+        const delay=[20000,65000,310000][attempt++];
+        if(preview && delay)timer=setTimeout(load,delay);
+      }
+    };
+    load();
+    return ()=>{clearTimeout(timer);controller.abort();};
+  },[requestKey,key,day,preview,close,start]);
   return useMemo(()=>{
     if(!enabled)return null;
     if(!reversalSupported(instrument,timeframe))return {zones:[],events:[],warning:"Adaptive Reversal Zones supports NIFTY and SENSEX intraday charts."};
     if(!replayReady||day===null)return {zones:[],events:[],warning:"Waiting for a valid chart cursor."};
     if(history?.requestKey!==requestKey)return {zones:[],events:[],warning:"Loading preceding daily history…"};
     if(history.error)return {zones:[],events:[],warning:history.error};
-    return {...computeReversalZones({bars,daily:history.bars,instrument,timeframe,cutoffMs:through,params:config.params}),
+    return {...computeReversalZones({bars,daily:history.bars,instrument,timeframe,cutoffMs:through,params:config.params,
+      hours,preview:history.preview}),
       archiveSource:history.source};
-  },[enabled,config,instrument,timeframe,bars,through,replayReady,day,requestKey,history]);
+  },[enabled,config,instrument,timeframe,bars,through,replayReady,day,requestKey,history,hours]);
 }
 
 export function ReversalZoneSummary({model}) {
@@ -54,7 +88,9 @@ export function ReversalZoneSummary({model}) {
   const {zones,events,warning,asOf,priorDay,typical,multiplier}=model;
   return <details className="reversal-zone-summary" aria-label="Adaptive Reversal Zones">
     <summary><strong>Adaptive Reversal Zones</strong> <span>Grade A/B/C · research only</span>
-      {asOf&&<span>As of {date(asOf)} · {time(asOf)} IST</span>}{warning&&<small role="status">{warning}</small>}</summary>
+      {model.preview?<span>Preview for {sessionLabel(model.session)} · Based on {sessionLabel(priorDay)}</span>
+        :asOf&&<span>As of {date(asOf)} · {time(asOf)} IST</span>}{warning&&<small role="status">{warning}</small>}</summary>
+    {model.preview&&<p>Static levels from the completed index session. Range projections and cues start with the new session’s candles.</p>}
     {typical&&<p>Median range {price(typical)} points · projection ×{multiplier} · previous daily candle {date(sessionMidnight(priorDay))}. Archive prices may differ from official closing prints. Grades count distinct formula families, not win probabilities. ○ Watch · ▲/▼ Reclaim · × Invalidated.</p>}
     {!!zones.length&&<div className="reversal-zone-grid">{zones.map(z=>
       <div key={z.key} className={`reversal-zone-card ${z.side}`}><strong>{z.side.toUpperCase()} · {z.grade}</strong>

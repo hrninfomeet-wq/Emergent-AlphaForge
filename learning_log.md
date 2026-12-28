@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-28 — Reversal zone rollover
+
+- The last visible candle identifies the input day after close. Deriving the target day from it left both charts one session behind. Use the session clock and exchange calendar for live previews and preserve the replay cursor.
+- Both 375-minute tapes for 24 December matched their archived daily OHLC. The preview pivot inputs gave 25,337.68 on NIFTY and 82,407.70 on SENSEX. Test a chart left open across the close as well as a fresh load before the next session.
+- Avoid using the 15:15 index cutoff beyond 6 December 2026, treating Friday as the next session without checking holidays, or carrying yesterday's intraday cues into tomorrow's levels.
+
 ## 2026-12-28 — Verifying forward overlays
 
 - Check the reported Upstox expiry against market hours. The login around 01:35 IST returned a 03:30 expiry. A stored connection alone cannot establish live readiness.
