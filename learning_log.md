@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-28 — Installed paired monitor and pricing
+
+- Verify each signal against the exact option and decision clock. At 10:20 the NIFTY S5 25,300 CE rendered in both monitor panes. A later snapshot showed 25,200 CE again. Looking only at the most recent contract would miss both timing receipts. A past TEST marker cannot establish a fresh frame.
+- Keep original bid observations, warehouse pricing and independent same-session simulations separate. Check the dated contract and the recorded reference before using an alternate series. Do not blend conflicting prices or relabel a stop touch as a fill.
+- An opening gap can coexist with later disagreement. For the shared S6 cash key the opening matched an independent read, while all five OHLCV fields disagreed for the minute ending 09:44. Copying one index's cache to another would hide the conflict.
+
 ## 2026-12-28 — Live validation across releases
 
 - A healthy underlying feed cannot establish option chart health. Verify the exact dated contract query plan. The partial index needs the string type guard. The isolated 600-document test examined only the 34 matching documents with the guard.

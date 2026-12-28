@@ -13,18 +13,22 @@
 ### ASTRA · Futures volume revisions · 28 December 2026
 
 - [x] Reproduced the 240 to 360 SENSEX post-close revision and tested [receipt-preserving reconciliation](chart-terminal/astra-adaptive.md#local-futures-reconciliation--28-december-2026). The local path accepts only complete combinations of closed minutes. The strict path remains unchanged. Focused regression passed 173 tests.
-- [ ] Operator requested an intraday rollout at 10:04 IST. Preserve the old measurements and record the installed release time. Verify original receipts, gaps, recovery times and actual S1/S2/S6 decisions separately today. Keep true price conflicts, missing latest minutes and S5 reference gaps separate.
+- [x] At the operator's request installed the clean paired revision `dc1680f5` at 10:11:24 IST. The new monitor acknowledged readiness at 10:11:46.709. Keep the two release cohorts and original decisions separate. Production proof in `%LOCALAPPDATA%/AlphaForge/releases/20261228-astra-futures/after.json`. Isolated backend regression passed 2,005 tests.
+- [x] At 10:15 local futures support was complete for both indices (60 closed minutes, 12 five-minute bars each). Both S1 decisions found no expansion. NIFTY S2 was warming up, SENSEX S2 was in the first cycle. S6 found no NIFTY divergence. The SENSEX S6 constituent prefix still lacked the opening minute. At 10:20 only four of five SENSEX minutes were returned at +4.087s. Later history cannot repair that decision. The strict path retains the original missing futures evidence.
+- [x] NIFTY S5 recorded a 29 Dec 25,300 CE at 10:20:10.011. Separate monitor native frames took 722 ms on the index and 723 ms on the matching option after decision. Both Flow sources observed. Personal chart frames unverified. SENSEX S5 lacked the morning reference. Do not reconstruct it.
 - [x] Reproduced the options scan and the high-load Flow interruption on fixtures. Added the exact contract type predicate, bounded compact tape and explicit per-build chart checks. Preserve the separate READY receipts when changing builds.
 
 ### Adaptive Reversal Zones · 28 December 2026
 
 - [x] Reproduced on both indices before the open. The 24 December chart still used 23 December pivots. The [calendar-aware preview](chart-terminal/adaptive-reversal-zones.md#next-session-preview) uses the full 24 December tape for 28 December. Verified both layouts and both 1m and 5m charts with archived data and a simulated first tick. Frontend 651/651 and Node 67/67 passed.
-- [ ] Include reversal zones with the operator-requested intraday deployment. After close verify the next-session preview on both indices.
+- [x] Reversal zones shipped in the same 10:11 build.
+- [ ] After close verify the next-session preview on both indices using the installed bundle and today's completed data.
 
 ### ASTRA · Published intraday ideas · 28 December 2026
 
 - [x] Extended the existing 28 December heartbeat without changing its times or the installed app. It now runs `tools/astra_forward_checkpoint.py 2026-12-28 --save` after the other two checks. Premarket 01:38 IST returned NOT_DUE on each symbol. The 01:35 Upstox login expires at 03:30 IST. Verify fresh authentication through close before interpreting feed evidence.
-- [ ] Verify today's forward.ndjson READY entry after the 08:23 monitor start. Match original IDs, cutoffs, exact terms and both independent pane results for each rule. At 15:52 include the score for each recorded call and distinguish input failures from no setup. See [the session checks](ASTRA_OPENING_RANGE_2026-12-28.md#live-checks-for-28-december).
+- [x] READY at 08:24:46.142 and again at 10:11:46.709. NIFTY 29 Dec 25,200 CE TEST at 10:10:10.511 had no verified fresh frames after the original 503. Confirmed both past markers and prices after the switch. SENSEX Range retest had ten NO_SETUP observations through 10:20.
+- [ ] At 15:52 include the warehouse score for each recorded call and distinguish input failures from no setup. The 16:10 same-day review runs `python -B tools/astra_forward_supplement.py --session 2026-12-28 --save` from the receipts worktree to check unpriced paths before temporary market receipts expire. Require the original journal, exact dated term and earlier observation. Keep any intraday simulation separate from warehouse results and actual bid evidence. See [the session checks](ASTRA_OPENING_RANGE_2026-12-28.md#live-checks-for-28-december).
 
 - [x] Installed local paired build `67f06d28`. See [selection, sources and risks](ASTRA_OPENING_RANGE_2026-12-28.md). NIFTY Range reversal and SENSEX Range retest are observation-only. Keep them independent of all votes, orders and alerts. Rejected variants were removed. Prior observer flags, regime and 12 reference records unchanged. Rehearsed the rollback using the 26 December pair.
 - [x] Verified 1,859 ASTRA tests against the release backend, 648 frontend tests, 30 installed browser checks with mock events, and two historical candle examples. Both APIs returned the one intended rule per index. Local research expires 22 February 2027. Observer TTL is 55 days.
