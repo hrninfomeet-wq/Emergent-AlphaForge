@@ -2,6 +2,8 @@
 
 ## 2026-12-28 — Installed paired monitor and pricing
 
+- A later request inside grace does not guarantee the final minute. At the SENSEX 10:30 cut the original history response at +4.160 seconds and a single budgeted read-only comparison at +8.448 seconds contained the same four completed rows. REST returned the wrong minute and WS had no closed minute. Recovery first recorded the last minute with explicit zero volume at +26.397 seconds. Leave the cut blocked. Do not add a permanent retry or assume zero volume for absent minutes.
+
 - Verify a rolling regime window separately from the futures input check. Both 10:25 futures prefixes were complete, while the missing 10:12 spot candle still made both regime windows unknown. Rechecking the first clean window at 10:27 confirmed recovery without rewriting earlier decisions.
 
 - Verify each signal against the exact option and decision clock. At 10:20 the NIFTY S5 25,300 CE rendered in both monitor panes. A later snapshot showed 25,200 CE again. Looking only at the most recent contract would miss both timing receipts. A past TEST marker cannot establish a fresh frame.

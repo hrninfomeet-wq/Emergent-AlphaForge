@@ -12,6 +12,8 @@
 
 ### ASTRA · Futures volume revisions · 28 December 2026
 
+- [x] 10:30 diagnostic. NIFTY had 75/75 minutes in local support. SENSEX closed only four of five by both +4.160 and +8.448 seconds. The fifth was explicit zero volume at +26.397 seconds, too late for this decision. Both rolling regimes were complete. Through this check SENSEX local futures passed two of the four post-release decision boundaries and blocked two. NIFTY S5 had 931 passive bid samples with zero recorded gaps at 10:30:13. A bid observation is not a fill.
+
 - [x] Reproduced the 240 to 360 SENSEX post-close revision and tested [receipt-preserving reconciliation](chart-terminal/astra-adaptive.md#local-futures-reconciliation--28-december-2026). The local path accepts only complete combinations of closed minutes. The strict path remains unchanged. Focused regression passed 173 tests.
 - [x] At the operator's request installed the clean paired revision `dc1680f5` at 10:11:24 IST. The new monitor acknowledged readiness at 10:11:46.709. Keep the two release cohorts and original decisions separate. Production proof in `%LOCALAPPDATA%/AlphaForge/releases/20261228-astra-futures/after.json`. Isolated backend regression passed 2,005 tests.
 - [x] At 10:15 local futures support was complete for both indices (60 closed minutes, 12 five-minute bars each). Both S1 decisions found no expansion. NIFTY S2 was warming up, SENSEX S2 was in the first cycle. S6 found no NIFTY divergence. The SENSEX S6 constituent prefix still lacked the opening minute. At 10:20 only four of five SENSEX minutes were returned at +4.087s. Later history cannot repair that decision. The strict path retains the original missing futures evidence.
