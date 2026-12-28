@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections import deque
+from collections import defaultdict, deque
 from datetime import datetime
 from statistics import median
 
@@ -125,40 +125,88 @@ async def _premium(db, s, c, at):
     return premium(s, c, at, rows)
 
 
+# Keep only fields consumed by liquidity. Full normalized feed rows also hold
+# quotes, bars, Greeks and depth prices for hundreds of unrelated contracts.
+_FIELDS = ("source", "mode", "initial_snapshot", "stream_connection", "stream_connected_ms",
+           "received_ts", "inferred_clock", "incomplete_depth", "last_price",
+           "best_bid_price", "best_ask_price", "best_bid_quantity", "best_ask_quantity")
+_ABSENT = object()
+_MAX_FRAMES = 131_072
+
+
+def _compact(r):
+    levels = (r.get("market_depth") or [])[:5]
+    depth = tuple(q.get(k) for q in levels for k in ("bid_quantity", "ask_quantity"))
+    return tuple(r.get(k) for k in _FIELDS), r.get("stored_at", _ABSENT), depth
+
+
+def _expand(key, ts, packed):
+    values, stored, depth = packed
+    row = dict(zip(_FIELDS, values), instrument_key=key, ingest_ts=ts)
+    if stored is not _ABSENT:
+        row["stored_at"] = stored
+    row["market_depth"] = [dict(bid_quantity=b, ask_quantity=a) for b, a in zip(depth[::2], depth[1::2])]
+    return row
+
+
 class Tape:
     """Passive local subscriber, including non-persisted chart and study leases."""
 
     def __init__(self, queue):
         self.queue = queue
-        self.frames = deque(maxlen=16_384)
+        self.frames = deque(maxlen=_MAX_FRAMES)
+        self.by_key = defaultdict(deque)
         self.lost_until = 0
+
+    def _evict(self):
+        ts, key = self.frames.popleft()
+        rows = self.by_key[key]
+        rows.popleft()
+        if not rows:
+            del self.by_key[key]
+        return ts
 
     def drain(self, now):
         q = self.queue
         if q.dropped_count:
             self.frames.clear()
+            self.by_key.clear()
             self.lost_until = now + 35_000
             q.dropped_count = 0
         for _ in range(min(q.qsize(), 512)):
             r = q.get_nowait()
             q.task_done()
-            if not stamp(r.get("ingest_ts")):
+            key = r.get("instrument_key")
+            ts = r.get("ingest_ts")
+            if not isinstance(key, str) or not stamp(ts) or not isinstance(ts, int):
+                self.lost_until = now + 35_000
+                continue
+            try:
+                packed = _compact(r)
+            except (TypeError, AttributeError, KeyError):
                 self.lost_until = now + 35_000
                 continue
             if len(self.frames) == self.frames.maxlen:
-                self.lost_until = max(self.lost_until, self.frames[0]["ingest_ts"] + 35_000)
-            self.frames.append(r)
-        while self.frames and self.frames[0]["ingest_ts"] < now - 75_000:
-            self.frames.popleft()
+                self.lost_until = max(self.lost_until, self._evict() + 35_000)
+            self.frames.append((ts, key))
+            self.by_key[key].append((ts, packed))
+        while self.frames and self.frames[0][0] < now - 75_000:
+            self._evict()
 
     async def sample(self, s, c, opposite, lot, at):
-        self.drain(latency.now_ms())
+        # A single full-feed packet can exceed a 512-row consumer batch.
+        # Catch up once, bounded by the existing subscription queue.
+        for _ in range(8):
+            self.drain(latency.now_ms())
+            if self.queue.empty():
+                break
+            await asyncio.sleep(0)
         require(at > self.lost_until and self.queue.empty() and not self.queue.dropped_count,
                 "BUFFER_INTERRUPTED")
-        require(self.frames and self.frames[0]["ingest_ts"] <= at-30_000, "BUFFER_WARMUP")
+        require(self.frames and self.frames[0][0] <= at-30_000, "BUFFER_WARMUP")
         keys = {s.index_key, c["instrument_key"], opposite}
-        ticks = [r for r in self.frames if r.get("instrument_key") in keys
-                 and at-35_000 <= r["ingest_ts"] <= at]
+        ticks = [_expand(key, ts, packed) for key in keys for ts, packed in self.by_key.get(key, ())
+                 if at-35_000 <= ts <= at]
         return liquidity(s, c["instrument_key"], opposite, lot, at, ticks)
 
     async def consume(self):

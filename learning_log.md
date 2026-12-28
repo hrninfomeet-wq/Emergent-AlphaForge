@@ -1,5 +1,10 @@
 # Learning Log
 
+## 2026-12-28 — Live validation across releases
+
+- A healthy underlying feed cannot establish option chart health. Verify the exact dated contract query plan. The partial index needs the string type guard. The isolated 600-document test examined only the 34 matching documents with the guard.
+- A 945-key burst fixture reproduced Flow buffer interruption with no drops. Compact samples retain only fields used by liquidity checks. Real feed gaps still disqualify measurements. Never mix samples from old and new monitors or infer that an old chart loaded a new bundle.
+
 ## 2026-12-28 — Futures volume revisions
 
 - Check the minute end, publication, receipt and request times before classifying a conflict as an unfinished candle. The SENSEX opening volume changed from 240 to 360 between two post-close reads.

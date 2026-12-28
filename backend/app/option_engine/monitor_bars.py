@@ -54,16 +54,22 @@ async def _contract(db, s, key, now):
     return term, stamp(master["known_ms"])
 
 
-async def _history(db, s, term, known, start, end, now):
+def _history_cursor(db, s, term, start, end):
     query = {"ts": {"$gte": start, "$lt": end}}
     if term:
         table = db.options_1m
-        query["contract_key"] = term["contract_key"]
+        # MongoDB needs the explicit string predicate to use the partial
+        # (contract_key, ts) index while legacy undated rows still exist.
+        query["contract_key"] = {"$eq": term["contract_key"], "$type": "string"}
     else:
         table = db.candles_1m
         query["instrument"] = s.symbol
+    return table.find(query).sort("ts", 1).limit(LIMIT).max_time_ms(500)
+
+
+async def _history(db, s, term, known, start, end, now):
     closed = {}
-    for row in await table.find(query).sort("ts", 1).limit(LIMIT).max_time_ms(500).to_list(length=LIMIT):
+    for row in await _history_cursor(db, s, term, start, end).to_list(length=LIMIT):
         ts = stamp(row.get("ts"))
         if not start <= ts < end or ts % MINUTE:
             continue

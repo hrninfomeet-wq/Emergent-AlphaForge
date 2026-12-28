@@ -104,6 +104,27 @@ async def test_index_scope_revisions_and_live_gate(database, monkeypatch, s):
 
 
 @pytest.mark.asyncio
+async def test_history_uses_dated_partial_index_without_scanning_other_contracts(database):
+    table = database.options_1m
+    await table.create_index(
+        [("contract_key", 1), ("ts", 1)], unique=True, name="options_contract_key_ts_unique",
+        partialFilterExpression={"contract_key": {"$exists": True, "$type": "string"}},
+    )
+    start, end = NIFTY.at(600), NIFTY.at(602)
+    key = "NSE_FO|123|2026-12-22"
+    await table.insert_many([
+        *({"ts": start, "instrument_key": f"NSE_FO|{i}"} for i in range(200)),
+        {"ts": start, "contract_key": "NSE_FO|123|2026-12-29"},
+        *({"ts": NIFTY.at(i), "contract_key": key} for i in (602, 601, 600, 599)),
+    ])
+    cursor = monitor._history_cursor(database, NIFTY, {"contract_key": key}, start, end)
+    stats = (await cursor.explain())["executionStats"]
+    assert stats["totalKeysExamined"] == stats["totalDocsExamined"] == 2
+    rows = await cursor.to_list(length=monitor.LIMIT)
+    assert [(r["contract_key"], r["ts"]) for r in rows] == [(key, start), (key, start + MINUTE)]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("s", [NIFTY, SENSEX])
 async def test_option_frozen_master_history_cache_and_real_ticks(database, monkeypatch, s):
     key = s.study.segment+"|123"

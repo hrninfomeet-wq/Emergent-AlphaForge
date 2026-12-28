@@ -7,6 +7,7 @@ from http.client import HTTPConnection
 import json
 import os
 from pathlib import Path
+import re
 import sys
 from urllib.parse import urlencode
 
@@ -19,6 +20,9 @@ DAY = "2026-12-28"
 RULE = {"NIFTY": "failed", "SENSEX": "retest"}
 VERSION = "forward-setups-v1"
 SLOTS = range(575, 871, 5)  # 09:35 through 14:30 IST, inclusive
+ORIGINAL = "67f06d286a4867e52a6f55d803a1fcb3da7201dc"
+ORIGINAL_SHA = "88850b0c99a529f4b3d9cb7abf6d4a747e7d1c0e5c8f28095b4bfb416c34ef62"
+ORIGINAL_ASSET = "/static/js/main.5e34be69.js"
 
 
 def get(path):
@@ -208,34 +212,86 @@ def check(db, s, now):
     return result
 
 
+def _chart_builds(build):
+    """Only a verified installed pair may extend the original session's allowlist."""
+    original = {ORIGINAL: ORIGINAL_ASSET}
+    if build.get("git_dirty") is not False:
+        return {}, None, None
+    if build.get("git_revision") == ORIGINAL and build.get("source_sha256") == ORIGINAL_SHA:
+        return original, None, None
+    try:
+        release = Path(os.environ["LOCALAPPDATA"]) / "AlphaForge/releases/20261228-astra-futures"
+        candidate, images, after = (
+            json.loads((release / name).read_text(encoding="utf-8-sig"))
+            for name in ("candidate.json", "images.json", "after.json")
+        )
+        rev, sha, asset = candidate["git_revision"], candidate["source_sha256"], after["asset"]
+        services = after["services"]
+        if not (
+            rev == build["git_revision"] == images["revision"] == after["revision"] and rev != ORIGINAL
+            and sha == build["source_sha256"] == images["fingerprint"] and sha != ORIGINAL_SHA
+            and candidate["git_dirty"] is False
+            and re.fullmatch("[0-9a-f]{40}", rev) and re.fullmatch("[0-9a-f]{64}", sha)
+            and re.fullmatch(r"/static/js/main\.[a-f0-9]{8,64}\.js", asset) and asset != ORIGINAL_ASSET
+            and all(
+                re.fullmatch("sha256:[0-9a-f]{64}", images["images"][name])
+                and images["images"][name] == services[name]["image_id"]
+                for name in ("backend", "frontend")
+            )
+        ):
+            return {}, None, None
+        times = [datetime.fromisoformat(t.replace("Z", "+00:00")) for t in (
+            services["backend"]["started"], services["frontend"]["started"], after["time"]
+        )]
+        if not all(t.tzinfo and t.astimezone(IST).date().isoformat() == DAY for t in times) or max(times) > times[2]:
+            return {}, None, None
+        return {**original, rev: asset}, int(times[0].timestamp() * 1000), int(max(times[:2]).timestamp() * 1000)
+    except (AttributeError, KeyError, OSError, TypeError, ValueError, OverflowError):
+        return {}, None, None
+
+
 def chart_status(folder, build, symbols):
     """Verify the two draws independently, keyed to a journal-confirmed decision."""
     log = folder / "forward.ndjson"
     revision = build.get("git_revision")
-    status = dict(ready=False, unreadable=0, mismatched_build=0, checks=0, latest={})
+    assets, decision_start, pair_start = _chart_builds(build)
+    cohorts = {rev: dict(ready=False, checks=0, latest={}) for rev in assets}
+    status = dict(ready=False, unreadable=0, mismatched_build=0, checks=0, latest={},
+                  approved=bool(assets), decision_start_ms=decision_start, pair_start_ms=pair_start,
+                  cohorts=cohorts)
     rows = []
     if log.is_file():
         for line in log.read_text(encoding="utf-8").splitlines():
             try:
                 row = json.loads(line)
-                if row["session"] != DAY or not revision or row["revision"] != revision:
+                rev, at = row["revision"], row["at_ms"]
+                if row["session"] != DAY or rev not in assets or type(at) is not int or (
+                    pair_start is not None and (at >= pair_start if rev == ORIGINAL else at < pair_start)
+                ):
                     status["mismatched_build"] += 1
                 elif row["state"] == "READY":
-                    status["ready"] = True
+                    cohorts[rev]["ready"] = True
                 elif row.get("symbol") in RULE:
-                    status["checks"] += 1
-                    status["latest"][row["symbol"]] = {"at_ms": row["at_ms"], "state": row["state"]}
+                    check = row.get("checked") or {}
+                    if not cohorts[rev]["ready"] or (check.get("asset") and check["asset"] != assets[rev]):
+                        status["mismatched_build"] += 1
+                        continue
+                    cohorts[rev]["checks"] += 1
+                    cohorts[rev]["latest"][row["symbol"]] = {"at_ms": at, "state": row["state"]}
                     rows.append(row)
                 else:
                     status["unreadable"] += 1
-            except (TypeError, ValueError, KeyError):
+            except (AttributeError, TypeError, ValueError, KeyError):
                 status["unreadable"] += 1
+    if assets:
+        status.update(cohorts[revision])
     for sym, result in symbols.items():
         if not result.get("api_matches_journal") or result["invalid"]:
             continue
         for event in result["events"]:
             bucket = (event["evidence_cutoff_ms"] - GRACE_MS - MINUTE) // 1000
-            visual = {"index": "UNVERIFIED", "option": "UNVERIFIED"}
+            empty = {"index": "UNVERIFIED", "option": "UNVERIFIED"}
+            visuals = {rev: empty.copy() for rev in assets}
             for row in rows:
                 if not (
                     row["symbol"] == sym
@@ -244,20 +300,24 @@ def chart_status(folder, build, symbols):
                     and row.get("contract_key") == event["contract_key"]
                 ):
                     continue
+                rev = row["revision"]
                 check = row.get("checked") or {}
                 if not (
-                    check.get("asset") == "/static/js/main.5e34be69.js"
+                    check.get("asset") == assets[rev]
                     and check.get("ok")
                     and check.get("timeframe") == "1m"
                     and check.get("event_id") == event["id"]
                 ):
                     continue
+                visual = visuals[rev]
                 for pane in visual:
                     p = check.get(pane) or {}
                     draw = p.get("draw_ms", 0)
                     if not (
                         p.get("time") == bucket
                         and p.get("clicked")
+                        and type(draw) is int
+                        and (rev == ORIGINAL or draw >= pair_start)
                         and event["decision_ms"] <= draw <= row["at_ms"]
                     ):
                         continue
@@ -267,7 +327,12 @@ def chart_status(folder, build, symbols):
                         visual[pane] = (
                             ("PAST" if past else "FRESH") if p.get("price_match") else "PRICE_MISMATCH"
                         )
-            event["paired_chart"] = visual
+            # A restart can redraw the same call. Never combine panes across builds
+            # or attribute a later redraw to the original decision.
+            origin = revision if decision_start and event["decision_ms"] >= decision_start else ORIGINAL
+            event["decision_revision"] = origin if assets else None
+            event["paired_chart_by_revision"] = visuals
+            event["paired_chart"] = visuals.get(origin, empty)
     return status
 
 

@@ -96,7 +96,7 @@ async def test_passive_after_persist_and_restart(database, name, side, kind, mon
     summary = shadow_summary(events, rows, t+4000)
     assert summary["book"] == {"OBSERVED": 1} and len(summary["signals"]) == (kind == "signal")
     # A restart cannot rewrite already sealed observations after underlying rows disappear.
-    tape.frames.clear()
+    tape = flow.Tape(tape.queue)
     await flow.observe(database, t+4000, {}, tape)
     assert row == await database[flow.COLLECTION].find_one({})
     assert not await database.astra_strategy_observations.count_documents({})
@@ -154,6 +154,53 @@ def test_no_book_inference_across_missing_or_contaminated_frames(bad):
         ticks[-1]["stored_at"] = t+1
     with pytest.raises(MissingEvidence):
         flow.liquidity(s, e["instrument_key"], m["terms"][1]["instrument_key"], 30, t, ticks)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("symbol", ["NIFTY", "SENSEX"])
+async def test_full_universe_preserves_complete_book_without_changing_metrics(monkeypatch, symbol):
+    s, t, master, e, _, ticks = data(symbol)
+    opposite = master["terms"][1]["instrument_key"]
+    monkeypatch.setattr(latency, "now_ms", lambda: t+3000)
+    stream = UpstoxMarketStreamManager()
+    tape = flow.Tape(stream.subscribe(max_queue=4096))
+    # More than 16,384 unrelated updates arrive during this 30s decision window.
+    for i in range(31):
+        at = t-30200+i*1000
+        batch = [dict(ticks[31+i], instrument_key=f"NSE_FO|{1000+j}") for j in range(942)]
+        stream._broadcast(batch + [ticks[i], ticks[31+i], ticks[62+i]])
+        # Leave one whole packet pending to exercise catch-up across batches.
+        while i < 30 and not tape.queue.empty():
+            tape.drain(at)
+    expected = flow.liquidity(s, e["instrument_key"], opposite, 30, t, ticks)
+    assert await tape.sample(s, e, opposite, 30, t) == expected
+    assert len(tape.frames) == sum(map(len, tape.by_key.values())) == 945*31
+    tape.drain(t+75_001)
+    assert not tape.frames and not tape.by_key
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fault", ["overflow", "gap", "late", "unknown_storage_clock", "incomplete"])
+async def test_compaction_keeps_capacity_and_evidence_guards(monkeypatch, fault):
+    s, t, master, e, _, ticks = data()
+    monkeypatch.setattr(latency, "now_ms", lambda: t+3000)
+    if fault == "overflow":
+        monkeypatch.setattr(flow, "_MAX_FRAMES", 80)
+    elif fault == "gap":
+        del ticks[42:48]
+    elif fault == "late":
+        ticks[45]["stored_at"] = t+1
+    elif fault == "unknown_storage_clock":
+        ticks[45]["stored_at"] = None
+    else:
+        ticks[45]["incomplete_depth"] = True
+    stream = UpstoxMarketStreamManager()
+    tape = flow.Tape(stream.subscribe())
+    stream._broadcast(sorted(ticks, key=lambda x: x["ingest_ts"]))
+    reason = "BUFFER_INTERRUPTED" if fault == "overflow" else "OPTION_WINDOW_GAP"
+    with pytest.raises(MissingEvidence, match=reason):
+        await tape.sample(s, e, master["terms"][1]["instrument_key"], 30, t)
+    assert len(tape.frames) == sum(map(len, tape.by_key.values())) <= flow._MAX_FRAMES
 
 
 @pytest.mark.asyncio
