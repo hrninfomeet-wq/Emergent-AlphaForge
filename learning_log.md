@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-28 — Closing evidence
+
+- Match the contract, entry time, reference and price source before comparing a trail to a paper exit. The S5 passive bid peak of ₹153.30 cleared the ₹149.03 trigger derived from the closed premium. The next-minute model's trigger was ₹157.71. Keep the observed stop touch separate from the simulated exit. Never combine S5 with the 25,200 CE TEST.
+- Verify browser receipt and first eligible frame independently. The personal five-minute index received 64 later events with no recorded frame, while each one-minute monitor pane recorded all 64. A working helper cannot certify the operator's screen.
+- Audit shared API traffic before weakening a missing-input gate. Four header symbols accounted for 1,402 rate-limit log lines. Preserve the distinction between retries, unique requests and actual blocked strategy checks. See [the session evidence](docs/astra/2026-12-28-live-validation.md).
+
 ## 2026-12-28 — Installed paired monitor and pricing
 
 - A later request inside grace does not guarantee the final minute. At the SENSEX 10:30 cut the original history response at +4.160 seconds and a single budgeted read-only comparison at +8.448 seconds contained the same four completed rows. REST returned the wrong minute and WS had no closed minute. Recovery first recorded the last minute with explicit zero volume at +26.397 seconds. Leave the cut blocked. Do not add a permanent retry or assume zero volume for absent minutes.
