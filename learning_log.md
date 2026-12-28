@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-28 — Futures volume revisions
+
+- Check the minute end, publication, receipt and request times before classifying a conflict as an unfinished candle. The SENSEX opening volume changed from 240 to 360 between two post-close reads.
+- Preserve the first accepted row byte for byte. A later, same-price positive volume revision can coexist with it in local gap recovery. Replacing it changed VWAP by 12.66 points in this replay and would rewrite earlier decision inputs.
+- A saved window alone does not prove usable coverage. Verify each minute against the decision clock and re-run both strict and local paths. The 09:20 repair did not resolve the SENSEX gap that began with the 09:21 close.
+
 ## 2026-12-28 — Reversal zone rollover
 
 - The last visible candle identifies the input day after close. Deriving the target day from it left both charts one session behind. Use the session clock and exchange calendar for live previews and preserve the replay cursor.

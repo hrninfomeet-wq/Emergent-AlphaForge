@@ -2,6 +2,16 @@
 
 **Installed locally on 26 December 2026.** The paired workspace on port 3000 and the API on 8001 run `8998655c`, including Flow shadow from `30c26452` and market inputs from `01f6bcd5`. Follow the [Flow shadow checklist](../astra/flow-shadow-20261226.md) during the same validation. Keep [retrospective results](../astra/flow-retrospective-20261226.md) separate from actual observations. The master produces observations only. There is no new order path. [Prior input audit](astra-master-inputs.md) and [original session evidence](phase-2-close.md) remain historical checkpoints.
 
+## Local futures reconciliation · 28 December 2026
+
+Keep the sealed one-minute record and its exact receipt clock. For the same dated front future, a later history request may report a different positive volume with the same open, high, low and close. Both the five-minute merge and the bounded recovery pass keep the original row and fill only absent minutes. The later request must start after the first receipt. A price change, a switch between zero and traded volume, or an invalid clock still blocks the merge. These rules apply only to the local observer. Strict decisions, the classifier, current-candle exclusion, option and cash checks are unchanged.
+
+The five-minute reader may save a partial response from the existing request. It records the omitted minute ends. It can use the batch only when independently sealed one-minute receipts cover all omissions by the decision deadline. Inspect the actual usable prefix and rejection reasons. A saved window count alone cannot establish coverage. No extra subscriptions, provider requests, grace time or retention were added. A recovery response obtained after a decision can help only a later decision.
+
+In the 28 December replay, the SENSEX 09:15 candle closed at 09:16 IST. The WebSocket at 09:16:00.808 and primary snapshot at 09:16:03.080 recorded 240. The same minute in a window received at 09:20:09.327 had 360 with identical OHLC. Retaining 240 gave a five-minute volume of 980 and VWAP of 82,242.0282. Substitution would have given 1,100 and 82,254.6833. These are alternative calculations on the archived evidence. The official final volume is undetermined.
+
+Against the previous build, all 14 strict futures checks and all seven local NIFTY checks from 09:20 to 09:50 agreed. Local SENSEX recovered the opening interval. The following six checks exposed real gaps starting at 09:21. At 09:50, SENSEX still lacked 25 of 35 minutes and NIFTY lacked one. This replay verifies input handling only. The old build discarded partial responses, so partial coverage was tested with fixtures. Verify coverage on a later live session.
+
 ## Monday 28 December · Release checks
 
 Keep the existing read-only observation schedule. The weekend probe returned PENDING for both indices, all six strategies selected. Monday's login, dated masters, subscriptions and on-time receipts are still unverified.

@@ -42,7 +42,7 @@ async def _intraday(token):
 
 
 def _parse(cut, key, identity, payload, live, requested, received):
-    """An in-progress candle is never final. Reject the wrong day, token or revised evidence."""
+    """Ignore forming candles. Subsequent history may fill holes but cannot replace sealed inputs."""
     require(cut.end + FIRST_MS <= requested <= received < cut.end + LAST_MS, "INVALID_RECOVERY_CLOCK")
     require(isinstance(payload, dict) and payload.get("status") == "success", "HISTORY_PROVIDER_UNAVAILABLE")
     data = payload.get("data")
@@ -73,8 +73,8 @@ def _parse(cut, key, identity, payload, live, requested, received):
                     and (vol or quiet), "NO_TRADED_VOLUME")
             bar["volume"] = int(vol)
         if end in live:
-            fields = ("open", "high", "low", "close", "volume")
-            require(all(bar.get(f) == live[end].get(f) for f in fields), "CONFLICTING_RECOVERY_BAR")
+            require(all(bar.get(f) == live[end].get(f) for f in future_windows.FIELDS)
+                    or future_windows.volume_revision(cut, live[end], bar, requested), "CONFLICTING_RECOVERY_BAR")
         else:
             added.append(dict(bar, history_request_ms=requested))
     require(len(live) + len(added) == count, "INCOMPLETE_RECOVERY_PREFIX")

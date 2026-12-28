@@ -10,6 +10,11 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA · Futures volume revisions · 28 December 2026
+
+- [x] Reproduced the 240 to 360 SENSEX post-close revision and tested [receipt-preserving reconciliation](chart-terminal/astra-adaptive.md#local-futures-reconciliation--28-december-2026). The local path accepts only complete combinations of closed minutes. The strict path remains unchanged. Focused regression passed 173 tests.
+- [ ] Verify the combined release after the existing live validation. On the next session check original receipts, gaps, recovery times and actual S1/S2/S6 decisions separately. Keep true price conflicts, missing latest minutes, S5 reference gaps and option monitor timeouts separate.
+
 ### Adaptive Reversal Zones · 28 December 2026
 
 - [x] Reproduced on both indices before the open. The 24 December chart still used 23 December pivots. The [calendar-aware preview](chart-terminal/adaptive-reversal-zones.md#next-session-preview) uses the full 24 December tape for 28 December. Verified both layouts and both 1m and 5m charts with archived data and a simulated first tick. Frontend 651/651 and Node 67/67 passed.

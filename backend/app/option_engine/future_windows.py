@@ -29,8 +29,28 @@ def _id(s, minute):
     return f"{SOURCE}:{s.symbol}:{s.day}:{minute:04}"
 
 
-def _bucket(s, minute, future, data, requested, received):
-    """A single source, a single closing boundary, all five provider rows or nothing."""
+def volume_revision(cut, prior, later, requested):
+    """Allow a later volume print to coexist with a sealed local future minute.
+
+    Callers retain the entire original row. Even adding metadata to it would
+    change the immutable directional prefix and could invalidate a later cut.
+    """
+    future = (cut.context.get("future") or {}).get("contract_key")
+    end = stamp(prior.get("end_ms"))
+    return (
+        bool(future) and cut.local is not None and enabled()
+        and prior.get("key") == later.get("key") == future
+        and prior.get("final") is True and later.get("final") is True
+        and end == stamp(later.get("end_ms")) and cut.s.at(OPEN) < end <= cut.end
+        and end <= stamp(prior.get("received_ms")) < requested <= stamp(later.get("received_ms"))
+        and all(prior.get(k) == later[k] for k in FIELDS[:4])
+        and all(type(r.get("volume")) is int and 0 < r["volume"] < 10**12 for r in (prior, later))
+        and prior["volume"] != later["volume"]
+    )
+
+
+def _bucket(s, minute, future, data, requested, received, *, allow_partial=False):
+    """Read only finished minutes. The local observer can defer coverage checks until merge."""
     end = s.at(minute)
     require(minute % 5 == 0 and minute >= OPEN + 5 and
             end <= requested <= received <= end + GRACE_MS, "LATE_FUTURE_WINDOW")
@@ -60,7 +80,7 @@ def _bucket(s, minute, future, data, requested, received):
         require(type(vol) in (int, float) and 0 <= vol < 10**12 and vol == int(vol)
                 and (vol or bar["low"] == bar["high"]), "INVALID_FUTURE_VOLUME")
         rows[start] = dict(bar, volume=int(vol), source=SOURCE, window_ms=end, requested_ms=requested)
-    require(len(rows) == 5, "MISSING_FUTURE_MINUTE")
+    require(len(rows) == 5 or (allow_partial and bool(rows)), "MISSING_FUTURE_MINUTE")
     return [rows[t] for t in sorted(rows)]
 
 
@@ -99,15 +119,17 @@ async def observe(db, item, minute, clock, sleep, reader=_intraday):
         async with admission(db, deadline, clock, sleep, allowed=enabled) as (start, left):
             raw = await asyncio.wait_for(reader(future["instrument_key"]), min(left, 2.0))
             received = clock()
-        rows = _bucket(s, minute, future, raw, start, received)
+        rows = _bucket(s, minute, future, raw, start, received, allow_partial=True)
+        present = {row["end_ms"] for row in rows}
+        missing = [s.at(m) for m in range(minute-4, minute+1) if s.at(m) not in present]
         require(enabled(), "INPUTS_DISABLED")
         await db[BOOKS].insert_one(dict(
             _id=_id(s, minute), symbol=s.symbol, session=s.day, expiry=item["expiry"],
             minute=minute, master_ms=item["master_ms"], source=SOURCE, future_key=key,
-            bars=rows, astra_discard_after=discard_after(s, item["expiry"]),
+            bars=rows, missing_ends=missing, astra_discard_after=discard_after(s, item["expiry"]),
         ))
-        log.info("ASTRA %s %d future window traded=%d/5", s.symbol, minute,
-                 sum(row["volume"] > 0 for row in rows))
+        log.info("ASTRA %s %d future window rows=%d/5 traded=%d", s.symbol, minute,
+                 len(rows), sum(row["volume"] > 0 for row in rows))
     except DuplicateKeyError:
         pass
     except Exception as exc:
@@ -136,17 +158,27 @@ async def supplement(cut, series, start):
     for doc in docs:
         m = doc.get("minute")
         require(type(m) is int and OPEN < m <= cut.minute and m % 5 == 0 and doc["_id"] == _id(s, m)
-                and len(doc["bars"]) == 5, "INVALID_FUTURE_WINDOW")
+                and isinstance(doc.get("bars"), list) and 0 < len(doc["bars"]) <= 5, "INVALID_FUTURE_WINDOW")
         end = s.at(m)
-        for i, row in enumerate(doc["bars"]):
-            ts = end - (4-i)*MINUTE
-            require(row.get("source") == SOURCE and row.get("key") == key and row.get("final") is True
+        # Older documents were always complete. A subset is usable only if
+        # independently sealed one-minute observations cover every omitted slot.
+        missing = doc.get("missing_ends", [])
+        expected = [s.at(i) for i in range(m-4, m+1)]
+        require(isinstance(missing, list) and missing == [t for t in expected if t in missing]
+                and len(missing) + len(doc["bars"]) == 5, "INVALID_FUTURE_WINDOW")
+        for ts, row in zip((t for t in expected if t not in missing), doc["bars"], strict=True):
+            require(isinstance(row, dict) and row.get("source") == SOURCE and row.get("key") == key and row.get("final") is True
                     and stamp(row.get("end_ms")) == ts and stamp(row.get("window_ms")) == end
-                    and end <= stamp(row.get("requested_ms")) <= stamp(row.get("received_ms")) <= end+GRACE_MS
+                    and end <= stamp(row.get("requested_ms")) <= stamp(row.get("received_ms")) <= min(end+GRACE_MS, cut.now)
                     and all(type(row.get(k)) is int and 0 < row[k] < 10**12 for k in FIELDS[:4])
                     and row["low"] <= min(row["open"], row["close"]) <= max(row["open"],row["close"]) <= row["high"]
                     and type(row.get("volume")) is int and 0 <= row["volume"] < 10**12
                     and (row["volume"] or row["low"] == row["high"]), "INVALID_FUTURE_WINDOW")
-            prior = slots.setdefault(ts, row)
-            require(all(prior[k] == row[k] for k in FIELDS), "CONFLICTING_FUTURE_WINDOW")
+        if any(t not in slots or not t <= stamp(slots[t].get("received_ms")) <= min(t+GRACE_MS, cut.now)
+               for t in missing):
+            continue
+        for row in doc["bars"]:
+            prior = slots.setdefault(stamp(row["end_ms"]), row)
+            require(all(prior[k] == row[k] for k in FIELDS)
+                    or volume_revision(cut, prior, row, stamp(row["requested_ms"])), "CONFLICTING_FUTURE_WINDOW")
     series[key] = [slots[t] for t in sorted(slots)]
