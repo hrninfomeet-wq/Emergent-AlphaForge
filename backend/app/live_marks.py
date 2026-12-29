@@ -183,6 +183,45 @@ def expired_before(tsym: Any, today_iso: str) -> bool:
     return contract_month < today_month
 
 
+def index_expiry(pos: Dict[str, Any]) -> Optional[str]:
+    """Resolved dates only. BFO monthly symbols omit the day."""
+    from app.instruments import INSTRUMENT_KEYS
+    ident = parse_position_identity(pos)
+    if ident and ident[0] in INSTRUMENT_KEYS:
+        return ident[1]
+    if not re.match(r"^(?:BANKNIFTY|NIFTY|SENSEX)\d", str(pos.get("tsym") or "").upper()):
+        return None
+    if pos.get("expiry_date"):
+        return str(pos["expiry_date"])
+    if pos.get("exd"):
+        from app.live.flattrade_symbol import _parse_exd, SymbolResolutionError
+        try:
+            return _parse_exd(str(pos["exd"]))
+        except SymbolResolutionError:
+            return None
+    return None
+
+
+def index_order_closed(position, at_ms=None):
+    """Guard the broker send boundary, including delayed retries and emergency exits."""
+    from app.session_spec import CAS_REVISED_ISO, index_contract_closed
+    from app.settlement import now_ms, ist_day, cutoff_ms
+    at = now_ms() if at_ms is None else at_ms
+    expiry = index_expiry(position)
+    if expiry:
+        return expiry >= CAS_REVISED_ISO and index_contract_closed(at, expiry)
+    day = ist_day(at)
+    # A BFO monthly symbol alone cannot prove that it still trades during
+    # the split session. Require the master/exd date for that month.
+    match = _BFO_MONTHLY_RE.match(str(position.get("tsym") or "").upper())
+    if day >= CAS_REVISED_ISO and match and match["sym"] == "SENSEX":
+        month = f"20{match['y']}-{_MONTHS[match['mon']]:02d}"
+        if month <= day[:7]:
+            return month < day[:7] or at >= cutoff_ms(day)
+        return index_contract_closed(at, month + "-01")
+    return False
+
+
 def build_contract_index(contracts: Iterable[Dict[str, Any]]) -> Dict[Identity, str]:
     """Index option contracts by identity -> Upstox instrument_key.
 
@@ -265,6 +304,14 @@ def mark_positions(
         slope = qty * _f(pos.get("prcftr"), 1.0) * _f(pos.get("mult"), 1.0)
 
         key = resolve_tick_key(pos, contract_index)
+        if index_order_closed(pos, now_ms):
+            key = None
+            ident = parse_position_identity(pos)
+            if ident:
+                from app.settlement import book, settlement_value
+                ref = book.reference(ident[0], ident[1], now_ms)
+                row["settlement"] = ref
+                row["settlement_value"] = settlement_value(ref, ident[2], ident[3])
         if key and qty != 0 and key not in tick_keys:
             tick_keys.append(key)
 

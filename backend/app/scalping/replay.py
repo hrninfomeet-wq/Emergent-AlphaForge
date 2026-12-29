@@ -16,8 +16,9 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from app.scalping.config import ScalperConfig
 from app.scalping.engine import Action, ScalperEngine
-from app.scalping.market import INDEX_KEYS, Contract, MarketState, quote_from_tick
+from app.scalping.market import INDEX_KEYS, Contract, MarketState, quote_from_tick, receipt_ms
 from app.scalping.sim_broker import SimBroker, SimParams
+from app.session_spec import OPTIONS, session_spec
 
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 SEG = {"NIFTY": "NSE_FO", "SENSEX": "BSE_FO"}
@@ -54,19 +55,19 @@ def drive_second(now_ms: int, market: MarketState, engines: Iterable[Tuple[Scalp
     contract stands in (coarser, kept for callers that do not collect ticks)."""
     market.on_second(now_ms)
     for engine, broker in engines:
-        broker.set_reference(market.quotes)
+        broker.set_reference(market.quotes, contracts=market.contracts)
         keys = broker.orders_keys()
         if keys:
             if second_ticks is not None:
                 for tk in second_ticks:
                     if tk.get("instrument_key") in keys:
                         q = quote_from_tick(tk)
-                        if q is not None:
+                        if q is not None and q.ingest_ms <= now_ms:
                             broker.on_quote(q, list(tk.get("market_depth") or []))
             else:
                 for key in keys:
                     q = market.quotes.get(key)
-                    if q is not None:
+                    if q is not None and q.ingest_ms <= now_ms:
                         broker.on_quote(q, market.depth.get(key))
         for t, om in broker.advance(now_ms):
             execute_actions(engine, broker, engine.on_order_event(om, t), now_ms, log)
@@ -81,7 +82,12 @@ def _db():
 
 def session_bounds_ms(day: str) -> Tuple[int, int]:
     d = dt.datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=IST)
-    return int(d.replace(hour=9, minute=0).timestamp() * 1000), int(d.replace(hour=15, minute=41).timestamp() * 1000)
+    # Load the whole segment for mixed expiries. The simulator applies
+    # the shorter window to each expiring index contract independently.
+    spec = session_spec(day, OPTIONS)
+    start = int((d + dt.timedelta(minutes=spec.open_min - 15)).timestamp() * 1000)
+    close = int((d + dt.timedelta(minutes=spec.close_min)).timestamp() * 1000)
+    return start, close if spec.expected_candles else start
 
 
 def load_contracts(db, day: str, underlyings=("NIFTY", "SENSEX")) -> List[Contract]:
@@ -116,11 +122,10 @@ def load_tape(db, day: str, keys: Iterable[str], collection: str = "tick_archive
     proj = {"_id": 0, "instrument_key": 1, "ts": 1, "received_ts": 1, "ingest_ts": 1, "last_price": 1,
             "best_bid_price": 1, "best_ask_price": 1, "best_bid_quantity": 1, "best_ask_quantity": 1,
             "market_depth": 1, "last_trade_quantity": 1}
-    rows = list(db[collection].find({"instrument_key": {"$in": list(keys)}, "ts": {"$gte": lo, "$lte": hi}}, proj))
+    rows = list(db[collection].find({"instrument_key": {"$in": list(keys)}, "ts": {"$gte": lo, "$lt": hi}}, proj))
     for r in rows:
-        if r.get("ingest_ts") is None:
-            r["ingest_ts"] = r.get("received_ts")      # pre-2026-09-15 recordings: Upstox frame clock
-    rows = [r for r in rows if r.get("ingest_ts") is not None]
+        r["ingest_ts"] = receipt_ms(r)
+    rows = [r for r in rows if r["ingest_ts"] is not None and lo <= r["ingest_ts"] < hi]
     rows.sort(key=lambda r: (int(r["ingest_ts"]), int(r.get("ts") or 0)))
     return rows
 
@@ -135,7 +140,11 @@ def replay_session(day: str, cfgs: List[ScalperConfig], *, sim: Optional[SimPara
                          min_samples=min(c.sigma_min_samples for c in cfgs),
                          max_window_s=max(c.window_s for c in cfgs))
     keys = set(INDEX_KEYS.values()) | {c.instrument_key for c in contracts}
-    tape = tape if tape is not None else load_tape(db, day, keys, collection)
+    if tape is None:
+        tape = load_tape(db, day, keys, collection)
+    else:
+        lo, hi = session_bounds_ms(day)
+        tape = [r for r in tape if isinstance(r.get("ingest_ts"), int) and lo <= r["ingest_ts"] < hi]
     pairs = []
     for cfg in cfgs:
         lots = sorted({c.lot_size for c in contracts if c.underlying == cfg.underlying and c.lot_size > 0})

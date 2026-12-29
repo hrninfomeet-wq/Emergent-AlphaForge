@@ -7,6 +7,8 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 import pandas as pd
 
 from app.nse_calendar import is_trading_day
+from app.instruments import INSTRUMENT_KEYS, contract_identity_key
+from app.option_coverage import contract_day_counts
 from app.session_spec import CAS_REVISED_ISO, LEGACY_SESSION_CANDLES, OPTIONS, expected_candle_count, session_spec
 
 # Pre-2026-08-03 value. Prefer `expected_candle_count(date, OPTIONS)` — the
@@ -61,6 +63,7 @@ def summarize_option_audit(
         if not instrument_key:
             continue
         expiry_date = str(contract.get("expiry_date") or "")
+        identity = contract_identity_key(instrument_key, expiry_date)
         usable_dates = [date_str for date_str in expected_dates if not expiry_date or date_str <= expiry_date]
         expected_total = 0
 
@@ -69,10 +72,10 @@ def summarize_option_audit(
         stored_total = 0
         for date_str in usable_dates:
             expected = int(expected_date_counts.get(date_str, 0) or 0)
-            if date_str == expiry_date and date_str >= CAS_REVISED_ISO:
+            if date_str == expiry_date and date_str >= CAS_REVISED_ISO and underlying.upper() in INSTRUMENT_KEYS:
                 expected = min(expected, session_spec(date_str, OPTIONS, index_expiry=expiry_date).expected_candles)
             expected_total += expected
-            stored = int(option_counts.get((instrument_key, date_str), 0) or 0)
+            stored = int(option_counts.get((identity, date_str), option_counts.get((instrument_key, date_str), 0)) or 0)
             stored_total += stored
             if stored <= 0:
                 status = "missing"
@@ -165,26 +168,14 @@ async def _option_counts(db: Any, instrument_keys: List[str], start_ts: int, end
     if not instrument_keys:
         return {}
     counts: Dict[Tuple[str, str], int] = {}
-    pipeline = [
-        {"$match": {"instrument_key": {"$in": instrument_keys}, "ts": {"$gte": int(start_ts), "$lte": int(end_ts)}}},
-        {"$project": {
-            "instrument_key": 1,
-            "date": {
-                "$dateToString": {
-                    "format": "%Y-%m-%d",
-                    "timezone": "Asia/Kolkata",
-                    "date": {"$toDate": "$ts"},
-                }
-            },
-        }},
-        {"$group": {"_id": {"key": "$instrument_key", "date": "$date"}, "count": {"$sum": 1}}},
-    ]
-    async for doc in db.options_1m.aggregate(pipeline):
-        key = str(doc.get("_id", {}).get("key") or "")
+    match = {"instrument_key": {"$in": instrument_keys}, "ts": {"$gte": int(start_ts), "$lte": int(end_ts)}}
+    async for doc in contract_day_counts(db, match):
+        key = str(doc.get("_id", {}).get("instrument_key") or "")
         date_str = str(doc.get("_id", {}).get("date") or "")
         if not key or not date_str:
             continue
-        counts[(key, date_str)] = int(doc.get("count", 0) or 0)
+        identity = contract_identity_key(key, doc["_id"].get("expiry"))
+        counts[(identity, date_str)] = int(doc.get("candles", 0) or 0)
     return counts
 
 

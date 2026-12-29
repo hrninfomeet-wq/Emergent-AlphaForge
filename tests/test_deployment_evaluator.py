@@ -178,7 +178,7 @@ def _matches(row: Dict[str, Any], query: Dict[str, Any]) -> bool:
             if row_val is None:
                 return False
             try:
-                if row_val < v["$gte"]:
+                if row_val < v["$gte"] or ("$lte" in v and row_val > v["$lte"]):
                     return False
             except TypeError:
                 return False
@@ -856,7 +856,12 @@ def _seed_clean_signal_setup(db: FakeDB, deployment: Dict[str, Any]) -> str:
             contracts=make_contracts(), profiles=[make_profile(min_score=50)])
     atm_strike = round(float(candles["close"].iloc[-1]) / 50) * 50
     key = f"NSE_FO|TEST|{atm_strike}CE"
-    db.options_1m.rows.append({"instrument_key": key, "ts": now_ms(), "close": 142.0})
+    # The evaluator checks feed health against wall time. Paper fills must
+    # use the last completed minute on the injected clock, never the later row.
+    db.options_1m.rows.extend([
+        {"instrument_key": key, "ts": int(_TEE_NOW.timestamp() * 1000) - 60_000, "close": 142.0},
+        {"instrument_key": key, "ts": now_ms(), "close": 999.0},
+    ])
     return key
 
 
@@ -871,7 +876,7 @@ async def test_auto_paper_creates_trade_at_option_premium_on_clean_signal():
                                  target_pct=40, stop_pct=30))
 
     results = await evaluate_active_deployments(
-        db, latest_tick_lookup={key: {"last_price": 150.0}}.get)
+        db, latest_tick_lookup={key: {"last_price": 150.0}}.get, now_utc=_TEE_NOW)
 
     assert results[0]["outcome"] == "clean"
     assert results[0]["auto_paper"]["created"] is True
@@ -916,7 +921,7 @@ async def test_auto_paper_falls_back_to_option_candle_without_tick():
     _seed_clean_signal_setup(db, deployment)  # fresh candle close = 142.0
     StubStrategy.set_next(Signal(direction="CE", score=80, reasons=["ok"]))
 
-    results = await evaluate_active_deployments(db, latest_tick_lookup=None)
+    results = await evaluate_active_deployments(db, latest_tick_lookup=None, now_utc=_TEE_NOW)
 
     assert results[0]["auto_paper"]["created"] is True
     assert db.paper_trades.rows[0]["entry_price"] == 142.0  # options_1m close fallback

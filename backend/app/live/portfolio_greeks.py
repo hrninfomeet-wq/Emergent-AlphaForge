@@ -57,6 +57,7 @@ async def compute_portfolio_greeks(
     today: date,
     spot_fallback: Optional[float] = None,
     rate: float = RISK_FREE_RATE,
+    as_of_ms: Optional[int] = None,
 ) -> Dict[str, Any]:
     net_delta = 0.0
     net_theta = 0.0
@@ -80,6 +81,22 @@ async def compute_portfolio_greeks(
             n_skipped += 1
             continue
         strike, expiry_iso, is_call, token = contract
+        # No positive time floor on an expired contract. Spot and quoted
+        # premium remain the inputs while it trades, including during CTS.
+        from app.session_spec import CAS_REVISED_ISO
+        from app.settlement import cutoff_ms
+        import re
+        revised_index = (as_of_ms is not None and str(expiry_iso) >= CAS_REVISED_ISO
+                         and re.match(r"^(?:NIFTY|BANKNIFTY|SENSEX)\d", tsym.upper()))
+        if revised_index:
+            try:
+                remaining = cutoff_ms(expiry_iso) - as_of_ms
+            except (TypeError, ValueError):
+                n_skipped += 1
+                continue
+            if remaining <= 0:
+                n_skipped += 1
+                continue
 
         try:
             q = await get_quote_fn(exch, str(token))
@@ -99,7 +116,8 @@ async def compute_portfolio_greeks(
         except (TypeError, ValueError):
             n_skipped += 1
             continue
-        t_years = max(float(days), INTRADAY_FLOOR_DAYS) / 365.0
+        t_years = (remaining / (365 * 86_400_000) if revised_index else
+                   max(float(days), INTRADAY_FLOOR_DAYS) / 365.0)
 
         g = compute_greeks(spot, strike, t_years, premium, is_call, rate=rate)
         if g is None:

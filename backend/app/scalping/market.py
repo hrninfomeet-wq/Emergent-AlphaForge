@@ -19,11 +19,15 @@ from __future__ import annotations
 import math
 from collections import deque
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Deque, Dict, Iterable, List, Optional, Tuple
+
+from app.session_spec import CAS_REVISED_ISO, IST, index_contract_closed
 
 STRIKE_STEP = {"NIFTY": 50, "SENSEX": 100}
 INDEX_KEYS = {"NIFTY": "NSE_INDEX|Nifty 50", "SENSEX": "BSE_INDEX|SENSEX"}
 KEY_TO_INDEX = {v: k for k, v in INDEX_KEYS.items()}
+_RECEIPT_REQUIRED_MS = int(datetime.fromisoformat(CAS_REVISED_ISO).replace(tzinfo=IST).timestamp() * 1000)
 
 
 @dataclass(frozen=True)
@@ -80,14 +84,23 @@ def _f(x) -> Optional[float]:
     return v if math.isfinite(v) else None
 
 
+def receipt_ms(tick: dict) -> Optional[int]:
+    """Keep the legacy archive fallback. A provider clock cannot prove receipt before expiry."""
+    stamp = tick.get("ingest_ts")
+    if isinstance(stamp, int) and not isinstance(stamp, bool):
+        return int(stamp)  # Includes MongoDB's BSON Int64.
+    prior = tick.get("received_ts")
+    if stamp is None and isinstance(prior, int) and not isinstance(prior, bool) and prior < _RECEIPT_REQUIRED_MS:
+        return int(prior)
+    return None
+
+
 def quote_from_tick(tick: dict) -> Optional[Quote]:
     """A two-sided, uncrossed quote or None. One-sided / crossed books are not quotes."""
     bid, ask = _f(tick.get("best_bid_price")), _f(tick.get("best_ask_price"))
     if bid is None or ask is None or bid <= 0 or ask <= bid:
         return None
-    ingest = tick.get("ingest_ts")
-    if ingest is None:
-        ingest = tick.get("received_ts")
+    ingest = receipt_ms(tick)
     if ingest is None:
         return None
     depth = tick.get("market_depth") or []
@@ -188,9 +201,7 @@ class MarketState:
         und = KEY_TO_INDEX.get(key)
         if und:
             px = _f(tick.get("last_price"))
-            ing = tick.get("ingest_ts")
-            if ing is None:
-                ing = tick.get("received_ts")
+            ing = receipt_ms(tick)
             if px is not None and px > 0 and ing is not None:
                 st = self.u[und]
                 st.spot, st.spot_ingest_ms = px, int(ing)
@@ -222,13 +233,16 @@ class MarketState:
 
     def fresh_quote(self, key: str, max_age_ms: int) -> Optional[Quote]:
         q = self.quotes.get(key)
-        if q is None or q.age_ms(self.now_ms) > max_age_ms or q.age_ms(self.now_ms) < -1000:
+        if q is None or not 0 <= q.age_ms(self.now_ms) <= max_age_ms:
+            return None
+        contract = self.contracts.get(key)
+        if contract is None or index_contract_closed(self.now_ms, contract.expiry):
             return None
         return q
 
     def _synthetic(self, und: str) -> Tuple[Optional[float], Optional[int]]:
         st = self.u[und]
-        if st.spot is None:
+        if st.spot is None or st.spot_ingest_ms is None or st.spot_ingest_ms > self.now_ms:
             return None, None
         ce = self.contract_for(und, "CE")
         pe = self.contract_for(und, "PE")
@@ -245,7 +259,7 @@ class MarketState:
         self.now_ms = int(now_ms)
         for und, st in self.u.items():
             spot_ok = st.spot is not None and st.spot_ingest_ms is not None and \
-                self.now_ms - st.spot_ingest_ms <= 3000
+                0 <= self.now_ms - st.spot_ingest_ms <= 3000
             st.z_spot.push(st.spot if spot_ok else None)
             syn, syn_ms = self._synthetic(und)
             st.synthetic, st.synthetic_ms = syn, syn_ms

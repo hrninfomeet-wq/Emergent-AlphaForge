@@ -370,6 +370,9 @@ async def square_position(
     returns squared=False (the caller keeps retrying / re-reads), never placing
     a competing exit. The kill switch claims tsyms itself and DEFERS any it
     cannot claim (see live_broker._run_kill_switch)."""
+    from app.live_marks import index_order_closed
+    if index_order_closed(position):
+        return {"squared": False, "reason": "index_contract_closed", "failures": []}
     tsym = str(position.get("tsym", "") or "")
     async with claim_exit(tsym, label=reason) as got:
         if not got:
@@ -688,7 +691,9 @@ async def _square_position_impl(
     prc = _marketable_prc(ref, trantype, band_pct, lc=band_lc, uc=band_uc)
 
     async def _try_place(cid: str) -> "OrderResult":  # type: ignore[name-defined]  # noqa: F821
+        from app.live_marks import index_expiry
         intent = OrderIntent(
+            index_expiry=index_expiry(position),
             client_order_id=cid,
             trantype=trantype,
             prctyp="LMT",
@@ -852,6 +857,9 @@ async def reprice_exit_leg(
     additionally floored by the broker position book when it is a KNOWN (non-empty)
     read — never sell more than the account actually holds.
     """
+    from app.live_marks import index_order_closed
+    if index_order_closed(position):
+        return {"squared": False, "reason": "index_contract_closed", "failures": []}
     _tsym_key = str(position.get("tsym", "") or "")
     async with claim_exit(_tsym_key, label=reason) as got:
         if not got:
@@ -958,7 +966,9 @@ async def _reprice_exit_leg_impl(
     failures: List[str] = []
 
     async def _try_place(cid: str) -> "OrderResult":  # type: ignore[name-defined]  # noqa: F821
+        from app.live_marks import index_expiry
         intent = OrderIntent(
+            index_expiry=index_expiry(position),
             client_order_id=cid, trantype=trantype, prctyp="LMT",
             exch=exch, tsym=tsym, qty=remaining, prc=prc, prd=prd,
             ret="DAY", trgprc=None, remarks=cid,

@@ -1811,7 +1811,7 @@ async def live_broker_greeks():
     that could not be read or priced has ``None`` figures. General API (40/s); never
     on the guard hot path. IV solved from the GetQuotes premium (no market IV exists).
     """
-    from datetime import date as _date
+    from app.session_spec import IST
 
     snap = await _greeks_broker_book()
     try:
@@ -1866,11 +1866,12 @@ async def live_broker_greeks():
         return None
 
     try:
+        as_of = datetime.now(IST)
         out = await compute_portfolio_greeks(
             positions,
             get_quote_fn=client.get_quotes,
             resolve_contract_fn=_resolve,
-            today=_date.today(),
+            today=as_of.date(), as_of_ms=int(as_of.timestamp() * 1000),
         )
     except Exception:
         log.exception("greeks: compute failed")

@@ -15,6 +15,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse, RedirectResponse
 
 from app.db import get_db, serialize_doc
+from app.settlement import SEGMENTS, analysis_with_settlement
 from app.market_header import build_market_header_snapshot
 from app.live_option_universe import build_live_option_universe
 from app import upstox_client
@@ -34,6 +35,16 @@ from app.runtime import (
 from app.schemas import UpstoxOptionStreamRestartReq, UpstoxStreamStartReq
 
 api = APIRouter()
+
+
+@api.get("/settlement/history")
+async def settlement_history(symbol: str, as_of_ms: Optional[int] = Query(None, ge=0)):
+    """Index observations by receipt time, with official corrections kept out of earlier bars."""
+    from app.settlement_store import history
+    symbol = symbol.upper()
+    if symbol not in SEGMENTS:
+        raise HTTPException(400, "Unsupported settlement index")
+    return {"symbol": symbol, "points": await history(get_db(), symbol, as_of_ms)}
 
 
 @api.get("/market/header")
@@ -59,7 +70,7 @@ async def market_analysis_snapshot(instrument: str = Query("NIFTY")):
     """
     from app.market_analysis_build import cached_market_analysis
     try:
-        return await cached_market_analysis(get_db(), instrument)
+        return analysis_with_settlement(await cached_market_analysis(get_db(), instrument), instrument.upper())
     except Exception as exc:  # a analysis read must never 500 the cockpit
         log.warning("market_analysis route failed: %s", exc)
         return {
@@ -92,7 +103,7 @@ async def market_analysis_sse(request: Request, instrument: str = Query("NIFTY")
     inst = str(instrument or "NIFTY").upper()
 
     async def build():
-        return await cached_market_analysis(get_db(), inst)
+        return analysis_with_settlement(await cached_market_analysis(get_db(), inst), inst)
 
     return StreamingResponse(
         tick_event_stream(

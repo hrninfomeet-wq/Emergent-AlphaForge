@@ -123,7 +123,9 @@ class IntradayOptionCapture:
                 url = (upstox_client._base_url().rstrip("/") + "/v3/historical-candle/intraday/"
                        + quote(key, safe="") + "/minutes/1")
                 payload = await upstox_client._authenticated_get(url)
-                rows = _closed_rows(payload, opened, through)
+                session = session_spec(self._day, OPTIONS, index_expiry=contract["expiry_date"])
+                close_at = opened + timedelta(minutes=session.close_min - session.open_min)
+                rows = _closed_rows(payload, opened, min(through, close_at))
                 saved = self._saved.setdefault(key, {})
                 changed = [r for ts, r in rows.items() if saved.get(ts) != tuple(r[1:7])]
                 if changed:

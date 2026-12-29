@@ -5,7 +5,7 @@ import { MAX_INDICATORS, newIndicator } from "../../lib/chartIndicatorConfig";
 import { REVERSAL_ID } from "../../lib/reversalZones";
 export { defaultIndicators } from "../../lib/chartIndicatorConfig";
 
-export default function IndicatorSettings({ configs, setConfigs, volumeAvailable, timeframe, onClose }) {
+export default function IndicatorSettings({ configs, setConfigs, volumeAvailable, timeframe, onClose, showCtsVwap, onCtsVwap }) {
   const [type, setType] = useState("ema");
   const update = (instance, patch) => setConfigs(rows => rows.map(row => (row.instanceId || row.id) === instance ? { ...row, ...patch } : row));
   const add = () => setConfigs(rows => { const next = newIndicator(type, rows); return next ? [...rows, next] : rows; });
@@ -13,6 +13,13 @@ export default function IndicatorSettings({ configs, setConfigs, volumeAvailable
   return <section className="chart-indicator-settings" aria-label="Indicator settings">
     <div className="chart-section-title"><div><strong>Indicators</strong><small>Each instance has its own period and style</small></div><button type="button" aria-label="Close indicator settings" onClick={onClose}><X size={17} /></button></div>
     <div className="chart-add-indicator"><select aria-label="Indicator to add" value={type} onChange={event => setType(event.target.value)}>{INDICATOR_DEFINITIONS.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select><button type="button" onClick={add} disabled={configs.length >= MAX_INDICATORS || (type === REVERSAL_ID && configs.some(row => row.id === type))}><Plus size={14} />Add indicator</button><span>For a crossover, add EMA twice and set the periods to 20 and 50.</span></div>
+    {onCtsVwap && <div className="chart-add-indicator">
+      <label className="chart-pattern-switch">
+        <input type="checkbox" role="switch" checked={showCtsVwap} onChange={event => onCtsVwap(event.target.checked)} />
+        <span aria-hidden="true" className="chart-switch-track" />CTS VWAP
+      </label>
+      <span>Show expiry values at publication. Amber circles are indicative. Blue squares mark final settlement.</span>
+    </div>}
     <div className="chart-indicator-grid">{configs.map(config => {
       const definition = INDICATOR_DEFINITIONS.find(row => row.id === config.id);
       if (!definition) return null;

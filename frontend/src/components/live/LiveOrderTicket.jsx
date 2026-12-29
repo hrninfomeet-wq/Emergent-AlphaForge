@@ -841,6 +841,7 @@ export default function LiveOrderTicket({ mode, disabled, onQueued, onPlaced }) 
         <div className="rounded-lg border border-line bg-bg-2/40 px-3 py-2">
           <PayoffChart
             underlying={underlying}
+            expiry={expiryDate}
             strike={strike}
             premium={refLtp}
             optionType={optionSide}

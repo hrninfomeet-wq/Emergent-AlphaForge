@@ -10,6 +10,7 @@ import { amountText, finiteValue, pluginDrawings, positionFresh, priceText, read
 import ChartOrderLines from "./ChartOrderLines";
 import ChartAnalysisOverlays from "./ChartAnalysisOverlays";
 import ReversalZones from "./ReversalZones";
+import CtsVwapOverlay from "./CtsVwapOverlay";
 import ChartDateJump from "./ChartDateJump";
 import LivePatternDrawings from "./LivePatternDrawings";
 import ResearchSignalCallouts, { PremiumSignalCallouts } from "./ResearchSignalCallouts";
@@ -166,7 +167,7 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
   premiumSignals, journalPlans, journalDetailsOpen, selectedPlan, onSelectPlan, projectionPlan, projectionSpot,
   s5Signals, onSelectS5, astraSignals, onSelectAstra, onHoverAstra, astraSynthetic, astraLifecycle,
   liveSignals, liveLifecycle, liveDetail, onSelectLive, onHoverLive, guideModel,
-  reversalModel, replaying = false, onReplayPick, replayControls, detailsControl, onDateJump, onOpenDateJump, historyCandle, onReturnLatest }) {
+  reversalModel, showCtsVwap = false, replaying = false, onReplayPick, replayControls, detailsControl, onDateJump, onOpenDateJump, historyCandle, onReturnLatest }) {
   const themeRef = useRef(chartBackground);
   const guides = guideModel || (liveDetail && liveModel(liveDetail, true));
   const guideEvent = guides?.event;
@@ -564,7 +565,9 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
         <ArrowRight size={16} aria-hidden="true" />
       </button>}
     </div>
-    {(calculated.series.length > 0 || replayControls || detailsControl || onDateJump) && <div className="chart-indicator-legend">
+    {(calculated.series.length > 0 || replayControls || detailsControl || onDateJump || showCtsVwap) && <div className="chart-indicator-legend">
+      {showCtsVwap && orderRuntime && !onReplayPick && <CtsVwapOverlay chart={orderRuntime.chart} theme={chartBackground}
+        bars={bars} instrument={instrument} timeframe={timeframe} now={now} replaying={replaying} historyCandle={historyCandle} />}
       {calculated.series.map(item => {
         const point = historyCandle
           ? item.data.find(row => row.time === shownBar?.time)

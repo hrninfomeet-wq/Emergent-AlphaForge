@@ -319,6 +319,8 @@ async def startup() -> None:
     if observe_s5():
         from app.option_engine.coordinator import run as run_current_observer
         app.state.current_observer = asyncio.create_task(run_current_observer(db), name="s5-current-observer")
+    from app.settlement_store import run_settlements
+    app.state.settlement_task = asyncio.create_task(run_settlements(db), name="index-settlements")
     app.state.intraday_option_task = asyncio.create_task(
         _capture_intraday_options(), name="warehouse-intraday-atm")
     from app.routers.chart_option_signals import service as chart_signal_service
@@ -347,6 +349,15 @@ async def startup() -> None:
 
 @app.on_event("shutdown")
 async def shutdown() -> None:
+    settlements = getattr(app.state, "settlement_task", None)
+    if settlements:
+        settlements.cancel()
+        await asyncio.gather(settlements, return_exceptions=True)
+        from app.settlement_store import flush
+        try:
+            await flush(get_db())
+        except Exception:
+            log.warning("Final CTS history flush failed")
     shared = getattr(app.state, "astra_observer", None)
     if shared:
         shared.cancel()

@@ -64,10 +64,11 @@ def normalize_chart(value, mode):
 def chart_row(doc, now):
     c = doc.get('contract') or (doc.get('reference') or {}).get('contract') or {}
     spec = doc['spec']; config = spec.get('chart') or {}
-    qty = int(doc.get('filled_quantity', 0)) - int(doc.get('closed_quantity', 0))
+    qty = (int(doc.get('filled_quantity', 0)) - int(doc.get('closed_quantity', 0))
+           - int(doc.get('settled_quantity', 0)))
     entry = doc.get('entry_fill_price'); mark = doc.get('last_premium')
     age = now - doc.get('last_tick_at', 0)
-    fresh = mark is not None and 0 <= age <= spec['stale_seconds']
+    fresh = not doc.get("settlement") and mark is not None and 0 <= age <= spec['stale_seconds']
     active = doc['status'] not in ('CLOSED', 'CANCELED', 'EXPIRED', 'REJECTED')
     state = doc.get('exit_state') or {}
     return {'id': doc['_id'], 'edit_version': doc.get('edit_version', 0), 'mode': doc['mode'],
@@ -79,7 +80,9 @@ def chart_row(doc, now):
             'stop_price': state.get('stop', config.get('stop_price')),
             'target_price': state.get('target', config.get('target_price')),
             'mark_price': mark, 'mark_fresh': fresh, 'mark_age_ms': max(0, age * 1000) if doc.get('last_tick_at') else None,
-            'pnl': (mark - entry) * qty if entry is not None and mark is not None and qty > 0 else None,
+            'settlement': doc.get('settlement'), 'settled_quantity': doc.get('settled_quantity'),
+            'pnl': (doc.get("settlement_pnl") if doc.get("settlement") else
+                    (mark - entry) * qty if entry is not None and mark is not None and qty > 0 else None),
             'protection': doc.get('protection', (doc.get('summary') or {}).get('protection', 'software_only')),
             'pending_change': bool(doc.get('pending_chart_change')),
             'cancel_requested': bool(doc.get('cancel_requested')), 'chart_owned': bool(config),

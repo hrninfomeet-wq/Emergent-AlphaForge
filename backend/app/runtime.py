@@ -18,6 +18,7 @@ import pandas as pd
 from fastapi import HTTPException
 
 from app.db import get_db
+from app.settlement import book as settlement_book
 from app.instruments import canonical_instrument_key, contract_identity_key
 from app.chunking import chunk_guidance_for_index, chunk_guidance_for_options
 from app.indicators import precompute_all_indicators
@@ -79,7 +80,7 @@ VIX_BASELINE_START = "2025-12-29"
 OPTION_CANDLE_LOAD_CAP = 4_000_000
 
 
-upstox_stream_manager = UpstoxMarketStreamManager()
+upstox_stream_manager = UpstoxMarketStreamManager(settlement_handler=settlement_book.ingest)
 
 
 live_candle_roller = LiveCandleRoller(
@@ -1313,8 +1314,7 @@ async def _risk_supervisor_loop() -> None:
     The decision itself is the pure ``evaluate_risk_supervision``; this loop does
     only I/O. Never raises out.
     """
-    from datetime import time as _time
-    from app.nse_calendar import is_trading_day
+    from app.session_spec import OPTIONS, session_spec
     from app.live_deploy_governor import evaluate_risk_supervision
     log.info("Risk supervisor loop initialized")
     _last_halt_logged = False
@@ -1323,8 +1323,8 @@ async def _risk_supervisor_loop() -> None:
             await asyncio.sleep(_RISK_SUPERVISE_POLL_SEC)
             now_utc = datetime.now(timezone.utc)
             ist_now = now_utc + timedelta(hours=5, minutes=30)
-            if not (is_trading_day(ist_now.strftime("%Y-%m-%d"))
-                    and _time(9, 15) <= ist_now.time() < _time(15, 30)):
+            if not session_spec(ist_now.date().isoformat(), OPTIONS).contains(
+                    ist_now.hour * 60 + ist_now.minute):
                 continue
 
             db = get_db()
@@ -1448,8 +1448,7 @@ async def _live_feed_supervisor_loop() -> None:
     the token is valid. Fixes the 'app started before the daily OAuth' gap and
     self-heals mid-session drops. Never touches credentials — when the token is
     missing/expired it does nothing (health surfaces NEEDS_LOGIN)."""
-    from datetime import time as _time
-    from app.nse_calendar import is_trading_day
+    from app.session_spec import OPTIONS, session_spec
     log.info("Live-feed supervisor loop initialized")
     while True:
         try:
@@ -1457,10 +1456,9 @@ async def _live_feed_supervisor_loop() -> None:
             ist_now = datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
             today_iso = ist_now.strftime("%Y-%m-%d")
             t = ist_now.time()
-            market_open = (
-                is_trading_day(today_iso)
-                and _time(9, 15) <= t < _time(15, 30)
-            )
+            # Keep the shared socket alive for expiringIndexStatus, late
+            # CTS messages and later contracts. The roller has its own cash gate.
+            market_open = session_spec(today_iso, OPTIONS).contains(t.hour * 60 + t.minute)
             token = await upstox_client.get_connection_status()
             token_ok = bool(token.get("connected") and not token.get("expired"))
             keys = _default_stream_instrument_keys()
@@ -2336,7 +2334,8 @@ async def _option_preflight_report(req: BacktestReq) -> Dict[str, Any]:
         # gates (option_backtest.py). Checking only the entry side overstated
         # coverage: illiquid strikes with an entry print but an exit-side gap were
         # counted as would_pair, then silently dropped as MISSING_EXIT_CANDLE.
-        if preflight_trade_pairs(ts_list, entry_ts, exit_ts, entry_age_ms, exit_age_ms):
+        if preflight_trade_pairs(ts_list, entry_ts, exit_ts, entry_age_ms, exit_age_ms,
+                                 index_expiry=pt.get("expiry")):
             would_pair += 1
         else:
             missing_candle += 1

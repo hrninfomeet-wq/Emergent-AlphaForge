@@ -7,6 +7,9 @@ const chartStreams = createChartStreamPool(chartStreamBase);
 // This adapter deliberately exposes only read endpoints. Closing a browser
 // stream releases its chart lease on the server, never an execution lease.
 export const chartApi = {
+  settlementHistory: (symbol, { asOfMs, signal } = {}) => apiClient.get("/settlement/history", {
+    params: { symbol, ...(asOfMs != null ? { as_of_ms: asOfMs } : {}) }, signal, timeout: 10000,
+  }).then(({ data }) => data),
   instruments: (q = "", { signal } = {}) => apiClient.get("/charts/instruments", {
     params: { q, limit: 30 }, signal,
   }).then((response) => response.data),

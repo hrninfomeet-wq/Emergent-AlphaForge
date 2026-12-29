@@ -1052,6 +1052,9 @@ class LivePositionGuard:
         same cycle — the per-cycle token makes a FAILED square wait for the next
         cycle instead of burning 2-3 broker attempts per cycle.
         """
+        from app.live_marks import index_order_closed
+        if index_order_closed(entry.get("position") or {}, int(now.timestamp() * 1000)):
+            return  # continue broker reconciliation, never fabricate an exit
         if entry.get("dry_run_exit_logged"):
             return
         if entry.get("square_stopped") and not ignore_square_stopped:

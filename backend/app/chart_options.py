@@ -9,6 +9,7 @@ from urllib.parse import quote
 from app.chart_data import IST, _finite, _bounded_int, get_chart_data_service
 from app.chart_stream import tick_age_ms
 from app.tick_stream import sse_frame
+from app.settlement import SYMBOLS, book, settlement_value
 from app.upstox_client import _authenticated_get, _base_url, fetch_option_chain
 
 INDEX_KEYS = {"NIFTY": "NSE_INDEX|Nifty 50", "BANKNIFTY": "NSE_INDEX|Nifty Bank", "SENSEX": "BSE_INDEX|SENSEX"}
@@ -152,7 +153,15 @@ class ChartOptionsService:
         atm = min(strikes, key=lambda r: abs(r['strike'] - data['spot']))['strike'] if data['spot'] is not None else None
         data.update(underlying=underlying, expiry=expiry, expiries=expiries, atm_strike=atm,
                     total_strikes=len(strikes), rows=strikes[max(0, idx-radius):idx+radius+1])
-        for row in data['rows']: row['atm'] = row['strike'] == atm
+        symbol = SYMBOLS.get(underlying["instrument_key"])
+        reference = book.reference(symbol, expiry, int(self.clock() * 1000))
+        if symbol:
+            data["settlement"] = reference
+        for row in data["rows"]:
+            row["atm"] = row["strike"] == atm
+            for name in ("ce", "pe"):
+                if symbol and row.get(name):
+                    row[name]["settlement_value"] = settlement_value(reference, row["strike"], name.upper())
         return data
 
     def _parse(self, payload, underlying, expiry, contracts):
@@ -215,6 +224,8 @@ async def option_events(*, service, manager, initial, key, expiry, center, radiu
                     tick = ticks.get(leg['instrument']['instrument_key'], {})
                     age = tick_age_ms(tick, now)
                     state = 'disconnected' if not connected else 'waiting' if not tick else 'live' if age is not None and age <= 10000 else 'stale'
+                    if (snapshot.get("settlement") or {}).get("trading_closed"):
+                        state = "closed"
                     field_sources = {field: 'upstox_rest_v2' for field in ('ltp', 'oi', 'volume')}
                     updated = False
                     if state == 'live':

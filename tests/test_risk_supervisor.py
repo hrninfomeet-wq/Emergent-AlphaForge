@@ -235,4 +235,14 @@ def test_the_loop_is_market_hours_gated():
     runtime = _src("backend/app/runtime.py")
     body = runtime[runtime.index("async def _risk_supervisor_loop"):
                    runtime.index("def _live_engine_for_supervision")]
-    assert "is_trading_day" in body and "_time(9, 15)" in body and "_time(15, 30)" in body
+    from app.session_spec import OPTIONS, session_spec
+
+    assert "session_spec(ist_now.date().isoformat(), OPTIONS).contains(" in body
+    day = "2026-12-29"
+    segment = session_spec(day, OPTIONS)
+    assert not segment.contains(9 * 60 + 14)
+    assert segment.contains(9 * 60 + 15)
+    assert not session_spec(day, OPTIONS, index_expiry=day).contains(15 * 60 + 30)
+    assert segment.contains(15 * 60 + 44)
+    assert not segment.contains(15 * 60 + 45)
+    assert not session_spec("2026-12-27", OPTIONS).contains(12 * 60)

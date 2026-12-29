@@ -6,6 +6,7 @@ export const DURATIONS = Object.freeze({"1m":60,"3m":180,"5m":300,"15m":900,"30m
 const IST = 19800, DAY = 86400, OPEN = 555 * 60;
 // Match the spot continuous session in backend/app/session_spec.py. Exclude auction candles.
 const CAS_DAY = Date.UTC(2026, 7, 3) / 86400000;
+const CAS_REVISED_DAY = Date.UTC(2026, 11, 7) / 86400000;
 export const sessionDay = time => Number.isSafeInteger(time) ? Math.floor((time + IST) / DAY) : null;
 export const sessionMidnight = day => day * DAY - IST;
 export const reversalSupported = (instrument, timeframe) =>
@@ -79,7 +80,7 @@ export function computeReversalZones({bars:raw,daily:rawDaily,instrument,timefra
   const visible=normalizeBars(raw).filter(b=>b.time<=cutoff);
   if(!visible.length) return blank("Waiting for chart candles.");
   const day=sessionDay(visible.at(-1).time), start=sessionMidnight(day)+OPEN;
-  const end=sessionMidnight(day)+(day>=CAS_DAY ? 915 : 930)*60;
+  const end=sessionMidnight(day)+(day>=CAS_DAY && day<CAS_REVISED_DAY ? 915 : 930)*60;
   const daily=normalizeBars(rawDaily).filter(b=>sessionDay(b.time)<day);
   // One daily observation per IST date, never use the forming/current daily candle.
   const historical=[...new Map(daily.map(b=>[sessionDay(b.time),b])).values()];

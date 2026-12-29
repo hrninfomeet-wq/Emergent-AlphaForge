@@ -143,7 +143,7 @@ def pnl_series(trade: Dict[str, Any]) -> List[Dict[str, Any]]:
             pnl = 0.0
         elif et == "MARK":
             pnl = _f(e.get("unrealized_pnl"))
-        elif et == "CLOSE":
+        elif et in ("CLOSE", "SETTLEMENT"):
             pnl = _f(e.get("realized_pnl"))
         else:
             continue
@@ -327,12 +327,13 @@ def build_account_analytics(closed_trades: List[Dict[str, Any]],
                             *, starting_capital: float = DEFAULT_CAPITAL,
                             now_ms: Optional[int] = None) -> Dict[str, Any]:
     eq = build_equity_curve(closed_trades, starting_capital)
-    open_pnl = round(sum(_f(t.get("unrealized_pnl")) for t in open_trades), 2)
+    pending = any(t.get("settlement") and t.get("unrealized_pnl") is None for t in open_trades)
+    open_pnl = None if pending else round(sum(_f(t.get("unrealized_pnl")) for t in open_trades), 2)
     exp = exposure(open_trades, starting_capital)
     return {
         "starting_capital": eq["starting_capital"],
         "account_value_realized": eq["account_value_realized"],
-        "account_value_mtm": round(eq["account_value_realized"] + open_pnl, 2),
+        "account_value_mtm": None if pending else round(eq["account_value_realized"] + open_pnl, 2),
         "open_pnl": open_pnl,
         "open_count": len(open_trades),
         "deployed_capital": exp["deployed_capital"],
@@ -532,6 +533,8 @@ def per_strategy_stats(trades: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         status = str(t.get("status") or "").upper()
         if status == "OPEN":
             g["open_count"] += 1
+            if t.get("settlement") and t.get("unrealized_pnl") is None:
+                g["settlement_pending"] = True
             g["open_mtm"] += _f(t.get("unrealized_pnl"))
         elif status == "CLOSED":
             pnl = _f(t.get("realized_pnl"))
@@ -569,7 +572,7 @@ def per_strategy_stats(trades: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             "closed_trades": g["closed_trades"],
             "total_charges": round(g["total_charges"], 2),
             "open_count": g["open_count"],
-            "open_mtm": round(g["open_mtm"], 2),
+            "open_mtm": None if g.get("settlement_pending") else round(g["open_mtm"], 2),
             "win_rate": round(g["_wins"] / decided * 100, 1) if decided else None,
             "profit_factor": round(g["_gw"] / g["_gl"], 2) if g["_gl"] > 0 else None,
             "expectancy": round(net / g["closed_trades"], 2) if g["closed_trades"] else None,

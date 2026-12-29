@@ -1,5 +1,6 @@
 import { memo, useLayoutEffect, useSyncExternalStore } from "react";
 import { toast } from "sonner";
+import { isExpirySettlement } from "../../lib/exitReason";
 import { chance, createJournal, journalEmpty, journalStatuses, journalTime, setupLabel, validMs } from "../../lib/optionSignalJournal";
 import { amountText, priceText, readable } from "./chartPresentation";
 import { CurrentContext, PaperComparison, PlanContext, PlanDerivatives, SignalTiming } from "./OptionSignalContext";
@@ -107,7 +108,7 @@ const PlanDetail = memo(function PlanDetail({ plan }) {
       {plan.contract?.lot_size > 0 && <Fact label="Lot size">{plan.contract.lot_size}</Fact>}
       {Number.isInteger(plan.features?.dte) && plan.features.dte >= 0 && <Fact label="Days to expiry">{plan.features.dte}</Fact>}
       {filled && <Fact label="Shadow fill">{premium(plan.fill_price)} · {journalTime(plan.filled_ms, true)}</Fact>}
-      {closed && <Fact label="Sell to exit">{premium(plan.exit_price)} · {journalTime(plan.exit_ms, true)}</Fact>}
+      {closed && <Fact label={isExpirySettlement(plan) ? "Cash settlement" : "Sell to exit"}>{premium(plan.exit_price)} · {journalTime(plan.exit_ms, true)}</Fact>}
       {closed && <Fact label="Net outcome">{amountText(plan.net_rupees)}</Fact>}
     </dl>
     <PlanContext plan={plan} />

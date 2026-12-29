@@ -120,6 +120,8 @@ async def paper_account_analytics():
         lp = live_by_id.get(r.get("id"))
         if lp is not None:
             r["unrealized_pnl"] = lp["unrealized_pnl"]
+            if lp.get("settlement"):
+                r["settlement"] = lp["settlement"]
     out = paper_analytics.build_account_analytics(closed, open_rows, starting_capital=starting)
     return serialize_doc(paper_analytics.json_safe_floats(out))
 
@@ -130,7 +132,7 @@ async def paper_strategy_stats():
     rows = await db.paper_trades.find(
         {}, {"_id": 0, "strategy_id": 1, "deployment_id": 1, "status": 1,
              "realized_pnl": 1, "unrealized_pnl": 1, "created_at": 1, "closed_at": 1,
-             "exit_reason": 1, "risk_amount": 1, "total_charges": 1},
+             "exit_reason": 1, "risk_amount": 1, "total_charges": 1, "settlement": 1},
     ).to_list(length=100000)
     dep_ids = sorted({str(r.get("deployment_id")) for r in rows if r.get("deployment_id")})
     # ONE batched read of the FULL docs. The drift loop below used to re-fetch each
@@ -622,6 +624,10 @@ def _require_open(trade: Dict[str, Any]) -> None:
     """Manual mark/close act on OPEN trades only — block a late write that would
     clobber an auto-close / square-off (the auto-marker is already OPEN-guarded;
     these routes were not)."""
+    from app.paper_settlement import expired_reference
+    from app.settlement import now_ms
+    if expired_reference(trade, now_ms()):
+        raise HTTPException(409, "Expired index option. Only official cash settlement can close it.")
     status = str(trade.get("status") or "").upper()
     if status != "OPEN":
         raise HTTPException(409, f"Trade is {status or 'unknown'}, not OPEN — refresh; only open trades can be marked or closed.")

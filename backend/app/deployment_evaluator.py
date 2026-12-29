@@ -1207,6 +1207,7 @@ async def evaluate_active_deployments(
             elif auto_paper_enabled(deployment):
                 r["auto_paper"] = await auto_paper_trade_for_signal(
                     db, deployment, sig, latest_tick_lookup=latest_tick_lookup,
+                    now_utc=now_utc,  # Injected replay clock only. Live rechecks the actual time.
                 )
         except Exception as exc:
             log.exception("sink hook failed for signal %s", r.get("signal_id"))

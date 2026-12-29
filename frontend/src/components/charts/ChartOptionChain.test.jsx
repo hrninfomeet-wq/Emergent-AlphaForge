@@ -21,6 +21,39 @@ test("renders missing distinct from zero and identifies vendor IV and previous O
   await render(); expect(container.textContent).toContain("0.00"); expect(container.textContent).toContain("12.50"); expect(container.textContent).toContain("IV (vendor)"); expect(container.textContent).toContain("to vendor previous");
   expect(container.textContent).toContain("Received"); expect(container.textContent).toContain("exchange quote time unavailable"); expect(container.querySelector("tr.is-atm")).not.toBeNull(); expect(container.querySelectorAll("td")[1].textContent).toBe("—");
 });
+test("cash exercise, spot and LTP stay distinct across publication and expiry switches", async () => {
+  const expiry = "2026-12-29", cutoff = Date.parse(expiry + "T15:30:00+05:30");
+  Object.assign(state, { expiry, expiries: [expiry, "2027-01-05"] });
+  const settlement = { symbol: "NIFTY", segment: "NSE_FO", expiry, status: "indicative", cts_vwap: 25177.65,
+    available_at_ms: cutoff + 1000, cutoff_ms: cutoff, trading_closed: true };
+  Object.assign(state.data, { settlement, as_of_ms: cutoff + 1000, spot: 25274.85, rows: [
+    { strike: 25100, ce: { ...leg, ltp: 82.05, settlement_value: 77.65 }, pe: { ...leg, settlement_value: 0 } },
+    { strike: 25200, ce: leg, pe: leg },
+  ] });
+  await render();
+  expect(container.textContent).toContain("25,274.85");
+  expect(container.textContent).toContain("25,177.65");
+  expect(container.textContent).toContain("Indicative");
+  expect(container.textContent).not.toContain("Settled ₹");
+  expect(find("Load 25100 CE chart at price").textContent).toBe("82.05");
+  expect(find("Load 25200 CE chart").closest("td").classList.contains("is-itm")).toBe(true);
+  settlement.status = "final";
+  await render();
+  expect(container.textContent).toContain("Final settlement");
+  expect(container.textContent).toContain("Settled ₹77.65");
+  expect(container.textContent).toContain("Settled ₹0.00");
+  expect(find("Load 25100 CE chart at price").textContent).toBe("82.05");
+  expect(find("Load 25200 PE chart").closest("td").classList.contains("is-itm")).toBe(true);
+  state.data.as_of_ms = cutoff;
+  await render();
+  expect(container.textContent).toContain("Unavailable");
+  expect(container.textContent).not.toContain("25,177.65");
+  state.expiry = "2027-01-05";
+  state.data.as_of_ms = cutoff + 2000;
+  await render();
+  expect(container.textContent).not.toContain("CTS VWAP");
+  expect(container.textContent).not.toContain("Settled ₹");
+});
 test("price and explicit Chart action only hand canonical metadata back and close", async () => {
   await render(); await act(async () => find("Load 25000 CE chart at price").click()); expect(onSelect).toHaveBeenCalledWith(leg.instrument); expect(onClose).toHaveBeenCalledTimes(1);
   await act(async () => find("Load 25000 CE chart").click()); expect(onSelect).toHaveBeenCalledTimes(2); expect(onClose).toHaveBeenCalledTimes(2);

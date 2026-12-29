@@ -20,6 +20,7 @@ import PnlCalendar from "@/components/paper/PnlCalendar";
 import ExitReasonBreakdown from "@/components/paper/ExitReasonBreakdown";
 import TradeBlotter from "@/components/paper/TradeBlotter";
 import { exitReasonBreakdown } from "@/lib/paperAgg";
+import { pendingSettlement } from "@/lib/exitReason";
 
 /**
  * Paper Trading dashboard (route /paper, redesigned 2026-06-21).
@@ -200,7 +201,7 @@ export default function PaperTrading() {
   // every memo downstream of it (the id map, the hero overlay, per-deployment
   // aggregates) would recompute on each render for no reason.
   const livePos = useMemo(
-    () => liveStream.data || { items: [], open_mtm: 0 },
+    () => liveStream.data || { items: [] },
     [liveStream.data],
   );
 
@@ -213,15 +214,16 @@ export default function PaperTrading() {
     const add = (k, pnl) => {
       const key = k || "—";
       (m[key] = m[key] || { openCount: 0, openMtm: 0 });
-      m[key].openCount += 1; m[key].openMtm += Number(pnl || 0);
+      m[key].openCount += 1;
+      m[key].openMtm = m[key].openMtm == null || pnl == null ? null : m[key].openMtm + Number(pnl);
     };
     const live = livePos.items || [];
     if (live.length && live.some((p) => p.deployment_id != null)) {
-      for (const p of live) add(p.deployment_id, p.unrealized_pnl);
+      for (const p of live) add(p.deployment_id, pendingSettlement(p) ? null : p.unrealized_pnl);
       return m;
     }
     for (const t of statsRows) {
-      if (String(t.status || "").toUpperCase() === "OPEN") add(t.deployment_id, t.unrealized_pnl);
+      if (String(t.status || "").toUpperCase() === "OPEN") add(t.deployment_id, pendingSettlement(t) ? null : t.unrealized_pnl);
     }
     return m;
   }, [statsRows, livePos]);
@@ -249,10 +251,13 @@ export default function PaperTrading() {
   // left alone — they are closed-trade facts and must not be re-marked.
   const analyticsLive = useMemo(() => {
     if (!analytics) return analytics;
+    if (livePos.open_mtm === null || livePos.items?.some(pendingSettlement)) {
+      return { ...analytics, open_pnl: null, account_value_mtm: null };
+    }
     const streamed = Number(livePos.open_mtm);
     if (!Number.isFinite(streamed)) return analytics;
     const polled = Number(analytics.open_pnl || 0);
-    const mtm = Number(analytics.account_value_mtm);
+    const mtm = analytics.account_value_mtm == null ? null : Number(analytics.account_value_mtm);
     return {
       ...analytics,
       open_pnl: streamed,
@@ -267,6 +272,7 @@ export default function PaperTrading() {
   const livePosHealth = useMemo(() => {
     const live = livePos.items || [];
     const via = liveStream.source === "stream" ? "tick" : "2s poll";
+    if (live.some(pendingSettlement)) return { live: false, label: "Settlement pending" };
     if (live.length === 0) return { live: false, label: "Estimated / stale" };
     const allStale = live.every((p) => p.live_stale);
     if (allStale) return { live: false, label: "Estimated / stale" };
@@ -424,7 +430,7 @@ export default function PaperTrading() {
   const closeAllOpen = async () => {
     if (openCount === 0) { toast.info("No open trades to close."); return; }
     const offHours = (livePos.items || []).length === 0; // no live marks → estimated fills
-    const warn = offHours ? "\n\nMarket looks closed — open positions will close at an ESTIMATED price (last mark/entry), not a live fill." : "";
+    const warn = offHours ? "\n\nOff-hours paper exits may use estimates. Expired index options require final settlement." : "";
     if (!window.confirm(`Close all ${openCount} open trade(s)?${warn}`)) return;
     setBusy(true);
     try {
@@ -486,7 +492,7 @@ export default function PaperTrading() {
   const doStop = async (dep) => {
     const oc = perDeployOpen[dep.id]?.openCount || 0;
     const offHours = (livePos.items || []).length === 0;
-    const warn = (oc > 0 && offHours) ? "\n\nMarket looks closed — its open position(s) will close at an ESTIMATED price." : "";
+    const warn = (oc > 0 && offHours) ? "\n\nOff-hours paper exits may use estimates. Expired index options require final settlement." : "";
     if (!window.confirm(`Stop "${dep.name || dep.id}"? This squares off its ${oc} open position(s) and pauses it (no new entries until Resume).${warn}`)) return;
     setBusy(true);
     try { const r = await api.stopDeployment(dep.id); toast.success(`Stopped "${dep.name || dep.id}" · squared off ${r.squared_off_count ?? 0}`); await refreshAll(); }
@@ -495,7 +501,7 @@ export default function PaperTrading() {
   };
   const doStopAll = async () => {
     const offHours = (livePos.items || []).length === 0;
-    const warn = offHours ? "\n\nMarket looks closed — open positions will close at an ESTIMATED price." : "";
+    const warn = offHours ? "\n\nOff-hours paper exits may use estimates. Expired index options require final settlement." : "";
     if (!window.confirm(`Stop ALL paper trading? Closes paper positions and pauses paper/signal-only strategies. Live deployments are unaffected.${warn}`)) return;
     setBusy(true);
     try {
@@ -687,7 +693,7 @@ export default function PaperTrading() {
       </div>
 
       <div className="text-[10px] text-dimmer px-1">
-        Paper trades are simulated on real streamed prices — no broker orders. Entries/exits are option premium (₹), never the spot index; lot size comes from the contract. OPEN trades are never deletable. Times are IST. The P&amp;L calendar covers up to {STATS_CAP} trades for the current filter.
+        Paper trades simulate orders at option premiums in ₹. Expiry settlement shows the cash payout per unit when the final value is available. Lot size comes from the contract. OPEN trades are never deletable. Times are IST. The P&amp;L calendar covers up to {STATS_CAP} trades for the current filter.
       </div>
     </div>
   );

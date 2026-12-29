@@ -7,6 +7,11 @@ export const INDEX_SHORTCUTS = [
   { instrument_key: "BSE_INDEX|SENSEX", symbol: "SENSEX", name: "SENSEX", exchange: "BSE", segment: "BSE_INDEX", kind: "index", volume_available: false, warehouse_symbol: "SENSEX" },
 ];
 
+export function ctsSymbol(instrument, timeframe) {
+  if (instrument?.kind !== "index" || !TIMEFRAMES.includes(timeframe) || ["1d", "1w"].includes(timeframe)) return null;
+  return INDEX_SHORTCUTS.find(row => row.instrument_key === instrument.instrument_key)?.symbol || null;
+}
+
 export const finiteValue = (value) => (typeof value === "number" || (typeof value === "string" && value.trim() !== "")) && Number.isFinite(Number(value));
 export const priceText = (value) => finiteValue(value)
   ? Number(value).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "Unknown";

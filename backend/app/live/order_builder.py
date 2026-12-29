@@ -323,6 +323,7 @@ def build_intent(
         prctyp=prctyp,
         exch=resolved["exch"],
         tsym=resolved["tsym"],
+        index_expiry=contract.get("expiry_date"),
         qty=qty,
         prc=prc,
         prd=prd,
@@ -642,6 +643,7 @@ def validate_and_build(
             prctyp=prctyp,
             exch=exch,
             tsym=tsym,
+            index_expiry=contract.get("expiry_date"),
             qty=child_qty,
             prc=prc,
             prd=prd,            # PINNED from the validated product — never defaulted

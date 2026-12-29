@@ -15,6 +15,7 @@ from app.live_friction import fill_premium
 from app.portfolio import SizingConfig, size_position, build_rupee_equity_curve
 from app.market_context import build_trade_context
 from app.dte import compute_dte
+from app.session_spec import CAS_REVISED_ISO, index_contract_closed, last_index_bar_ts
 from app.exit_controls import (ExitControlsConfig, effective_premium_stop,
                                stop_fill_price, EXIT_TRAIL_STOP, EXIT_BREAKEVEN_STOP,
                                DailyCapsConfig, daily_governor_decision, SKIPPED_STATUS)
@@ -73,7 +74,7 @@ def _candle_at_or_before(rows: pd.DataFrame, target_ts: int, max_age_ms: int) ->
         pd.to_numeric(rows["bar_end_ts"], errors="coerce").fillna(rows["ts"] + 60_000)
         if "bar_end_ts" in rows.columns else rows["ts"] + 60_000
     )
-    eligible = rows[(bar_ends <= decision_ts) & ((decision_ts - bar_ends) <= max_age_ms)]
+    eligible = rows[(rows["ts"] <= target_ts) & (bar_ends <= decision_ts) & ((decision_ts - bar_ends) <= max_age_ms)]
     if eligible.empty:
         return None
     return eligible.assign(_bar_end=bar_ends.loc[eligible.index]).sort_values(
@@ -92,14 +93,17 @@ def _has_candle_at_or_before(sorted_ts: List[int], target_ts: int, max_age_ms: i
 
 
 def preflight_trade_pairs(sorted_ts: List[int], entry_ts: int, exit_ts: int,
-                          entry_age_ms: int, exit_age_ms: int) -> bool:
+                          entry_age_ms: int, exit_age_ms: int, *,
+                          index_expiry: Optional[str] = None) -> bool:
     """A spot trade pairs only if BOTH its entry and its exit have an option
     candle at-or-before within the respective max-age window — the same two
     gates simulate_paired_option_trades enforces. Checking only the entry side
     (the pre-2026-07-05 bug) overstated preflight coverage: illiquid strikes
     with an entry print but an exit-side gap were counted as would-pair, then
     silently dropped as MISSING_EXIT_CANDLE in the real run."""
-    return (_has_candle_at_or_before(sorted_ts, entry_ts, entry_age_ms)
+    return (not index_contract_closed(entry_ts + 60_000, index_expiry)
+            and not index_contract_closed(exit_ts + 60_000, index_expiry)
+            and _has_candle_at_or_before(sorted_ts, entry_ts, entry_age_ms)
             and _has_candle_at_or_before(sorted_ts, exit_ts, exit_age_ms))
 
 
@@ -741,6 +745,9 @@ def simulate_paired_option_trades(
                 paired_trades.append({**base, "status": SKIPPED_STATUS, "skip_reason": decision["reason"]})
                 continue
 
+        if selected and entry_date_iso and entry_date_iso >= CAS_REVISED_ISO and not selected.get("expiry_date"):
+            # Undated legacy fixtures cannot establish a revised trading cutoff.
+            selected = None
         if not selected:
             coverage["missing_contract"] += 1
             miss = ("no_expiry_resolved (no upcoming expiry on/after the trade date in contract metadata)"
@@ -757,13 +764,20 @@ def simulate_paired_option_trades(
                 rows = candles_by_key.get(canonical_instrument_key(instrument_key), pd.DataFrame())
         else:
             rows = pd.DataFrame()
-        entry = _candle_at_or_before(rows, int(spot_trade.get("entry_ts", 0)), entry_max_age_ms)
+        # The spot bar's *end* is the decision. An age-tolerant lookup of a
+        # pre-close premium cannot make a closed contract executable again.
+        expiry = selected.get("expiry_date")
+        entry_ts = int(spot_trade.get("entry_ts", 0))
+        entry_closed = index_contract_closed(entry_ts + 60_000, expiry)
+        entry = None if entry_closed else _candle_at_or_before(rows, entry_ts, entry_max_age_ms)
         if not entry:
             coverage["missing_entry_candle"] += 1
             # Distinguish "contract has zero candles in the loaded set" from
             # "candles exist but none near the entry minute" so the UI can guide
             # the user (fetch the strike vs. widen the entry age window).
-            if rows.empty:
+            if entry_closed:
+                miss_reason = "contract_closed_at_entry (the index option had stopped trading by the decision)"
+            elif rows.empty:
                 miss_reason = "no_candles_for_strike (this strike/expiry was never fetched into options_1m)"
             else:
                 miss_reason = "no_candle_near_entry (candles exist for the strike but none within the entry age window)"
@@ -774,15 +788,14 @@ def simulate_paired_option_trades(
             })
             continue
         exit_ts = int(spot_trade.get("exit_ts") or spot_trade.get("entry_ts") or 0)
-        exit_candle = _candle_at_or_before(rows, exit_ts, exit_max_age_ms)
-        if not exit_candle:
-            coverage["missing_exit_candle"] += 1
-            paired_trades.append({
-                **base, **_contract_fields(selected),
-                "status": "MISSING_EXIT_CANDLE",
-                "miss_reason": "no_candle_near_exit (candles exist for the strike but none within the exit age window)",
-            })
-            continue
+        exit_closed = index_contract_closed(exit_ts + 60_000, expiry)
+        exit_candle = None if exit_closed else _candle_at_or_before(rows, exit_ts, exit_max_age_ms)
+        backstop_ts = int(exit_candle["ts"]) if exit_candle else None
+        if exit_closed and use_option_levels:
+            # A resting stop or target may have triggered in the last minute.
+            # Its absence gives us no permission to invent a sale at the close.
+            day = min(_ist_session_date(exit_ts) or expiry, expiry)
+            backstop_ts = last_index_bar_ts(day, expiry)
 
         raw_entry_price = float(entry["close"])
         # Apply entry friction first so option target/stop levels are measured
@@ -806,7 +819,7 @@ def simulate_paired_option_trades(
         # spot exit as a backstop.
         option_exit_reason = "SPOT_EXIT"
         option_levels = {"target_level": None, "stop_level": None}
-        if use_option_levels:
+        if use_option_levels and backstop_ts is not None:
             option_levels = _resolve_option_levels(
                 entry_price,
                 target_pts=option_target_pts,
@@ -816,8 +829,8 @@ def simulate_paired_option_trades(
             )
             walk = _walk_option_exit(
                 rows,
-                entry_ts=int(entry["ts"]),
-                backstop_ts=int(exit_candle["ts"]),
+                entry_ts=entry_ts if exit_closed else int(entry["ts"]),
+                backstop_ts=backstop_ts,
                 entry_price=entry_price,
                 target_level=option_levels["target_level"],
                 stop_level=option_levels["stop_level"],
@@ -826,9 +839,22 @@ def simulate_paired_option_trades(
             raw_exit_price = float(walk["exit_price"])
             exit_candle_ts = int(walk["exit_ts"])
             option_exit_reason = walk["exit_reason"]
-        else:
+        elif exit_candle:
             raw_exit_price = float(exit_candle["close"])
             exit_candle_ts = int(exit_candle["ts"])
+
+        if not exit_candle and option_exit_reason in ("SPOT_EXIT", "OPTION_SIGNAL_EXIT"):
+            coverage["missing_exit_candle"] += 1
+            paired_trades.append({
+                **base, **_contract_fields(selected),
+                "status": "MISSING_EXIT_CANDLE",
+                "miss_reason": (
+                    "contract_closed_at_exit (no executable exit before cutoff, no settlement assumed)"
+                    if exit_closed else
+                    "no_candle_near_exit (candles exist for the strike but none within the exit age window)"
+                ),
+            })
+            continue
 
         # Apply exit slippage. Selling exit receives LESS than mid. Same shared
         # fill model as the entry (and the live close path).
@@ -881,7 +907,7 @@ def simulate_paired_option_trades(
             "option_entry_ts": int(entry["ts"]),
             "option_entry_decision_ts": int(spot_trade.get("entry_ts", 0)) + 60_000,
             "option_exit_ts": exit_candle_ts,
-            "option_exit_decision_ts": int(exit_ts) + 60_000,
+            "option_exit_decision_ts": (exit_candle_ts if exit_closed else exit_ts) + 60_000,
             "raw_entry_option_price": round(raw_entry_price, 3),
             "raw_exit_option_price": round(raw_exit_price, 3),
             "entry_option_price": round(entry_price, 3),

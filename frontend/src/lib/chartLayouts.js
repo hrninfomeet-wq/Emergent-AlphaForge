@@ -29,13 +29,14 @@ const configsValid = configs => saveIndicatorSettings({ setItem() {} }, configs)
 const backgroundChoices = Object.keys(CHART_BACKGROUNDS);
 
 function normalizeTile(tile) {
-  const { chartBackground, drawingToolsVisible, warningsHidden, ...settings } = tile;
+  const { chartBackground, drawingToolsVisible, warningsHidden, showCtsVwap, ...settings } = tile;
   return {
     ...settings,
     analysis: normalizeAnalysisSettings(settings.analysis),
     ...(backgroundChoices.includes(chartBackground) ? { chartBackground } : {}),
     ...(typeof drawingToolsVisible === 'boolean' ? { drawingToolsVisible } : {}),
     ...(warningsHidden === true ? { warningsHidden } : {}),
+    ...(showCtsVwap === true ? { showCtsVwap } : {}),
   };
 }
 

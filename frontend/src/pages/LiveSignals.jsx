@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { LegSettlement, settlementFor, SettlementQuote } from "@/components/ExpirySettlement";
 import { fmtNum } from "@/lib/fmt";
 import { formatLastEvaluated } from "@/lib/lastEvaluated";
 import { pauseReasonView } from "@/lib/deploymentState";
@@ -57,11 +58,8 @@ const istNowClock = () =>
 const MARKET_PHASE = {
   open: { label: "Market open", cls: "border-emerald-500/40 text-emerald-300" },
   pre_open: { label: "Pre-open", cls: "border-amber-500/40 text-warning" },
-  // From 2026-08-03: cash settles by auction 15:15–15:35 while F&O runs to 15:40.
-  // Amber, not green — during the auction the index is frozen, so any spot-derived
-  // reading on this page is stale until the close prints.
-  cas: { label: "Closing auction — index frozen", cls: "border-amber-500/40 text-warning" },
-  derivatives_only: { label: "F&O only — cash settled", cls: "border-amber-500/40 text-warning" },
+  cas: { label: "Cash closing auction", cls: "border-amber-500/40 text-warning" },
+  derivatives_only: { label: "F&O only", cls: "border-amber-500/40 text-warning" },
   closed: { label: "Market closed", cls: "border-line text-dimmer" },
   weekend: { label: "Weekend — closed", cls: "border-line text-dimmer" },
   holiday: { label: "Holiday — closed", cls: "border-line text-dimmer" },
@@ -165,7 +163,8 @@ export default function LiveSignals() {
 
   const items = overview?.items || [];
   const totals = overview?.totals || {};
-  const todayMtm = Number(totals.realized_today || 0) + Number(totals.open_unrealized || 0);
+  const todayMtm = totals.open_unrealized == null && totals.open_trades ? null
+    : Number(totals.realized_today || 0) + Number(totals.open_unrealized || 0);
 
   if (loading) {
     return <div className="h-96 rounded-lg border border-line bg-bg-1 animate-pulse" data-testid="deployments-page" />;
@@ -181,18 +180,19 @@ export default function LiveSignals() {
           <span className="text-[11px] text-dimmer">{items.length} deployed</span>
         </div>
         {(() => {
-          const phase = overview?.market_status?.phase;
+          const session = overview?.market_status;
+          const phase = session?.phase;
+          const revised = session?.now_ist?.slice(0, 10) >= "2026-12-07";
           const m = MARKET_PHASE[phase] || { label: "—", cls: "border-line text-dimmer" };
           return (
             <div className="flex items-center gap-2" data-testid="market-status">
               <span
                 className={`text-[10px] px-1.5 py-0.5 rounded border font-mono ${m.cls}`}
-                title={
-                  "Holiday-aware NSE session status. Cash 09:15–15:15 then closing auction to 15:35; "
-                  + `equity derivatives to ${overview?.market_status?.derivatives_close_ist || "15:40"} IST`
-                }
+                title={session?.derivatives_close_ist
+                  ? `Equity derivatives close at ${session.derivatives_close_ist} IST.${revised ? " Expiring index contracts close at 15:30 IST." : ""}`
+                  : "Waiting for the exchange session calendar"}
               >
-                {m.label}
+                {m.label}{revised && ["cas", "derivatives_only"].includes(phase) && " · Expiring index closed"}
               </span>
               <span className="text-[11px] font-mono text-dim tabular-nums" title="Current IST time">{nowIst} IST</span>
             </div>
@@ -301,7 +301,8 @@ function DeploymentCard({ item, busy, onPause, onResume, onRepin, onEvaluate, on
   const pauseView = pauseReasonView(d);
   const notes = openNotes(t, d.mode);
   const isDriftPaused = paused && d.drift_reason === "strategy_source_drift";
-  const mtm = Number(t.realized_pnl || 0) + Number(t.open_unrealized || 0);
+  const mtm = t.open_unrealized == null && t.open_trades ? null
+    : Number(t.realized_pnl || 0) + Number(t.open_unrealized || 0);
   const lastEval = formatLastEvaluated(item.last_evaluated_ts);
   return (
     <div className="rounded-lg border border-line bg-bg-1 p-3 space-y-2" data-testid="deployment-card">
@@ -1323,7 +1324,7 @@ function DeployWizard({ presets, strategies, backtestRuns = [], initialPreset, i
                 DTE {form.dte_filter.length ? form.dte_filter.join(",") : "all"} · {form.mode === "paper" && form.lots_override !== "" ? `${form.lots_override} lot(s) override` : sizingSummary}
                 {form.mode === "paper" && form.capital_amount !== "" ? ` · capital ₹${fmtNum(Number(form.capital_amount), 0)} (${form.capital_basis})` : ""}.
                 Evaluation runs every market minute (09:15–15:30 IST, signal window {form.trade_window_start || "09:25"}–{form.trade_window_end || "14:50"}); square-off 15:00 IST.
-                The signal window closes well before the 15:15 closing auction, so a frozen index never produces an entry.
+                Expiring index contracts stop trading at 15:30 IST on regular sessions.
               </div>
             </>
           )}
@@ -1470,7 +1471,7 @@ function OptionChainSnapshot({ underlyings }) {
       <div className="px-3 py-2 border-b border-line flex items-center gap-2">
         <Layers className="w-4 h-4 text-info" />
         <div className="text-xs font-semibold uppercase tracking-wider text-dim">Option Chain · ATM±3</div>
-        <span className="text-[11px] text-dimmer">live LTP from the read-only stream</span>
+        <span className="text-[11px] text-dimmer">Last trades from the read-only stream</span>
         <div className="ml-auto flex items-center gap-1.5">
           <Button variant="ghost" size="sm" onClick={load} className="h-6 text-[11px]" data-testid="option-chain-refresh">
             <RefreshCw className="w-3 h-3 mr-1" /> Refresh
@@ -1509,13 +1510,15 @@ function ChainTable({ detail, priceMap }) {
   }
   const strikes = [...byStrike.keys()].sort((a, b) => a - b);
   const atm = detail.atm;
+  const settlement = settlementFor(detail.settlement, detail.underlying, detail.expiry_date);
   const px = (c) => (c && priceMap[c.instrument_key] != null ? fmtNum(priceMap[c.instrument_key]) : "—");
   return (
     <div className="rounded-md border border-line bg-bg-2 overflow-hidden" data-testid="option-chain-table">
-      <div className="px-2 py-1.5 border-b border-line flex items-baseline gap-2">
+      <div className="px-2 py-1.5 border-b border-line flex flex-wrap items-baseline gap-2 text-[11px]">
         <span className="text-xs font-semibold">{detail.underlying}</span>
         <span className="text-[11px] font-mono text-dimmer">spot {detail.spot_price != null ? fmtNum(detail.spot_price) : "—"}</span>
         <span className="text-[10px] text-dimmer ml-auto">exp {detail.expiry_date || "—"}</span>
+        <SettlementQuote value={settlement} />
       </div>
       <table className="w-full text-[11px]">
         <thead className="text-dimmer">
@@ -1531,9 +1534,11 @@ function ChainTable({ detail, priceMap }) {
             const isAtm = atm != null && Number(k) === Number(atm);
             return (
               <tr key={k} className={`border-t border-line ${isAtm ? "bg-info/10" : ""}`} data-testid="option-chain-row">
-                <td className="p-1 text-right font-mono text-emerald-300">{px(row.ce)}</td>
+                <td className="p-1 text-right font-mono text-emerald-300">{px(row.ce)}
+                  <LegSettlement settlement={settlement} value={row.ce?.settlement_value} /></td>
                 <td className={`p-1 text-center font-mono ${isAtm ? "text-info font-semibold" : "text-dim"}`}>{fmtNum(k, 0)}{isAtm ? " ·ATM" : ""}</td>
-                <td className="p-1 text-left font-mono text-rose-300">{px(row.pe)}</td>
+                <td className="p-1 text-left font-mono text-rose-300">{px(row.pe)}
+                  <LegSettlement settlement={settlement} value={row.pe?.settlement_value} /></td>
               </tr>
             );
           })}

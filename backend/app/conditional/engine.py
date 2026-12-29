@@ -11,6 +11,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal, ROUND_FLOOR
 
+from app.session_spec import index_contract_closed
 from .models import normalize_spec
 from .rules import (IST, arm_condition_ok, deadline, entry_ready, evaluate_exit,
                     exit_state, price_limit, resolve_contract, split_quantity, time_today)
@@ -27,6 +28,10 @@ def fresh(tick, now, seconds):
         return math.isfinite(p) and p > 0 and math.isfinite(ts) and 0 <= now - ts <= seconds
     except (KeyError, TypeError, ValueError):
         return False
+
+
+def contract_closed(spec, now):
+    return index_contract_closed(int(now * 1000), spec.get("expiry"))
 
 
 def market_open(now):
@@ -157,6 +162,8 @@ class ConditionalEngine:
         field = p.get('field')
         if field not in ('limit_price', 'trigger_price', 'stop_price', 'target_price', 'cancel'):
             raise ValueError('Unsupported chart action')
+        if field != "cancel" and contract_closed(doc["spec"], self.now()):
+            raise ValueError("Index contract closed for trading")
         if field == 'cancel':
             doc['cancel_requested'] = True
         else:
@@ -242,9 +249,10 @@ class ConditionalEngine:
     async def preview(self, payload):
         spec = normalize_spec(payload, self.max_lots)
         now = self.now()
-        if not self.session_open(now):
+        if not self.session_open(now) or contract_closed(spec, now):
             raise ValueError('Arming is available during the exchange trading session only')
-        if not self.session_open(time_today(spec['exits']['square_off'], now)):
+        square_at = time_today(spec['exits']['square_off'], now)
+        if not self.session_open(square_at) or contract_closed(spec, square_at):
             raise ValueError('Forced square-off must fall inside the exchange trading session')
         control = await self.store.control(spec['mode'])
         if control['blocked']:
@@ -313,7 +321,7 @@ class ConditionalEngine:
         now, spec = self.now(), doc['spec']
         if now >= doc['preview_until']:
             raise ValueError('Preview expired; prepare a new summary')
-        if not self.session_open(now):
+        if not self.session_open(now) or contract_closed(spec, now):
             raise ValueError('Market is closed')
         if doc['mode'] == 'live':
             if confirm_live is not True:
@@ -372,6 +380,8 @@ class ConditionalEngine:
                 and current and not current.get('cancel_requested'))
 
     async def _dispatch(self, doc, *, kind, qty, premium, limit=None, trigger=None):
+        if contract_closed(doc["spec"], self.now()):
+            return
         if kind == 'entry' and self.recovery_only:
             return
         if kind == 'entry' and not await self._allowed(doc):
@@ -418,6 +428,10 @@ class ConditionalEngine:
         if kind == 'entry' and not await self._allowed(doc):
             action['status'] = 'CANCELED'
             action['reason'] = 'latch_before_transmit'
+            await self._save(doc)
+            return
+        if contract_closed(spec, self.now()):
+            action.update(status="CANCELED", reason="contract_closed_before_transmit")
             await self._save(doc)
             return
         try:
@@ -530,7 +544,7 @@ class ConditionalEngine:
                 return await self._terminal(doc, 'CANCELED', 'kill_or_cancel')
             if now >= doc['deadline']:
                 return await self._terminal(doc, 'EXPIRED', 'validity_elapsed')
-            if not self.session_open(now):
+            if not self.session_open(now) or contract_closed(spec, now):
                 return await self._terminal(doc, 'EXPIRED', 'session_closed')
             replay = getattr(self.market, 'entry_snapshots', None)
             snapshots = (await replay(spec, doc['reference']['contract'], doc.get('previous_spot_ts', 0))
@@ -583,13 +597,14 @@ class ConditionalEngine:
             snap = {}
             alert(doc, f'Market feed unavailable: {exc}', now)
         tick = snap.get('execution')
-        tick_fresh = fresh(tick, now, spec['stale_seconds'])
+        closed = contract_closed(spec, self.now())
+        tick_fresh = not closed and fresh(tick, now, spec['stale_seconds'])
         premium = tick['price'] if tick_fresh else None
         if premium is not None:
             doc['last_premium'], doc['last_tick_at'] = premium, tick['ts']
         # Broker reads are required even during feed loss and after restarts.
         await self._observe(doc, premium)
-        if doc.get('pending_chart_change'):
+        if doc.get('pending_chart_change') and not closed:
             await self._chart_amend(doc)
         if self.recovery_only:
             await self._cancel_actions(doc, {'entry'})
@@ -607,6 +622,26 @@ class ConditionalEngine:
             doc['status'] = 'NEEDS_ATTENTION'
             if bought and spec['failsafe'] == 'flatten':
                 doc['exit_reason'] = doc.get('exit_reason') or 'reconciliation_failure'
+            return await self._save(doc)
+        if closed or contract_closed(spec, self.now()):
+            # Reconcile actual fills. A stale last premium must never create
+            # a paper fill or a new live attempt while this contract is closed.
+            if doc["mode"] == "paper":
+                await self._cancel_actions(doc, {"entry", "stop", "exit"})
+            if any(a["status"] not in FINAL_ACTION for a in doc["actions"]):
+                return
+            if not residual:
+                return await self._terminal(doc, "CLOSED" if bought else "EXPIRED", "contract_closed")
+            from app.settlement import book, settlement_value
+            ref = book.reference(spec["underlying"], spec["expiry"], int(self.now() * 1000))
+            doc["settlement"] = ref
+            cash = settlement_value(ref, doc["contract"]["strike"], spec["option_type"])
+            if doc["mode"] == "paper" and cash is not None:
+                doc.update(settled_quantity=residual, settlement_value=cash,
+                           settlement_pnl=round((cash - vwap) * residual, 2))
+                return await self._terminal(doc, "CLOSED", "expiry_settlement")
+            doc["status"] = "NEEDS_ATTENTION"
+            alert(doc, "Contract closed. Awaiting settlement or broker reconciliation.", self.now())
             return await self._save(doc)
         if bought:
             try:

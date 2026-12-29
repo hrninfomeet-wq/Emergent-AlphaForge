@@ -84,6 +84,9 @@ async def ensure_indexes() -> None:
         [("underlying", 1), ("date", 1), ("expiry", 1), ("side", 1), ("strike", 1)],
         unique=True,
     )
+    await db.index_settlements.create_index(
+        [("symbol", 1), ("expiry", 1), ("status", 1), ("provider_ms", 1)], unique=True)
+    await db.index_settlements.create_index([("symbol", 1), ("available_at_ms", -1)])
     await db.ticks.create_index([("session_id", 1), ("ts", 1)])
     await db.ticks.create_index([("instrument_key", 1), ("ts", 1)])
     await db.ticks.create_index(

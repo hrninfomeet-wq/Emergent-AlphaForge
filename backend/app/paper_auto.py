@@ -60,6 +60,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from app.instruments import INSTRUMENT_KEYS
+from app.paper_settlement import expired_reference
+from app.session_spec import CAS_REVISED_ISO, index_contract_closed
 from app.paper_trading import close_trade, mark_trade_to_market, paper_trade_from_signal, _iso_to_ms
 from app.signal_lifecycle import SignalStateError, exit_linked_signal, transition_signal
 
@@ -84,7 +86,7 @@ def _tick_market_snapshot(tick: Dict[str, Any], *, now_ms: int) -> Dict[str, Any
     age_ms = None
     if age_ref is not None:
         try:
-            age_ms = max(0, now_ms - int(age_ref))
+            age_ms = now_ms - int(age_ref)
         except (TypeError, ValueError):
             age_ms = None
     fields = (
@@ -97,7 +99,7 @@ def _tick_market_snapshot(tick: Dict[str, Any], *, now_ms: int) -> Dict[str, Any
     out = {field: tick.get(field) for field in fields if tick.get(field) is not None}
     out["age_ms"] = age_ms
     out["timestamp_verified"] = (
-        age_ms is not None and age_ms <= MARK_TICK_MAX_AGE_SECONDS * 1000
+        age_ms is not None and 0 <= age_ms <= MARK_TICK_MAX_AGE_SECONDS * 1000
     )
     out["point_in_time_surface_complete"] = bool(
         out["timestamp_verified"]
@@ -146,7 +148,7 @@ async def resolve_option_entry_quote(
     cutoff_ms = int((now - timedelta(minutes=int(max_candle_age_minutes))).timestamp() * 1000)
     cursor = (
         db.options_1m
-        .find({"instrument_key": instrument_key, "ts": {"$gte": cutoff_ms}}, {"_id": 0, "ts": 1, "close": 1})
+        .find({"instrument_key": instrument_key, "ts": {"$gte": cutoff_ms, "$lte": now_ms - 60_000}}, {"_id": 0, "ts": 1, "close": 1})
         .sort("ts", -1)
         .limit(1)
     )
@@ -608,6 +610,14 @@ async def auto_paper_trade_for_signal(
             )
         return {"created": False, "reason": "no_option_contract"}
 
+    expiry = str(contract.get("expiry_date") or "")
+    def contract_closed():
+        return expiry >= CAS_REVISED_ISO and index_contract_closed(
+            int((now_utc or _now_utc()).timestamp() * 1000), expiry)
+
+    if contract_closed():
+        return {"created": False, "reason": "index_contract_closed"}
+
     # Atomic claim BEFORE any trade-creating work — closes the race with the
     # manual approve route (and a concurrent skip/mark-blocked, whose state
     # change makes this claim fail).
@@ -619,6 +629,9 @@ async def auto_paper_trade_for_signal(
         latest_tick_lookup=latest_tick_lookup,
         now_utc=now_utc,
     )
+    if contract_closed():
+        await release_paper_trade_claim(db, signal_id)
+        return {"created": False, "reason": "index_contract_closed"}
     if entry_quote is None:
         error = ("option_entry_price_unavailable "
                  f"(no live tick or options_1m candle within {ENTRY_CANDLE_MAX_AGE_MINUTES}m for {instrument_key})")
@@ -828,7 +841,7 @@ async def mark_open_deployment_trades(
         age_ref = tick.get("received_ts") or tick.get("ts")
         if age_ref is not None:
             try:
-                if now_ms - int(age_ref) > MARK_TICK_MAX_AGE_SECONDS * 1000:
+                if not 0 <= now_ms - int(age_ref) <= MARK_TICK_MAX_AGE_SECONDS * 1000:
                     return None
             except (TypeError, ValueError):
                 pass
@@ -854,6 +867,8 @@ async def mark_open_deployment_trades(
     summaries: List[Dict[str, Any]] = []
     for trade in open_trades:
         try:
+            if expired_reference(trade, now_ms):
+                continue  # the settlement worker owns this expiry, even while awaiting the file
             option_quote = _tick_quote(str(trade.get("instrument_key") or ""))
             option_price = float(option_quote["price"]) if option_quote else None
             updated = trade

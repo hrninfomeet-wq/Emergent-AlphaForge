@@ -7,6 +7,7 @@
 // close, not End-of-day; "time_stop" is a time exit, not a price stop.
 export function classifyExitReason(raw) {
   const r = String(raw || "").toLowerCase();
+  if (r === "expiry_settlement") return { bucket: "eod", label: "Settlement" };
   if (r.includes("target")) return { bucket: "target", label: "Target achieved" };
   if (r.includes("manual")) return { bucket: "manual", label: "Manual" };
   if (r.includes("eod") || r.includes("square") || r.includes("expiry")) return { bucket: "eod", label: "End of day" };
@@ -20,7 +21,13 @@ export function classifyExitReason(raw) {
 export const EXIT_REASON_OPTIONS = [
   { value: "target", label: "Target achieved" },
   { value: "manual", label: "Manual" },
-  { value: "eod", label: "End of day" },
+  { value: "eod", label: "End of day / settlement" },
   { value: "stop", label: "Stoploss hit" },
   { value: "other", label: "Others" },
 ];
+
+export const isExpirySettlement = trade => trade?.exit_reason === "expiry_settlement" ||
+  trade?.exit_price_source === "index_settlement";
+// Open positions can receive a final reference before the journal closes.
+export const pendingSettlement = trade => trade?.status !== "CLOSED" &&
+  trade?.settlement?.trading_closed === true;

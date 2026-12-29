@@ -41,7 +41,7 @@ def cas_window_mask(df: pd.DataFrame) -> pd.Series:
     on_or_after = ist.dt.normalize() >= effective
     revised = ist.dt.normalize() >= pd.Timestamp(CAS_REVISED_ISO, tz="Asia/Kolkata")
     in_window = ((~revised & (minute >= CAS_START_MIN) & (minute < CAS_END_MIN))
-                 | (revised & (minute >= 15 * 60 + 30) & (minute < 15 * 60 + 45)))
+                 | (revised & (minute >= 15 * 60 + 30) & (minute < 15 * 60 + 40)))
     return (on_or_after & in_window).fillna(False).astype(bool)
 
 

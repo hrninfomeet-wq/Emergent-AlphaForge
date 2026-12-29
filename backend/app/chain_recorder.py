@@ -192,6 +192,10 @@ async def capture_once(
         result["reason"] = "no_expiry"
         return result
 
+    from app.session_spec import index_contract_closed
+    if not force and index_contract_closed(true_ms, expiry):
+        result["reason"] = "contract_closed"
+        return result
     try:
         payload = await fetch_fn(underlying_key, expiry)
     except Exception as exc:

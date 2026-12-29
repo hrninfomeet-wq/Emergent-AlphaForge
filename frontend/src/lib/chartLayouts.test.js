@@ -49,7 +49,7 @@ test('pane preferences round-trip independently and a malformed preference prese
   const state = defaultLayout();
   state.layout = 'two-columns';
   state.chartBackground = 'system';
-  Object.assign(state.tiles[0], { chartBackground: 'white', drawingToolsVisible: false, warningsHidden: true });
+  Object.assign(state.tiles[0], { chartBackground: 'white', drawingToolsVisible: false, warningsHidden: true, showCtsVwap: true });
   let raw;
   const storage = { getItem: () => raw, setItem: (_, value) => { raw = value; } };
 
@@ -57,7 +57,7 @@ test('pane preferences round-trip independently and a malformed preference prese
   expect(readLayout(storage).state).toEqual(state);
 
   const malformed = JSON.parse(raw);
-  Object.assign(malformed.tiles[1], { chartBackground: 'invalid', drawingToolsVisible: 'false', warningsHidden: 1 });
+  Object.assign(malformed.tiles[1], { chartBackground: 'invalid', drawingToolsVisible: 'false', warningsHidden: 1, showCtsVwap: 'true' });
   raw = JSON.stringify(malformed);
   expect(readLayout(storage)).toMatchObject({ state, writable: true });
   expect(readLayout(storage).state.tiles[1]).toEqual(state.tiles[1]);

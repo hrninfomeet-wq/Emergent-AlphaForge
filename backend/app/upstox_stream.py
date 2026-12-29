@@ -83,7 +83,7 @@ def _to_float(value: Any) -> Optional[float]:
         if math.isnan(number) or math.isinf(number):
             return None
         return number
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
@@ -191,6 +191,14 @@ def _decode_ltpc(data: bytes) -> Dict[str, Any]:
             out["ltq"] = reader.read_varint()
         elif field == 4 and wire == 1:
             out["cp"] = reader.read_double()
+        elif field == 6 and wire == 2:
+            # Upstox SDK 2.32.0 MarketDataFeedV3.proto: google.protobuf.DoubleValue.
+            # Tag 5 is the indicative auction equilibrium price, unrelated to CTS.
+            for tag, kind, value in _fields(reader.read_bytes()):
+                if tag == 1 and kind == 1:
+                    out["ctsVwap"] = value.read_double()
+                else:
+                    value.skip(kind)
         else:
             reader.skip(wire)
     return out
@@ -381,16 +389,41 @@ def _decode_segment_status_entry(data: bytes) -> tuple[Optional[str], Optional[s
     return key, value
 
 
+def _decode_status_info_entry(data: bytes) -> tuple[Optional[str], Dict[str, Any]]:
+    """MarketInfo.expiringIndexStatus is a map<string, StatusInfo>, not an enum."""
+    key = None
+    info = {}
+    for field, wire, reader in _fields(data):
+        if field == 1 and wire == 2:
+            key = reader.read_string()
+        elif field == 2 and wire == 2:
+            for tag, kind, value in _fields(reader.read_bytes()):
+                if tag == 1 and kind == 2:
+                    info["status"] = value.read_string()
+                elif tag == 2 and kind == 0:
+                    info["updatedTime"] = value.read_varint()
+                else:
+                    value.skip(kind)
+        else:
+            reader.skip(wire)
+    return key, info
+
+
 def _decode_market_info(data: bytes) -> Dict[str, Any]:
     segment_status: Dict[str, str] = {}
+    out: Dict[str, Any] = {"segmentStatus": segment_status}
     for field, wire, reader in _fields(data):
         if field == 1 and wire == 2:
             key, value = _decode_segment_status_entry(reader.read_bytes())
             if key and value:
                 segment_status[key] = value
+        elif field == 4 and wire == 2:
+            key, info = _decode_status_info_entry(reader.read_bytes())
+            if key and info:
+                out.setdefault("expiringIndexStatus", {})[key] = info
         else:
             reader.skip(wire)
-    return {"segmentStatus": segment_status}
+    return out
 
 
 def decode_market_data_feed(payload: bytes) -> Dict[str, Any]:
@@ -519,6 +552,49 @@ def _market_surface_from_feed(feed: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def _event_ms(value: Any) -> Optional[int]:
+    """V3 int64 fields are decimal strings in JSON and integers on the wire."""
+    if isinstance(value, str) and value.isascii() and value.isdigit() and len(value) <= 14:
+        value = int(value)
+    return value if type(value) is int and 0 < value < 10**14 else None
+
+
+def normalize_settlement_events(decoded: Dict[str, Any], *, ingest_ts: int) -> List[Dict[str, Any]]:
+    """Keep settlement evidence independent of last-trade clocks and tick upserts.
+
+    An LTPC may repeat an earlier trade or carry only CTS. In neither case
+    may a later publication be attached to an earlier trade in the tick tape.
+    The settlement service decides applicability and finality as of receipt.
+    """
+    events = []
+    feeds = decoded.get("feeds")
+    for key, feed in (feeds.items() if isinstance(feeds, dict) else ()):
+        if not key.startswith(("NSE_INDEX|", "BSE_INDEX|", "NSE_EQ|", "BSE_EQ|")):
+            continue
+        try:
+            value = (_ltpc_from_feed(feed or {}) or {}).get("ctsVwap")
+        except AttributeError:  # malformed nested JSON, ignore only the affected instrument
+            continue
+        price = _to_float(value)
+        if not isinstance(value, bool) and price is not None and price > 0:
+            events.append({"kind": "cts_vwap", "instrument_key": key, "cts_vwap": price})
+    info = decoded.get("marketInfo")
+    statuses = info.get("expiringIndexStatus") if isinstance(info, dict) else None
+    if isinstance(statuses, dict):
+        for segment, entry in statuses.items():
+            if segment not in {"NSE_FO", "BSE_FO"} or not isinstance(entry, dict):
+                continue
+            status = entry.get("status")
+            updated = _event_ms(entry.get("updatedTime"))
+            if isinstance(status, str) and status.strip() and updated:
+                events.append({"kind": "expiring_index_status", "segment": segment,
+                               "status": status.strip(), "updated_ms": updated})
+    for event in events:
+        event.update(source="upstox_ws_v3", provider_ms=_event_ms(decoded.get("currentTs")),
+                     ingest_ts=ingest_ts, initial_snapshot=decoded.get("type", "") in ("", "initial_feed"))
+    return events
+
+
 def normalize_feed_response(decoded: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Normalize decoded feed response into sanitized tick documents."""
     ticks: List[Dict[str, Any]] = []
@@ -529,6 +605,9 @@ def normalize_feed_response(decoded: Dict[str, Any]) -> List[Dict[str, Any]]:
             continue
         ltp = _to_float(ltpc.get("ltp"))
         traded_ts = _to_int(ltpc.get("ltt"))
+        if "ctsVwap" in ltpc and not traded_ts:
+            # Never infer a fresh trade from the CTS publication clock.
+            continue
         ts = traded_ts or received_ts
         if ltp is None or ts is None:
             continue
@@ -603,6 +682,7 @@ async def persist_ticks(db: Any, ticks: List[Dict[str, Any]], session_id: str) -
 
 AuthorizeUrlFetcher = Callable[[], Awaitable[str]]
 WebsocketConnector = Callable[[str], Any]
+SettlementHandler = Callable[[List[Dict[str, Any]]], Awaitable[None]]
 
 
 def _get_db():
@@ -620,10 +700,13 @@ class UpstoxMarketStreamManager:
         db_factory: Callable[[], Any] = _get_db,
         authorize_url_fetcher: Optional[AuthorizeUrlFetcher] = None,
         websocket_connector: Optional[WebsocketConnector] = None,
+        settlement_handler: Optional[SettlementHandler] = None,
     ):
         self._db_factory = db_factory
         self._authorize_url_fetcher = authorize_url_fetcher
         self._websocket_connector = websocket_connector
+        self._settlement_handler = settlement_handler
+        self._expiring_index_status: Dict[str, Dict[str, Any]] = {}
         self._task: Optional[asyncio.Task] = None
         self._stop_event: Optional[asyncio.Event] = None
         self._latest_ticks: Dict[str, Dict[str, Any]] = {}
@@ -692,6 +775,9 @@ class UpstoxMarketStreamManager:
         status["last_tick_age_s"] = _age_seconds(self._session.get("last_tick_at"))
         status["instrument_count"] = len(status.get("instrument_keys") or [])
         status["latest_tick_count"] = len(self._latest_ticks)
+        status["expiring_index_status"] = {
+            k: dict(v) for k, v in self._expiring_index_status.items()
+        } if status["connected"] else {}
         status["chart_viewers"] = len(self._chart_leases)
         status["execution_instrument_keys"] = sorted(
             (self._baseline_keys | self._required_keys)
@@ -982,6 +1068,34 @@ class UpstoxMarketStreamManager:
 
         return websockets.connect(url, ping_interval=20, ping_timeout=20, close_timeout=5)
 
+    async def _publish_settlement(self, decoded: Dict[str, Any], events: List[Dict[str, Any]]) -> None:
+        if "marketInfo" in decoded or decoded.get("type") == "market_info":
+            # Diagnostics reflect the last market-info snapshot of this socket.
+            # Absence outside the expiry window must remove old segment flags.
+            self._expiring_index_status = {
+                e["segment"]: dict(e) for e in events if e["kind"] == "expiring_index_status"
+            }
+        if self._settlement_handler and events:
+            durable_keys = self._baseline_keys | self._required_keys
+            for event in events:
+                event["persist"] = bool(self._session["persist"] and (
+                    "segment" in event or event["instrument_key"] in durable_keys
+                ))
+            try:
+                await self._settlement_handler(events)
+            except Exception as exc:
+                # Settlement storage must never tear down the shared quote socket.
+                log.warning("Upstox settlement handler failed (%s)", type(exc).__name__)
+
+    def _repeated_trade(self, tick: Dict[str, Any]) -> bool:
+        """CTS can republish the last LTPC unchanged. Preserve newer prices and depth."""
+        previous = self._latest_ticks.get(tick["instrument_key"])
+        if previous is None:
+            return False
+        return tick["ts"] < previous["ts"] or all(
+            previous.get(k) == v for k, v in tick.items() if k != "received_ts"
+        )
+
     async def _run(self) -> None:
         assert self._stop_event is not None
         attempt = 0
@@ -993,6 +1107,7 @@ class UpstoxMarketStreamManager:
                     attempt = 0
                     connection_id = uuid.uuid4().hex
                     connected_ms = int(time.time() * 1000)
+                    self._expiring_index_status.clear()
                     self._session["running"] = True
                     self._session["connected"] = True
                     self._session["updated_at"] = _now_iso()
@@ -1007,13 +1122,34 @@ class UpstoxMarketStreamManager:
                         ))
                     while not self._stop_event.is_set():
                         frame = await websocket.recv()
-                        if not isinstance(frame, (bytes, bytearray)):
+                        ingest_ts = int(time.time() * 1000)
+                        if isinstance(frame, (bytes, bytearray)):
+                            decoded = decode_market_data_feed(frame)
+                            ticks = normalize_feed_response(decoded)
+                        elif isinstance(frame, str):
+                            # Accept SDK-style JSON for settlement evidence only.
+                            # Executable quotes still require the binary V3 feed.
+                            try:
+                                decoded = json.loads(frame)
+                            except ValueError:
+                                continue
+                            if not isinstance(decoded, dict) or decoded.get("type") not in (
+                                "live_feed", "initial_feed", "market_info"
+                            ):
+                                continue
+                            ticks = []
+                        else:
                             continue
-                        decoded = decode_market_data_feed(frame)
-                        ticks = normalize_feed_response(decoded)
                         owned = self._owned_keys()
                         ticks = [tick for tick in ticks if tick.get("instrument_key") in owned]
+                        events = [e for e in normalize_settlement_events(decoded, ingest_ts=ingest_ts)
+                                  if "segment" in e or e["instrument_key"] in owned]
+                        if events and ticks:
+                            cts_keys = {e["instrument_key"] for e in events if e["kind"] == "cts_vwap"}
+                            ticks = [t for t in ticks if t["instrument_key"] not in cts_keys
+                                     or not self._repeated_trade(t)]
                         if not ticks:
+                            await self._publish_settlement(decoded, events)
                             continue
                         # OUR local receive clock. `ts` (last-traded) and
                         # `received_ts` (Upstox frame clock) are both broker-side
@@ -1021,7 +1157,6 @@ class UpstoxMarketStreamManager:
                         # can time our own pipeline. `ingest_ts` is the only stamp
                         # that makes tick-to-pixel measurable end to end, and it is
                         # what the staleness gates key off.
-                        ingest_ts = int(time.time() * 1000)
                         for tick in ticks:
                             tick["ingest_ts"] = ingest_ts
                             tick["stream_connection"] = connection_id
@@ -1032,6 +1167,8 @@ class UpstoxMarketStreamManager:
                         self._session["last_tick_at"] = _now_iso()
                         self._session["updated_at"] = self._session["last_tick_at"]
                         self._broadcast(ticks)
+                        if events or "marketInfo" in decoded:
+                            await self._publish_settlement(decoded, events)
                         if self._session.get("persist"):
                             await persist_ticks(self._db_factory(), self._persistent_ticks(ticks), str(self._session["session_id"]))
             except asyncio.CancelledError:

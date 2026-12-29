@@ -10,10 +10,7 @@ import { marketPillOverride } from "@/lib/sessionClock";
  * The full market ticker is the existing <MarketHeader/>, mounted just below.
  */
 
-// SEBI's Closing Auction Session split the trading day on 2026-08-03: the cash
-// segment trades continuously only to 15:15 and then settles by auction, while
-// equity derivatives run on to 15:40. Mirrors backend/app/session_spec.py — keep
-// the two in step. Date-aware so the label stays right for pre-CAS timestamps.
+// Regular-session display only. The contract-specific gate lives on the server.
 export const CAS_EFFECTIVE_ISO = "2026-08-03";
 const OPEN_MIN = 9 * 60 + 15;        // 09:15
 const CAS_START_MIN = 15 * 60 + 15;  // 15:15
@@ -35,9 +32,17 @@ export function marketPhase({ day, mins, iso }) {
   if (!weekday) return closed;
 
   const cas = iso >= CAS_EFFECTIVE_ISO;
-  const close = cas ? FNO_CLOSE_MIN : CASH_CLOSE_MIN;
+  const revised = iso >= "2026-12-07";
+  const close = revised ? 15 * 60 + 45 : cas ? FNO_CLOSE_MIN : CASH_CLOSE_MIN;
   if (mins < OPEN_MIN || mins >= close) return closed;
 
+  if (revised) {
+    const label = mins < CASH_CLOSE_MIN ? "MARKET OPEN · Expiring index to 15:30"
+      : mins < FNO_CLOSE_MIN ? "CLOSING AUCTION · Expiring index closed"
+        : "F&O ONLY · Expiring index closed";
+    return { open: true, label,
+      title: "Cash auction 15:30–15:40 IST. Expiring index contracts close at 15:30. Other equity derivatives close at 15:45." };
+  }
   if (cas && mins >= CASH_CLOSE_MIN) {
     return {
       open: true,

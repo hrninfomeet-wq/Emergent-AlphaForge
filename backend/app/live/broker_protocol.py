@@ -74,6 +74,8 @@ class OrderIntent:
     ret: str = "DAY"
     trgprc: Optional[float] = None
     remarks: Optional[str] = None
+    # Local clock evidence only. Never include this in Noren jData.
+    index_expiry: Optional[str] = None
 
     def to_jdata(self, *, uid: str, actid: str) -> Dict[str, Any]:
         d: Dict[str, Any] = {

@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from app.instruments import INSTRUMENT_KEYS
+from app.settlement import book, settlement_value
 from app.options_universe import select_atm_band
 
 
@@ -168,7 +169,12 @@ async def build_live_option_universe(
         if band:
             detail["atm"] = band[0].get("atm")
         detail["selected_count"] = len(band)
-        detail["contracts"] = band
+        reference = book.reference(underlying, expiry)
+        detail["settlement"] = reference
+        detail["contracts"] = [
+            {**c, "settlement_value": settlement_value(reference, c["strike"], c["side"])}
+            for c in band
+        ]
         if not band:
             detail["status"] = "empty_atm_band"
             warnings.append(f"{underlying}: no CE/PE contracts found in ATM +/- {bounded_radius} band")

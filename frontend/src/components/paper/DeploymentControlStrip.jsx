@@ -101,7 +101,7 @@ function DeploymentControlRow({ dep, open, busy, feedHealth, onPause, onResume, 
   const pauseView = pauseReasonView(dep);   // the reason WITH its recorded date
   const live = deploymentLiveness(dep, feedHealth);
   const openCount = open?.openCount || 0;
-  const openMtm = open?.openMtm || 0;
+  const openMtm = open ? open.openMtm : 0;
   const [capsOpen, setCapsOpen] = useState(false);
   const hasCaps = !!(dep.risk?.lots_override != null || dep.risk?.max_concurrent != null || dep.risk?.daily_caps || dep.risk?.capital);
   return (

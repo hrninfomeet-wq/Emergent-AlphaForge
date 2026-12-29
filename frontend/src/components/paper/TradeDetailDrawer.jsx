@@ -1,5 +1,6 @@
 import { Area, AreaChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { fmtINR, fmtINRSigned, fmtNum } from "@/lib/fmt";
+import { isExpirySettlement, pendingSettlement } from "@/lib/exitReason";
 
 export default function TradeDetailDrawer({ trade }) {
   const a = trade.analytics || {};
@@ -38,7 +39,12 @@ export default function TradeDetailDrawer({ trade }) {
         <div className="text-[11px] font-mono space-y-1">
           <Row k="Max P&amp;L (MFE)" v={fmtINRSigned(a.mfe_value)} cls="text-success" />
           <Row k="Min P&amp;L (MAE)" v={fmtINRSigned(a.mae_value)} cls="text-danger" />
-          <Row k="Running P&amp;L" v={fmtINRSigned(a.running_pnl)} />
+          {pendingSettlement(trade) ? <Row k="Expiry settlement" v={trade.settlement.status === "final" ? "Pending journal close" : "Awaiting final value"} /> :
+            isExpirySettlement(trade) ? <>
+              <Row k="Final CTS VWAP" v={fmtNum(trade.settlement?.cts_vwap)} />
+              <Row k="Cash settlement per unit" v={fmtNum(trade.exit_price)} />
+              <Row k="Realized P&amp;L" v={fmtINRSigned(trade.realized_pnl)} />
+            </> : <Row k="Running P&amp;L" v={fmtINRSigned(a.running_pnl)} />}
           <Row k="Last SL / TP" v={`${a.sl ?? "—"} / ${a.tp ?? "—"}`} />
           {trade.friction_cost != null && Number(trade.friction_cost) !== 0 && (
             <>

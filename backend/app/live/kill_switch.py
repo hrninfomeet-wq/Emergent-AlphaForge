@@ -30,6 +30,8 @@ Key safety properties
 """
 from __future__ import annotations
 
+from app.live_marks import index_expiry
+
 import asyncio
 import logging
 import math
@@ -371,6 +373,7 @@ def plan_squareoff(
         cid = new_client_order_id()
 
         intent = OrderIntent(
+            index_expiry=index_expiry(pos),
             client_order_id=cid,
             trantype=trantype,
             prctyp="LMT",
@@ -538,6 +541,7 @@ async def panic_squareoff(
         cid = new_client_order_id()
 
         intent = OrderIntent(
+            index_expiry=index_expiry(pos),
             client_order_id=cid,
             trantype=trantype,
             prctyp="LMT",
@@ -701,6 +705,7 @@ def _build_flatten_legs(open_positions: List[Dict[str, Any]],
             continue
         tick = _pos_float(pos.get("ti")) or 0.05
         base = {
+            "index_expiry": index_expiry(pos),
             "tsym": tsym,
             "exch": pos.get("exch", "NFO"),
             # Flatten in the position's OWN product (MIS sell does not net an
@@ -1134,6 +1139,7 @@ async def panic_squareoff_verified(
                 prctyp="LMT",
                 exch=leg["exch"],
                 tsym=leg["tsym"],
+                index_expiry=leg.get("index_expiry"),
                 qty=remaining,
                 prc=prc,
                 prd=leg["prd"],

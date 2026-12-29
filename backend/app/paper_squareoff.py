@@ -14,6 +14,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from app.nse_calendar import is_trading_day
 from app.paper_trading import close_trade
+from app.paper_settlement import resolve_expired_trade
 from app.signal_lifecycle import exit_linked_signal
 from app.trade_time import parse_instant
 
@@ -220,10 +221,14 @@ async def square_off_open_paper_trades(
     now_instant = now.replace(tzinfo=timezone.utc) - IST_OFFSET
     summaries: List[Dict[str, Any]] = []
     for trade in open_trades:
-        if honour_allow_overnight and overnight_allowed.get(trade.get("deployment_id"), False):
-            summaries.append({"id": trade.get("id"), "skipped": "allow_overnight"})
-            continue
         try:
+            expiry_result = await resolve_expired_trade(db, trade, int(now_instant.timestamp() * 1000))
+            if expiry_result is not None:
+                summaries.append(expiry_result)
+                continue
+            if honour_allow_overnight and overnight_allowed.get(trade.get("deployment_id"), False):
+                summaries.append({"id": trade.get("id"), "skipped": "allow_overnight"})
+                continue
             exit_price, price_source, price_stale = await _resolve_exit_price(
                 db, trade, latest_tick_lookup=latest_tick_lookup)
             trade_closed_at = closed_at

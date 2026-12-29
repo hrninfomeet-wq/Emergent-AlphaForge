@@ -137,7 +137,9 @@ Rules the compiler enforces — violating them fails the build:
 - Exactly ONE of `momentum_pct` or `momentum_pts` (the entry trigger). Never both, never neither.
 - `trail_x` and `trail_y` are set together or not at all.
 - Times are "HH:MM" 24-hour, zero-padded (e.g. "09:31", not "9:31").
-- A premium-trigger strategy's exits live HERE (stop_pct/stop_pts/target_pct/target_pts), not in the `exits` object. Leaving target unset means "ride to end of day", which is valid.
+- A premium-trigger strategy's exits live HERE (stop_pct/stop_pts/target_pct/target_pts), not in the `exits` object. Leaving target unset keeps the premium exit rules and the session time stop.
+- Respect the actual index contract expiry. From 2026-12-07, expiring index contracts cease trading at 15:30 IST and later contracts at 15:45 on regular sessions. Earlier engine risk cutoffs still apply. Never promise a fill at or after close.
+- Spot indicators, executable option premiums and CTS VWAP are distinct. An expiry payout uses the official constituent CTS VWAP index. The 15:00–15:30 indication is not final. Report a requested final-as-signal, CTS trigger or automatic hold-to-exercise as unmappable in these intraday engines. Never translate it into spot close, candle VWAP or an option LTP rule.
 
 Multi-leg and session controls (ALL supported — never report these as unmappable):
 - `leg_mode`: "first_to_trigger" (one leg wins) or "both" (CE and PE may both enter).

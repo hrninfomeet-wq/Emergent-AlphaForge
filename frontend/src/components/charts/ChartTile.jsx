@@ -26,7 +26,7 @@ import { journalDay, journalSymbol, journalView } from '../../lib/optionSignalJo
 import { CHART_BACKGROUNDS } from './chartTheme';
 import { chartApi } from '../../lib/chartApi';
 import { defaultAnalysisSettings, normalizeAnalysisSettings } from '../../lib/chartAnalysisSettings';
-import { matchingPositions, priceText, readable, sessionQuote, streamFreshness, TIMEFRAMES, timeText } from './chartPresentation';
+import { ctsSymbol, matchingPositions, priceText, readable, sessionQuote, streamFreshness, TIMEFRAMES, timeText } from './chartPresentation';
 import { instrumentIdentity, normalizeBars } from '../../lib/chartModel';
 
 const NO_BARS = [];
@@ -112,6 +112,8 @@ export default function ChartTile({ tile, chartBackground, index, active, maximi
     ledger: { loading: replay.loading && (!replayFrame || replay.analysisPending), data: replay.analysisPending ? null : replayFrame?.ledger } }
     : liveAnalysis;
   const selected = historyWindow?.instrument || data.instrument || tile.instrument;
+  const ctsSupported = Boolean(ctsSymbol(selected, tile.timeframe));
+  const showCtsVwap = ctsSupported && tile.showCtsVwap === true;
   // In a date-jump view the surrounding history can extend past the chosen
   // candle. Restrict reversal analysis to the chosen completed candle.
   const reversalBars = useMemo(() => viewingHistory ? historyWindow?.candle
@@ -287,7 +289,7 @@ export default function ChartTile({ tile, chartBackground, index, active, maximi
             title={toolsVisible ? 'Hide drawing tools' : 'Show drawing tools'}
             onClick={() => onChange({ drawingToolsVisible: !toolsVisible })}>Tools</button>}
           <button type="button" className={settings ? 'active' : ''} aria-expanded={settings} onClick={() => setSettings(value => !value)}>
-            <SlidersHorizontal size={14} />Indicators <span className="chart-count">{tile.configs.filter(row => row.enabled).length}</span>
+            <SlidersHorizontal size={14} />Indicators <span className="chart-count">{tile.configs.filter(row => row.enabled).length + Number(showCtsVwap)}</span>
           </button>
           {!compactHeader && refreshControl}
           {patternTimeframe && replay.mode === 'live' && <BarReplayControls replay={replay} />}
@@ -366,7 +368,9 @@ export default function ChartTile({ tile, chartBackground, index, active, maximi
         </Dialog.Root>}
       </div>
     </div>
-    {settings && <IndicatorSettings configs={tile.configs} setConfigs={value => onChange({ configs: typeof value === 'function' ? value(tile.configs) : value })} volumeAvailable={data.volumeAvailable} timeframe={tile.timeframe} onClose={() => setSettings(false)} />}
+    {settings && <IndicatorSettings configs={tile.configs} setConfigs={value => onChange({ configs: typeof value === 'function' ? value(tile.configs) : value })}
+      showCtsVwap={showCtsVwap} onCtsVwap={ctsSupported ? enabled => onChange({ showCtsVwap: enabled || undefined }) : null}
+      volumeAvailable={data.volumeAvailable} timeframe={tile.timeframe} onClose={() => setSettings(false)} />}
     {analysisOpen && <ChartAnalysisPanel settings={analysisSettings} onChange={value => onChange({ analysis: value })} analysis={analysis} now={chartNow} replaying={replaying} option={selected.kind === 'option'} />}
     {premiumEnabled && <div className="chart-premium-status" role="status">
       <strong>{replaying ? 'Replay research' : 'Paper research'} · {flowStudy ? 'Flow v2 · unproven' : 'Afternoon pullback'}{premiumSubject.option_type ? ` · ${premiumSubject.option_type}` : ''}{strictChop ? ' · Strict sideways filter' : ''}</strong>
@@ -394,7 +398,7 @@ export default function ChartTile({ tile, chartBackground, index, active, maximi
     {target && live.enabled && <AstraSignalDock Status={AstraLiveStatus} layer={live} model={liveCard} visible={!inspectReplay} />}
     {target && astra.enabled && <AstraSignalDock Status={AstraStatus} layer={astra} model={replayCard} visible={inspectReplay} replay />}
     <ReversalZoneSummary model={reversalModel} />
-    <ChartCanvas reversalModel={reversalModel} chartBackground={chartBackground} showDrawingTools={toolsVisible && !picking && !replaying} showFullscreenControl={false}
+    <ChartCanvas showCtsVwap={showCtsVwap} reversalModel={reversalModel} chartBackground={chartBackground} showDrawingTools={toolsVisible && !picking && !replaying} showFullscreenControl={false}
       key={identity + (replaying ? '|replay' : viewingHistory ? '|history' : '')} instrument={selected} timeframe={tile.timeframe} bars={chartBars}
       configs={tile.configs} volumeAvailable={replaying ? replayFrame?.volume_available : historyWindow?.volumeAvailable ?? data.volumeAvailable}
       replaying={replaying} onReplayPick={picking ? replay.pick : undefined}

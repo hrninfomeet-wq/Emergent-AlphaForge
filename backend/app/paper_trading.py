@@ -104,6 +104,13 @@ def paper_trade_from_signal(
         "strategy_id": signal.get("strategy_id"),
         "instrument_key": option_contract.get("instrument_key") or "",
         "trading_symbol": option_contract.get("trading_symbol") or "",
+        # Freeze terms at entry. Token reuse makes a later master lookup unsafe.
+        "option_contract": {
+            "underlying": option_contract.get("underlying") or signal.get("instrument"),
+            "expiry_date": option_contract.get("expiry_date"),
+            "strike": option_contract.get("strike"),
+            "side": option_contract.get("side") or option_contract.get("instrument_type") or signal.get("direction"),
+        },
         "lots": lots,
         "lot_size": lot_size,
         "quantity": quantity,

@@ -239,6 +239,7 @@ class FlattradeGateway:
     def _intent(action):
         contract = action["contract"]
         return OrderIntent(client_order_id=action["id"], remarks=action["id"],
+                           index_expiry=contract.get("expiry"),
                            trantype=action["side"], prctyp=price_type(action),
                            exch=contract["exchange"], tsym=contract["tsym"], qty=action["quantity"],
                            prc=action["limit_price"], trgprc=action.get("trigger_price"), prd="I", ret="DAY")
@@ -438,6 +439,9 @@ class FlattradeGateway:
             if before.get("amended"):
                 return before
             client = await self._client()
+            from app.session_spec import index_contract_closed
+            if index_contract_closed(int(self._clock() * 1000), action["contract"].get("expiry")):
+                return dict(before, amended=False, reason="Index contract closed for trading")
             result = await client.modify_order(before["broker_id"], prc=limit, trgprc=trigger)
             self._invalidate()
             after = self._match(action, await self._book(fresh=True))
@@ -468,6 +472,9 @@ class FlattradeGateway:
                 args = {'prc': pending['limit_price']}
                 if pending.get('trigger_price') is not None:
                     args['trgprc'] = pending['trigger_price']
+                from app.session_spec import index_contract_closed
+                if index_contract_closed(int(self._clock() * 1000), action["contract"].get("expiry")):
+                    return dict(before, amended=False, reason="Index contract closed for trading")
                 await client.modify_order(before['broker_id'], **args)
                 self._invalidate()
                 after = self._match(action, await self._book(fresh=True))

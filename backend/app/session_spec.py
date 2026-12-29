@@ -31,7 +31,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import lru_cache
-from datetime import time as dtime
+from datetime import date, datetime, time as dtime, timedelta, timezone
 from typing import Any, Optional
 
 import pandas as pd
@@ -46,6 +46,7 @@ OPTIONS = "options"
 # The day SEBI's Closing Auction Session framework took effect across NSE/BSE/MSEI.
 CAS_EFFECTIVE_ISO = "2026-08-03"
 CAS_REVISED_ISO = "2026-12-07"
+IST = timezone(timedelta(hours=5, minutes=30))
 
 SESSION_OPEN_MIN = 9 * 60 + 15        # 09:15
 LEGACY_CLOSE_MIN = 15 * 60 + 30       # 15:30, exclusive — the pre-CAS close
@@ -127,7 +128,7 @@ def session_spec(iso_date: str, segment: str = SPOT, *, index_expiry: str | None
         elif iso >= CAS_EFFECTIVE_ISO:
             close = OPTIONS_CLOSE_MIN_CAS
     elif iso >= CAS_REVISED_ISO:
-        cas_start, cas_end = LEGACY_CLOSE_MIN, 15 * 60 + 45
+        cas_start, cas_end = LEGACY_CLOSE_MIN, 15 * 60 + 40
     elif iso >= CAS_EFFECTIVE_ISO:
         cas_start, cas_end = CAS_START_MIN, CAS_END_MIN
     # Keep nominal segment bounds for clock callers. A closed day has neither
@@ -135,6 +136,41 @@ def session_spec(iso_date: str, segment: str = SPOT, *, index_expiry: str | None
     if not is_trading_day(iso):
         return SessionSpec(start, close, None, None, 0)
     return SessionSpec(start, close, cas_start, cas_end, close - start)
+
+
+def index_contract_closed(at_ms: int, expiry: str | None) -> bool:
+    """Additional revised-regime guard for a resolved index, never a stock.
+
+    Use the contract date, including holiday shifts. Existing earlier entry, risk
+    and session gates continue to apply independently.
+    """
+    if not expiry or not isinstance(expiry, str):
+        return False
+    try:
+        if date.fromisoformat(expiry).isoformat() != expiry:
+            return False
+    except ValueError:
+        return False
+    at = datetime.fromtimestamp(at_ms / 1000, IST)
+    day = at.date().isoformat()
+    if day < CAS_REVISED_ISO:
+        return False
+    spec = session_spec(day, OPTIONS, index_expiry=expiry)
+    return day > expiry or not spec.expected_candles or at.hour * 60 + at.minute >= spec.close_min
+
+
+@lru_cache(maxsize=4096)
+def last_index_bar_ts(day: str, expiry: str) -> int | None:
+    """Start in epoch ms of the last tradable one-minute index derivative bar.
+
+    A standing stop can trigger within this interval. A new decision that
+    depends on its close would arrive too late to execute.
+    """
+    spec = session_spec(day, OPTIONS, index_expiry=expiry)
+    if not spec.expected_candles or day > expiry:
+        return None
+    midnight = datetime.combine(date.fromisoformat(day), dtime.min, tzinfo=IST)
+    return int(midnight.timestamp()) * 1000 + (spec.close_min - 1) * 60_000
 
 
 def _to_time(minute_of_day: int) -> dtime:

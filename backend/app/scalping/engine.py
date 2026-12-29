@@ -53,6 +53,7 @@ from app.scalping import costs
 from app.scalping.config import ScalperConfig
 from app.scalping.market import MarketState, Quote
 from app.scalping.signals import EntrySignal, evaluate as evaluate_signal
+from app.session_spec import index_contract_closed
 
 IST = timezone(timedelta(hours=5, minutes=30))
 ENTRY_RATE_RESERVE = 2   # orders/s and orders/min held back for exits and cancels
@@ -530,8 +531,11 @@ class ScalperEngine:
     def _entry_filters(self, now_ms: int, market: MarketState, sig: EntrySignal) -> Optional[str]:
         c = self.cfg
         k = sig.contract
-        if market.contracts.get(k.instrument_key) is None:
+        listed = market.contracts.get(k.instrument_key)
+        if listed is None or not k.expiry or listed.expiry != k.expiry:
             return "contract_unknown"
+        if index_contract_closed(now_ms, k.expiry):
+            return "contract_session_closed"
         exps = market.expiries(c.underlying)
         dte = compute_dte(_ist_date(now_ms), [k.expiry])     # holiday-aware trading-day DTE (app.dte)
         if dte is None:
@@ -579,6 +583,7 @@ class ScalperEngine:
         qty = c.lots * self.lot_size
         self.last_quote = q
         self.trip = {"opened_ms": now_ms, "side": sig.side, "instrument_key": sig.contract.instrument_key,
+                     "expiry": sig.contract.expiry,
                      "trading_symbol": sig.contract.trading_symbol, "signal": sig.reason,
                      "signal_metrics": dict(sig.metrics), "entry_quote": {"bid": q.bid, "ask": q.ask,
                      "bid_qty": q.bid_qty, "ask_qty": q.ask_qty, "age_ms": q.age_ms(now_ms)},
@@ -629,6 +634,12 @@ class ScalperEngine:
                                 "peak_bid": None, "exit_attempt": -1, "exit_reason": None}
         pos = self.position()
         key = trip.get("instrument_key") or next(iter(o["instrument_key"] for o in self.orders.values()), None)
+        contract = market.contracts.get(key)
+        expiry = trip.get("expiry") or (contract.expiry if contract else None)
+        if index_contract_closed(now_ms, expiry):
+            # No synthetic sale at the cached bid or at settlement. The paper
+            # journal keeps the unresolved quantity and reports it for review.
+            return self._halt(now_ms, "contract_session_closed_open_position")
         q = market.fresh_quote(key, c.max_quote_age_ms) if key else None
         if q is not None:
             self.last_quote = q

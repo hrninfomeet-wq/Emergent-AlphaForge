@@ -145,6 +145,11 @@ class Track:
         if not self.active:
             return
         p, st = self.spec, self.state
+        # drain() runs before the periodic close sweep. A queued frame must
+        # never become a new post-close target or stop decision.
+        if now >= p["close"]:
+            self.close(now)
+            return
         if not q:
             self.gap(now, "INVALID_BOOK")
             return
@@ -152,7 +157,8 @@ class Track:
         if frame <= p["decision_ms"] or seen >= p["close"]:
             return
         if (
-            seen > now
+            frame > seen
+            or seen > now
             or now - seen > SILENCE_MS
             or frame < (st["quote_ms"] or 0)
             or seen < (st["received_ms"] or 0)

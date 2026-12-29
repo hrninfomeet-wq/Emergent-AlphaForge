@@ -2,6 +2,7 @@ import { BarChart3 } from "lucide-react";
 import { fmtINR, fmtINRSigned } from "@/lib/fmt";
 import { SectionCard } from "@/components/live/liveHelpers";
 import { ivSourceLabel } from "@/lib/marketAnalysisView";
+import { LegSettlement, settlementFor, SettlementQuote } from "../../ExpirySettlement";
 
 /**
  * Market Analysis — PCR, max-pain, IV rank, ATM straddle, net greeks + ATM option
@@ -90,6 +91,7 @@ export default function MarketAnalysis({ analysis, instrument }) {
   const spot = numOrNull(analysis.spot ?? analysis.levels?.spot);
   const warnings = Array.isArray(analysis.warnings) ? analysis.warnings : [];
   const chain = Array.isArray(options.chain) ? options.chain : [];
+  const settlement = settlementFor(analysis.settlement, instrument || analysis.instrument, options.expiry);
 
   // PCR (OI)
   const pcr = numOrNull(options.pcr_oi);
@@ -173,6 +175,11 @@ export default function MarketAnalysis({ analysis, instrument }) {
       </div>
 
       <div className="text-[9.5px] uppercase tracking-wider text-dimmer mt-3 mb-1.5">Option chain · ATM ± 2</div>
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[11px] text-dim">
+        <span>Spot <strong>{fmt(spot)}</strong></span>
+        <SettlementQuote value={settlement} />
+        {options.expiry && <span>Expiry {options.expiry}</span>}
+      </div>
       {chain.length === 0 ? (
         <div className="text-[10.5px] text-dimmer">Option chain unavailable</div>
       ) : (
@@ -197,9 +204,11 @@ export default function MarketAnalysis({ analysis, instrument }) {
                     className={`border-b border-line/50 ${isNearest ? "bg-sky-500/10" : ""}`}
                   >
                     <td className="py-1.5 pr-3 pl-0 text-right text-dimmer">{fmtOI(row?.ce_oi)}</td>
-                    <td className="py-1.5 px-3 text-right text-success">{fmt(row?.ce_ltp, 2)}</td>
+                    <td className="py-1.5 px-3 text-right text-success">{fmt(row?.ce_ltp, 2)}
+                      <LegSettlement settlement={settlement} value={row?.ce_settlement_value} /></td>
                     <td className="py-1.5 px-3 text-center font-bold text-foreground">{fmt(strike, 0)}</td>
-                    <td className="py-1.5 px-3 text-right text-danger">{fmt(row?.pe_ltp, 2)}</td>
+                    <td className="py-1.5 px-3 text-right text-danger">{fmt(row?.pe_ltp, 2)}
+                      <LegSettlement settlement={settlement} value={row?.pe_settlement_value} /></td>
                     <td className="py-1.5 pl-3 pr-0 text-right text-dimmer">{fmtOI(row?.pe_oi)}</td>
                   </tr>
                 );

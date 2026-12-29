@@ -3,9 +3,9 @@ from __future__ import annotations
 
 from typing import Any, Dict, Iterable, List
 
-from app.session_spec import (
-    LEGACY_SESSION_CANDLES, OPTIONS, expected_candle_count, session_spec,
-)
+from app.instruments import INSTRUMENT_KEYS
+from app.nse_calendar import SPECIAL_SESSION_HOURS
+from app.session_spec import CAS_REVISED_ISO, LEGACY_SESSION_CANDLES, OPTIONS, session_spec
 
 # Pre-2026-08-03 value, kept for callers that predate the CAS split. Prefer
 # `expected_candle_count(date, OPTIONS)`: from 2026-08-03 the derivatives session
@@ -27,7 +27,8 @@ def summarize_option_coverage(rows: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
         contracts = int(row.get("contracts", 0) or 0)
         complete_contracts = int(row.get("complete_contracts", 0) or 0)
         incomplete_contracts = max(0, contracts - complete_contracts)
-        per_contract = expected_candle_count(date, OPTIONS) or LEGACY_SESSION_CANDLES
+        expiry = row.get("expiry_date") if underlying in INSTRUMENT_KEYS else None
+        per_contract = session_spec(date, OPTIONS, index_expiry=expiry).expected_candles or LEGACY_SESSION_CANDLES
         expected = int(row.get("expected_candles", contracts * per_contract))
         coverage_pct = round(min(100.0, (candles / expected) * 100), 2) if expected else 0.0
         bucket = by_underlying.setdefault(underlying, {
@@ -64,16 +65,47 @@ def summarize_option_coverage(rows: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     return result
 
 
-async def get_option_coverage(db: Any, underlying: str | None = None) -> Dict[str, Any]:
-    match: Dict[str, Any] = {}
-    if underlying:
-        match["underlying"] = str(underlying).upper()
-    pipeline = [
+def _valid_minutes():
+    """Mongo accumulator shared by coverage and audit. Retain empty contract-days.
+
+    The warehouse already enforces unique (instrument_key, ts). An extra
+    off-session row must not compensate for a missing tradable minute.
+    """
+    def hhmm(minute):
+        return f"{minute // 60:02d}:{minute % 60:02d}"
+
+    def bounds(day):
+        segment = session_spec(day, OPTIONS)
+        expiring = session_spec(day, OPTIONS, index_expiry=day)
+        early = {"$and": [{"$eq": ["$date", "$expiry_date"]}, {"$in": ["$underlying", list(INSTRUMENT_KEYS)]}]}
+        end = {"$cond": [early, hhmm(expiring.close_min), hhmm(segment.close_min)]}
+        return {"$and": [{"$gte": ["$$minute", hhmm(segment.open_min)]}, {"$lt": ["$$minute", end]}]}
+
+    hours = bounds(CAS_REVISED_ISO)
+    for day in SPECIAL_SESSION_HOURS:
+        if day >= CAS_REVISED_ISO:
+            hours = {"$cond": [{"$eq": ["$date", day]}, bounds(day), hours]}
+    valid = {"$let": {
+        "vars": {"minute": {"$dateToString": {
+            "date": {"$toDate": "$ts"}, "timezone": "Asia/Kolkata", "format": "%H:%M",
+        }}},
+        "in": {"$and": [
+            {"$gte": ["$expiry_date", "$date"]},
+            {"$eq": [{"$mod": ["$ts", 60_000]}, 0]},
+            hours,
+        ]},
+    }}
+    return {"$sum": {"$cond": [{"$lt": ["$date", CAS_REVISED_ISO]}, 1, {"$cond": [valid, 1, 0]}]}}
+
+
+def contract_day_counts(db, match):
+    return db.options_1m.aggregate([
         {"$match": match},
         {"$project": {
             "underlying": 1,
             "instrument_key": 1,
             "expiry_date": 1,
+            "ts": 1,
             "date": {
                 "$dateToString": {
                     "format": "%Y-%m-%d",
@@ -89,14 +121,21 @@ async def get_option_coverage(db: Any, underlying: str | None = None) -> Dict[st
                 "instrument_key": "$instrument_key",
                 "expiry": "$expiry_date",
             },
-            "candles": {"$sum": 1},
+            "candles": _valid_minutes(),
         }},
-    ]
+    ])
+
+
+async def get_option_coverage(db: Any, underlying: str | None = None) -> Dict[str, Any]:
+    match: Dict[str, Any] = {}
+    if underlying:
+        match["underlying"] = str(underlying).upper()
     days = {}
-    async for doc in db.options_1m.aggregate(pipeline):
+    async for doc in contract_day_counts(db, match):
         identity = doc["_id"]
         symbol, day = identity["underlying"], identity["date"]
-        expected = session_spec(day, OPTIONS, index_expiry=identity.get("expiry")).expected_candles
+        expiry = identity.get("expiry") if symbol in INSTRUMENT_KEYS else None
+        expected = session_spec(day, OPTIONS, index_expiry=expiry).expected_candles
         if expected == 0:
             continue
         row = days.setdefault((symbol, day), {

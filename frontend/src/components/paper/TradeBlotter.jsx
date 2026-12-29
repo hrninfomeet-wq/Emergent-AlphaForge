@@ -2,7 +2,7 @@ import { Fragment, useState } from "react";
 import { fmtINRSigned, fmtNum, fmtPct, fmtDuration, colorPnL } from "@/lib/fmt";
 import TradeSparkline from "./TradeSparkline";
 import TradeDetailDrawer from "./TradeDetailDrawer";
-import { classifyExitReason, EXIT_REASON_OPTIONS } from "@/lib/exitReason";
+import { classifyExitReason, EXIT_REASON_OPTIONS, isExpirySettlement, pendingSettlement } from "@/lib/exitReason";
 import { useMaximize, MaximizeButton } from "@/components/MaximizeButton";
 import { useInteractiveColumns } from "@/components/common/useInteractiveColumns";
 import { ResetLayoutButton } from "@/components/common/ResetLayoutButton";
@@ -113,7 +113,8 @@ export default function TradeBlotter({
       <td className="px-1.5 py-1 text-right font-mono">{fmtNum(t.entry_price)}</td>
     ),
     exit_price: (t, ctx) => (
-      <td className="px-1.5 py-1 text-right font-mono">{t.exit_price != null ? fmtNum(t.exit_price) : (ctx.isOpen ? "live" : "—")}</td>
+      <td className="px-1.5 py-1 text-right font-mono">{t.exit_price != null ? fmtNum(t.exit_price) : (ctx.isOpen && !ctx.pending ? "live" : "—")}
+        {isExpirySettlement(t) && <div className="text-[10px] text-sky-300">Cash / unit</div>}</td>
     ),
     exit_dt: (t, ctx) => (
       <td className="px-1.5 py-1 font-mono">{ctx.exit ? ctx.exit.day : "—"}<div className="text-dimmer">{ctx.exit ? ctx.exit.time : ""}</div></td>
@@ -159,7 +160,7 @@ export default function TradeBlotter({
     ),
     exit_reason: (t, ctx) => (
       <td className="px-1.5 py-1 text-right" onClick={(e) => e.stopPropagation()}>
-        {ctx.isOpen ? (
+        {ctx.pending ? <span className="text-[10px] text-amber-300">Settlement pending</span> : ctx.isOpen ? (
           <button disabled={busy} onClick={() => onCloseAtMarket(t)} className="h-6 text-[11px] bg-bg-3 border border-line hover:bg-bg-2 px-2 rounded inline-flex items-center" data-testid="close-paper-trade" title="Close at last live mark">
             <Zap className="w-3 h-3 mr-1" /> @ market
           </button>
@@ -254,12 +255,13 @@ export default function TradeBlotter({
               // same number the open-positions stream feeds the rest of the page,
               // so the blotter can no longer disagree with the header.
               const lm = isOpen && liveById ? liveById.get(t.id) : null;
-              const liveNet = lm != null && Number.isFinite(Number(lm.unrealized_pnl))
+              const pending = pendingSettlement(t) || pendingSettlement(lm);
+              const liveNet = !pending && lm?.unrealized_pnl != null && Number.isFinite(Number(lm.unrealized_pnl))
                 ? Number(lm.unrealized_pnl) : null;
-              const net = isOpen
+              const net = pending || lm?.unrealized_pnl === null ? null : isOpen
                 ? (liveNet != null ? liveNet : a.running_pnl)
-                : Number(t.realized_pnl || 0);
-              const notional = Number(t.entry_price || 0) * Number(t.quantity || 0);
+                : isExpirySettlement(t) ? t.net_realized_pnl : Number(t.realized_pnl || 0);
+              const notional = net == null ? null : Number(t.entry_price || 0) * Number(t.quantity || 0);
               const pct = notional ? (Number(net || 0) / notional) * 100 : null;
               // Extend the curve with the live point so the sparkline moves too.
               // `t` on a spark point is a ms epoch (paper_analytics builds it from
@@ -271,8 +273,8 @@ export default function TradeBlotter({
               // A mark the backend flagged stale is still the last known price, so
               // it is shown — but dimmed, so "not moving" never reads as "flat".
               const liveStale = Boolean(lm && lm.live_stale);
-              const reason = isOpen ? null : classifyExitReason(t.exit_reason);
-              const ctx = { isOpen, a, entry, exit, net, pct, reason, spark, liveStale, isLiveMarked: liveNet != null };
+              const reason = isOpen ? null : classifyExitReason(isExpirySettlement(t) ? "expiry_settlement" : t.exit_reason);
+              const ctx = { isOpen, pending, a, entry, exit, net, pct, reason, spark, liveStale, isLiveMarked: liveNet != null };
               return (
                 <Fragment key={t.id}>
                   <tr className="border-b border-line hover:bg-bg-2 cursor-pointer" onClick={() => toggle(t.id)} data-testid="paper-trade-row">
@@ -286,7 +288,7 @@ export default function TradeBlotter({
                     ))}
                   </tr>
                   {open.has(t.id) && (
-                    <tr><td colSpan={COLSPAN} className="p-0"><TradeDetailDrawer trade={t} /></td></tr>
+                    <tr><td colSpan={COLSPAN} className="p-0"><TradeDetailDrawer trade={pending && lm?.settlement ? { ...t, settlement: lm.settlement } : t} /></td></tr>
                   )}
                 </Fragment>
               );

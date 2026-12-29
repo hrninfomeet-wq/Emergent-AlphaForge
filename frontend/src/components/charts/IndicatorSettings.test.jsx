@@ -42,3 +42,14 @@ test("Adaptive Reversal Zones is selectable once and keeps the exact multiplier"
   expect(button.disabled).toBe(true);
   expect(container.querySelector('[aria-label="Adaptive Reversal Zones 1 multiplier"]').step).toBe("0.001");
 });
+
+test("CTS VWAP is opt-in and independent of chart volume", async () => {
+  expect(container.textContent).not.toContain("CTS VWAP");
+  const toggle = jest.fn();
+  await act(async () => root.render(<IndicatorSettings configs={[]} volumeAvailable={false}
+    timeframe="5m" showCtsVwap={false} onCtsVwap={toggle} />));
+  const checkbox = container.querySelector('[role="switch"]');
+  expect(checkbox.checked).toBe(false);
+  await act(async () => checkbox.click());
+  expect(toggle).toHaveBeenCalledWith(true);
+});

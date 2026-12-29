@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from app.option_costs import cost_config_for_exchange, round_trip_charges
+from app.session_spec import index_contract_closed
 from .config import MINUTE
 from .policy import VERSION, blocked
 from .terms import require
@@ -11,6 +12,10 @@ FLOORS = dict(S1=82, S2=80, S3=65, S4=50, S5=65, S6=80)
 
 
 def quote(book, term, now, cfg, entering=True):
+    # An order cannot use even a fresh pre-close book once the individual
+    # contract has stopped trading. Leave an unfilled exit visible as open.
+    if index_contract_closed(now, term.get("expiry")):
+        return None
     if not isinstance(book, dict) or not all(
         type(book.get(k)) is int and 0 < book[k] <= 10**14
         for k in ("bid_paise", "ask_paise", "bid_qty", "ask_qty", "quote_ms", "received_ms")
@@ -88,7 +93,7 @@ def partial_floor(name, entry, tick, floor):
 
 
 def fresh_bid(p, now):
-    if p["bid_ms"] and now - 2000 <= p["bid_ms"] <= now:
+    if p["bid_ms"] and now - 2000 <= p["bid_ms"] <= now and not index_contract_closed(now, p.get("expiry")):
         return dict(bid=p["bid"] / 100, quote_ms=p["bid_ms"], received_ms=p["received_ms"])
     return {}
 

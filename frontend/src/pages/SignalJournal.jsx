@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { fmtNum, tsToFull, tsToTime, colorPnL } from "@/lib/fmt";
+import { isExpirySettlement } from "@/lib/exitReason";
 import {
   RefreshCw, Download, Trash2, ChevronDown, ChevronRight,
   ChevronLeft, BookOpen,
@@ -409,7 +410,8 @@ function DeploymentJournal({ lane }) {
               const view = signalDisplay(s);
               const exitBits = [];
               if (s.exit_premium != null) exitBits.push(`₹${fmtNum(s.exit_premium)}`);
-              if (s.exit_reason) exitBits.push(s.exit_reason);
+              if (isExpirySettlement(s)) exitBits.push("Expiry settlement");
+              else if (s.exit_reason) exitBits.push(s.exit_reason);
               return (
                 <Fragment key={s.id}>
                   <tr className="border-b border-line hover:bg-bg-2" data-testid="signals-ledger-row">
@@ -522,7 +524,7 @@ function DeploymentJournal({ lane }) {
       </div>
 
       <div className="text-[10px] text-dimmer px-1">
-        Each row is a deployment's signal joined with its paper trade — the trade recommendation of record. Entries/exits are option premium (₹), never the spot index. Times are IST.
+        Each signal links to its paper trade. Prices are option premiums in ₹. Expiry settlement shows the cash payout per unit. Times are IST.
       </div>
         </>
       )}

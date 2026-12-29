@@ -436,6 +436,9 @@ class FlattradeClient:
         exits: resolve against the order book before any retry). Swallowing it as
         a reject released the entry claim un-halted and let exits retry blind.
         """
+        from app.live_marks import index_order_closed
+        if index_order_closed({"tsym": intent.tsym, "expiry_date": intent.index_expiry}):
+            return OrderResult(ok=False, rejreason="Index contract closed for trading", raw={})
         jdata = intent.to_jdata(uid=self._uid, actid=self._actid)
         data = await self._post("PlaceOrder", jdata)
 

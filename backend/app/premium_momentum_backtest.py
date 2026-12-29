@@ -64,6 +64,7 @@ import pandas as pd
 
 from app.instruments import canonical_instrument_key, resolve_lot_size
 from app.option_costs import CostConfig
+from app.session_spec import CAS_REVISED_ISO, last_index_bar_ts
 from app.premium_momentum import (
     apply_costs_to_trade, lock_reference_strike, normalize_hhmm,
     premium_ohlc_for_key, stepped_trail_stop, stepped_trail_stop_pct,
@@ -440,6 +441,18 @@ def run_premium_momentum_backtest(*, spot_df: pd.DataFrame, option_candles: pd.D
                 cov["exclude_reasons"]["no_expiry"] = cov["exclude_reasons"].get("no_expiry", 0) + 1
                 continue
             sess_contracts = [c for c in contracts if str(c.get("expiry_date")) == sess_expiry]
+
+        if str(session) >= CAS_REVISED_ISO:
+            # An auction print or late provider candle may extend the input
+            # frame past this contract's close. Bound both primary and lazy
+            # walks before selecting triggers, stops or planned EOD exits.
+            last_bar = last_index_bar_ts(str(session), sess_expiry) if sess_expiry else None
+            if last_bar is None or ref_ts > last_bar:
+                cov["sessions_excluded"] += 1
+                why = "no_expiry" if not sess_expiry else "outside_contract_session"
+                cov["exclude_reasons"][why] = cov["exclude_reasons"].get(why, 0) + 1
+                continue
+            exit_ts_bound = min(exit_ts_bound, last_bar)
 
         # Lock each side's strike + get its OHLC premium series bounded to THIS
         # SESSION (reference bar -> exit bound). Without the exit-bound a locked

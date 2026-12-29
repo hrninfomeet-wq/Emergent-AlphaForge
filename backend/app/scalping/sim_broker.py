@@ -26,7 +26,8 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.scalping.engine import Action, lpp_bounds
-from app.scalping.market import Quote
+from app.scalping.market import Contract, Quote
+from app.session_spec import index_contract_closed
 
 
 @dataclass
@@ -61,6 +62,7 @@ class SimBroker:
         self.net_qty: Dict[str, int] = {}                 # by instrument_key
         self._pending: List[Tuple[int, Dict[str, Any]]] = []   # (deliver_at_ms, om)
         self.last_quote: Dict[str, Quote] = {}
+        self._contracts: Dict[str, Contract] = {}
         self.depth: Dict[str, List[dict]] = {}
         self.stats = {"submits": 0, "rejects": 0, "lpp_rejects": 0, "indeterminate": 0,
                       "dropped_events": 0, "dup_events": 0, "fills": 0, "partial_fill_events": 0}
@@ -74,6 +76,8 @@ class SimBroker:
         for o in self.orders.values():
             if o["status"] != "OPEN" or o["key"] != q.instrument_key:
                 continue
+            if index_contract_closed(q.ingest_ms, o["expiry"]):
+                continue
             if o["cancel_at_ms"] is not None and q.ingest_ms >= o["cancel_at_ms"]:
                 self._cancel_now(o)
                 continue
@@ -85,9 +89,11 @@ class SimBroker:
     def ref_quote(self, key: str) -> Optional[Quote]:
         return self._ref.get(key) if hasattr(self, "_ref") else None
 
-    def set_reference(self, quotes: Dict[str, Quote]) -> None:
-        """Latest market quotes, used ONLY for the LPP check at submission (not for matching)."""
+    def set_reference(self, quotes: Dict[str, Quote], *, contracts: Optional[Dict[str, Contract]] = None) -> None:
+        """Quote references are only for LPP. Bind each order to its contract expiry."""
         self._ref = quotes
+        if contracts is not None:
+            self._contracts = contracts
 
     def _levels(self, key: str, side: str) -> List[Tuple[float, int]]:
         """Opposite-side levels to consume: asks for a buy, bids for a sell."""
@@ -109,6 +115,10 @@ class SimBroker:
         assert a.kind == "place" and a.cid
         self.stats["submits"] += 1
         ack_ms = now_ms + self.p.ack_latency_ms
+        contract = self._contracts.get(a.instrument_key)
+        if contract and index_contract_closed(now_ms + self.p.exchange_latency_ms, contract.expiry):
+            self.stats["rejects"] += 1
+            return SubmitResult(False, ack_ms, reject_reason="contract_session_closed")
         r = self.rng.random()
         if r < self.p.reject_prob:
             self.stats["rejects"] += 1
@@ -119,7 +129,7 @@ class SimBroker:
         nord = f"SIM{self._n:08d}"
         if exists:
             q = self.ref_quote(a.instrument_key) or self.last_quote.get(a.instrument_key)
-            if q is not None:
+            if q is not None and q.ingest_ms <= now_ms:
                 lo, hi = lpp_bounds(q.ltp or q.mid)
                 if (a.side == "B" and a.price > hi) or (a.side == "S" and a.price < lo):
                     self.stats["lpp_rejects"] += 1
@@ -138,7 +148,9 @@ class SimBroker:
         return SubmitResult(True, ack_ms, norenordno=nord)
 
     def _doc(self, a: Action, nord: str, now_ms: int, status: str, reason: Optional[str] = None) -> Dict[str, Any]:
+        contract = self._contracts.get(a.instrument_key)
         return {"cid": a.cid, "norenordno": nord, "key": a.instrument_key, "side": a.side, "qty": int(a.qty),
+                "expiry": contract.expiry if contract else None,
                 "price": float(a.price), "filled": 0, "cost": 0.0, "status": status, "rejreason": reason,
                 "arrive_ms": now_ms + self.p.exchange_latency_ms, "cancel_at_ms": None, "sent_ms": now_ms,
                 "last_match_ingest": -1, "tried": False}
@@ -159,6 +171,10 @@ class SimBroker:
         """Process cancels that have landed, then deliver due order events (matching happens in on_quote)."""
         for o in self.orders.values():
             if o["status"] == "OPEN" and o["cancel_at_ms"] is not None and now_ms >= o["cancel_at_ms"]:
+                self._cancel_now(o)
+            elif o["status"] == "OPEN" and index_contract_closed(now_ms, o["expiry"]):
+                # The remaining DAY quantity lapses. Previous fills still stand.
+                o["cancel_at_ms"] = now_ms
                 self._cancel_now(o)
         due = [(t, om) for t, om in self._pending if t <= now_ms]
         self._pending = [(t, om) for t, om in self._pending if t > now_ms]
