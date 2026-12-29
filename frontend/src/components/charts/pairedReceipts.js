@@ -40,7 +40,9 @@ export function selectionKey(signals, selection) {
   for (const id of ids) {
     const event = signals.find(row => row.event.id === id)?.event;
     if (!event) return null;
-    keys.push([event.mode, event.variant, ...fields.map(field => event[field])]);
+    const key = [event.mode, event.variant, ...fields.map(field => event[field])];
+    if (event.strategy === "S7") key.push(event.observed_ms, event.stop, event.target, event.target2, event.details?.spot_invalidation);
+    keys.push(key);
   }
   return keys.length ? JSON.stringify(keys) : null;
 }

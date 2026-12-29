@@ -16,14 +16,20 @@ function scoped(e, data, cutoff, prefs) {
     e.contract_key === e.instrument_key + "|" + e.expiry && price(e.strike) &&
     (price(e.premium) || (e.kind === "invalidated" && e.premium == null)) &&
     (e.spot == null || price(e.spot)) && ["CE", "PE"].includes(e.side) &&
-    prefs.symbols.includes(e.symbol) && prefs.strategies.includes(e.strategy) &&
+    prefs.symbols.includes(e.symbol) &&
+    (e.strategy === "S7" ? e.kind === "shadow" && prefs.adaptiveMarkers !== false : prefs.strategies.includes(e.strategy)) &&
     (prefs.direction === "all" || prefs.direction === e.side);
 }
 
 function shadowMatch(e, data, through, prefs) {
-  return scoped(e, data, through, prefs) && e.kind === "shadow" && e.mode === "shadow" &&
-    e.strategy === "S3" && e.expiry === e.session && journalDay(e.observed_ms) === data.session &&
-    e.decision_ms <= e.observed_ms && e.observed_ms <= through &&
+  if (!scoped(e, data, through, prefs) || e.kind !== "shadow" || e.mode !== "shadow" ||
+      journalDay(e.observed_ms) !== data.session || e.decision_ms > e.observed_ms || e.observed_ms > through) return false;
+  // S7 is a separate chart study, never a selectable live strategy or a signal plan.
+  if (e.strategy === "S7") return e.symbol === "SENSEX" && e.variant === "adaptive_reversal" &&
+    e.reason === "ADAPTIVE_REVERSAL" && e.details?.premium_basis === "Best ask" && price(e.spot) &&
+    price(e.stop) && price(e.target) && price(e.target2) &&
+    e.stop < e.premium && e.premium < e.target && e.target < e.target2;
+  return prefs.shadowMarkers !== false && e.strategy === "S3" && e.expiry === e.session &&
     ((e.variant === "controlled_pullback" && e.reason === "CONTROLLED_PULLBACK") ||
       (e.variant === "controlled_pullback_1m" && e.reason === "CONTROLLED_PULLBACK_1M"));
 }
@@ -61,7 +67,7 @@ export function chartAnnotations(data, through, frame, now, prefs, delayed, hist
     ids.add(e.id);
     result.push({ ...e, chartOnly: true });
   };
-  if (prefs.shadowMarkers !== false && prefs.mode === "all") {
+  if (prefs.mode === "all") {
     const shadows = list(data.shadow_events).filter(e => shadowMatch(e, data, through, prefs));
     for (const e of shadows) {
       if (e.variant === "controlled_pullback_1m" && shadows.some(other =>

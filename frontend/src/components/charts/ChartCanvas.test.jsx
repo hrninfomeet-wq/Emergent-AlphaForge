@@ -207,6 +207,12 @@ test.each([true, false])("outside-candle annotations stay distinct and clickable
   const liveSignals = [row("watch", "a"), row("watch", "b"), row("invalidated", "v", "PE"),
     row("shadow", "s"), row("early", "early"), row("signal", "buy"), row("shadow", "fast")];
   liveSignals.at(-1).event = { ...liveSignals.at(-1).event, variant: "controlled_pullback_1m", mode: "shadow" };
+  for (const [id, side, strike] of [["r1", "CE", 84000], ["r2", "PE", 84100], ["r3", "CE", 84000]]) {
+    const item = row("shadow", id, side);
+    item.event = { ...item.event, mode: "shadow", strategy: "S7", variant: "adaptive_reversal", strike,
+      contract_key: "BSE_FO|" + strike + "|2026-12-17" };
+    liveSignals.push(item);
+  }
   await render({ paired, liveSignals, onSelectLive });
   const markers = createSeriesMarkers.mock.lastCall[1];
   expect(markers).toMatchObject([{ shape: "arrowUp", text: paired ? "" : "S5 BUY CE" }]);
@@ -225,7 +231,8 @@ test.each([true, false])("outside-candle annotations stay distinct and clickable
     draw({ context, mediaSize: { width: 300, height: 270 } }) });
   expect(labels).toMatchObject([{ text: "WATCH CE", color: "#fbbf24" },
     { text: "INVALIDATED PE", color: "#fb7185" }, { text: "S3 SHADOW CE", color: "#c4a3ff" },
-    { text: "1m EARLY CE", color: "#67e8f9" }, { text: "S3 1m SHADOW CE", color: "#c4a3ff" }]);
+    { text: "1m EARLY CE", color: "#67e8f9" }, { text: "S3 1m SHADOW CE", color: "#c4a3ff" },
+    { text: "S7 SHADOW BUY 84000 CE +1", color: "#c4a3ff" }, { text: "S7 SHADOW BUY 84100 PE", color: "#c4a3ff" }]);
   const wick = series.priceToCoordinate(bars[0].low);
   expect(labels[0].y - 9).toBeGreaterThan(wick + 22);
   expect(badges.hitTest(294, wick + 6)).toBeNull();
@@ -237,7 +244,7 @@ test.each([true, false])("outside-candle annotations stay distinct and clickable
     chart.subscribeClick.mock.lastCall[0]({ hoveredObjectId: hit.externalId });
   }
   chart.subscribeClick.mock.lastCall[0]({ hoveredObjectId: markers[0].id });
-  expect(onSelectLive.mock.calls).toEqual([[["a", "b"]], ["v"], ["s"], ["early"], ["fast"], ["buy"]]);
+  expect(onSelectLive.mock.calls).toEqual([[["a", "b"]], ["v"], ["s"], ["early"], ["fast"], [["r1", "r3"]], ["r2"], ["buy"]]);
   await render();
   expect(series.detachPrimitive).toHaveBeenCalledWith(badges);
 });
@@ -370,6 +377,23 @@ test("ASTRA guides require an exact dated option and are removed on deselection"
   expect(series.createPriceLine.mock.calls.map(([line]) => line.price)).toEqual([121, 101, 175]);
   await render({ instrument });
   expect(series.removePriceLine).toHaveBeenCalledTimes(3);
+});
+
+test("S7 inspection only draws temporary shadow guides for the exact premium contract", async () => {
+  const instrument = { kind: "option", symbol: "SENSEX", instrument_key: "BSE_FO|456", expiry: "2026-12-17",
+    option_type: "PE", strike: 84000 };
+  const event = { ...instrument, side: "PE", kind: "shadow", chartOnly: true, strategy: "S7", mode: "shadow",
+    details: { premium_basis: "Best ask" }, premium: 100, stop: 89, target: 120, target2: 130 };
+  await render({ instrument: INDEX_SHORTCUTS[2], liveDetail: event });
+  expect(mockCharts[0].series[0].createPriceLine).not.toHaveBeenCalled();
+  await render({ instrument, liveDetail: { ...event, side: "CE" } });
+  const series = mockCharts.at(-1).series[0];
+  expect(series.createPriceLine).not.toHaveBeenCalled();
+  await render({ instrument, liveDetail: event });
+  expect(series.createPriceLine.mock.calls.map(([line]) => [line.price, line.title])).toEqual([
+    [100, "S7 SHADOW · Entry ref"], [89, "S7 SHADOW · Stop"], [120, "S7 SHADOW · Target 1"], [130, "S7 SHADOW · Target 2"]]);
+  await render({ instrument });
+  expect(series.removePriceLine).toHaveBeenCalledTimes(4);
 });
 
 test("T displays two targets and the trail on the option scale only and binds touches to their signal", async () => {

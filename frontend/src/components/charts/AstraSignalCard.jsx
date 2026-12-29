@@ -21,16 +21,35 @@ function DetailColumn({ docked, children }) {
   return docked ? <div className="pair-evidence">{children}</div> : <>{children}</>;
 }
 
+// S7 quotes are premium rupees. The spot invalidation stays in index points
+// beside the reference levels. OI changes use the provider's original units.
+const reversalFacts = {
+  drawdown_pct: ["Premium drawdown", n => priceText(n) + "%"],
+  volume_ratio: ["Volume ratio", n => priceText(n) + "×"],
+  ce_oi_change: ["CE OI change over 5m", n => n.toLocaleString("en-IN")],
+  pe_oi_change: ["PE OI change over 5m", n => n.toLocaleString("en-IN")],
+  reference_high: ["Prior premium high", rupees],
+  test_low: ["Test low", rupees],
+  test_high: ["Test high", rupees],
+  rebound: ["Rebound from low", rupees],
+  normal_range: ["Median range", rupees],
+  bid: ["Best bid", rupees],
+  quote_ms: ["Book time", stamp],
+  oi_ms: ["OI received", stamp],
+};
+
 function Evidence({ event: e, docked }) {
   const trigger = e.trigger ?? e.details?.trigger;
   const efficiency = e.details?.efficiency_pct;
+  const reversal = e.kind === "shadow" && e.strategy === "S7";
   const regime = { TREND_UP: "Uptrend", TREND_DOWN: "Downtrend", RANGE: "Range", UNKNOWN: "Unknown" };
   const facts = Object.entries(e.details || {}).filter(([key, value]) =>
     !["premium_basis", "spot_target", "trigger", "recovered_history"].includes(key) &&
+    !(reversal && key === "spot_invalidation") &&
     !(e.earlyClose && ["regime_state", "efficiency_pct"].includes(key)) &&
     (Number.isFinite(value) || typeof value === "boolean" || typeof value === "string"));
   return <details open={docked || undefined} key={e.id} className="text-[11px]">
-    <summary className="cursor-pointer text-blue-200">Why? {reasonText(e.reason)}</summary>
+    <summary className="cursor-pointer text-blue-200">{reversal ? "Evidence at reversal" : "Why? " + reasonText(e.reason)}</summary>
     {e.arbitration && <p>{reasonText(e.arbitration)}</p>}
     {e.regime && <p>Regime · {readable(e.regime)}</p>}
     {e.earlyClose && <>
@@ -42,8 +61,13 @@ function Evidence({ event: e, docked }) {
     </>}
     {positive(trigger) && <p>Trigger ₹{thresholdText(trigger)}</p>}
     {typeof trigger === "string" && <p>Trigger · {readable(trigger)}</p>}
-    {facts.map(([key, value]) => <p key={key}>{readable(key)} · {key.endsWith("_ms")
-      ? stamp(value) : String(value)}</p>)}
+    {facts.map(([key, value]) => {
+      if (reversal && Object.hasOwn(reversalFacts, key) && Number.isFinite(value)) {
+        const [name, format] = reversalFacts[key];
+        return <p key={key}>{name} · {format(value)}</p>;
+      }
+      return <p key={key}>{readable(key)} · {key.endsWith("_ms") ? stamp(value) : String(value)}</p>;
+    })}
     <code>{e.id}</code>
   </details>;
 }
@@ -103,7 +127,7 @@ export default function AstraSignalCard({ model, onClose, docked = false }) {
             ? "bg-rose-400/10 text-rose-300" : "bg-emerald-400/10 text-emerald-300")}>{stage} {e.side}</span>
       </div>
       <div className="flex flex-wrap justify-between gap-x-2 text-[11px]">
-        <span className="font-semibold text-slate-100">{e.strategy} · {e.kind === "shadow" ? "Controlled pullback" : strategyNames[e.strategy]}</span>
+        <span className="font-semibold text-slate-100">{e.strategy} · {e.kind === "shadow" && e.strategy === "S3" ? "Controlled pullback" : strategyNames[e.strategy]}</span>
         <span>Expiry {e.expiry}</span>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-2 text-[11px]">
@@ -117,7 +141,7 @@ export default function AstraSignalCard({ model, onClose, docked = false }) {
         <span>Premium <b className={option ? "text-blue-200" : "text-slate-100"}>{rupees(e.premium)}</b></span>
       </div>
     </DetailColumn>
-    {signal && <DetailColumn docked={docked}>
+    {(signal || model.shadowLevels) && <DetailColumn docked={docked}>
         {indicative && <p className="text-[11px] text-amber-200">Indicative levels</p>}
         <dl className="space-y-0.5">
           <Level label={<>{replay ? "Simulated entry" : "Entry reference"}
@@ -130,7 +154,9 @@ export default function AstraSignalCard({ model, onClose, docked = false }) {
             label={"Target" + (targets.length > 1 ? " " + (i + 1) : "") +
               (positive(bps) && bps <= 10000 ? " · " + bps / 100 + "% of size" : "")} value={rupees(price)} />)}
           {positive(spotTarget) && <Level label="Spot objective" value={points(spotTarget)} color="text-emerald-300" />}
-          <Level label="Trail" value={rupees(trail)} color="text-amber-200" />
+          {model.shadowLevels && positive(e.details?.spot_invalidation) &&
+            <Level label="Spot invalidation" value={points(e.details.spot_invalidation)} color="text-rose-300" />}
+          {signal && <Level label="Trail" value={rupees(trail)} color="text-amber-200" />}
         </dl>
         {trailRule && <p className="mt-0.5 text-[11px] text-slate-400">{trailRule}</p>}
     </DetailColumn>}

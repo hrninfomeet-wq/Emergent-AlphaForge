@@ -46,6 +46,10 @@ const watch = { ...event, kind: "watch", id: "w", signal_id: null, observation_o
   reason: "PREMIUM_ABOVE_TRIGGER", details: { trigger: 102, premium_basis: "Live option trade" } };
 const shadow = { ...watch, kind: "shadow", id: "s", strategy: "S3", mode: "shadow", spot: event.spot,
   variant: "controlled_pullback", reason: "CONTROLLED_PULLBACK", observed_ms: now, details: { premium_basis: "Best ask" } };
+const reversal = { ...shadow, id: "r", strategy: "S7", variant: "adaptive_reversal", reason: "ADAPTIVE_REVERSAL",
+  premium: 100, stop: 89, target: 120, target2: 130, details: { premium_basis: "Best ask",
+    drawdown_pct: 55, spot_invalidation: 84012, ce_oi_change: -300, pe_oi_change: 500, volume_ratio: 1.5,
+    quote_ms: start + 10000, oi_ms: start, bid: 99.9, reference_high: 200, test_low: 90 } };
 const early = { ...watch, kind: "early", id: "first-minute", strategy: "S2", reason: "VWAP_RECLAIM",
   closed_minute_ms: start, valid_until_ms: now + 60000, observed_ms: now, spot: event.spot,
   details: { trigger: 102, premium_basis: "Closed 1m premium", regime_state: "TREND_UP", efficiency_pct: 64.25 } };
@@ -165,6 +169,47 @@ test("expiry shadow stays isolated from the master and respects observed time, s
     { plan: {} }, { session: "2026-12-18" }, { expiry: "2026-12-18" }, { symbol: "NIFTY" },
     { instrument_key: "NSE_FO|456", contract_key: "NSE_FO|456|" + session }])
     expect(view({ ...shadow, ...patch }, {}, index).signals).toEqual([]);
+});
+
+test.each(["1m", "5m"])("%s: S7 honours exact expiry, candle, receipt clock and separate chart filters", tf => {
+  const time = start / 1000 - (tf === "5m" ? 120 : 0);
+  const expiry = "2026-12-24";
+  const row = { ...reversal, expiry, contract_key: option.instrument_key + "|" + expiry };
+  const instrument = { ...option, expiry };
+  const feed = { ...data, expiry, events: [], as_of_ms: now, master: { signal_id: null }, session_strategies: [] };
+  const view = (patch, prefs, pane = instrument, cutoff = now, bars = [{ time }]) =>
+    liveView({ ...feed, shadow_events: [{ ...row, ...patch }] }, subject(pane, tf), { ...params, as_of_ms: cutoff },
+      bars, now, preferences(prefs));
+  expect(view().signals).toEqual([{ time, price: row.premium, event: { ...row, chartOnly: true } }]);
+  expect(view({}, { strategies: [], shadowMarkers: false }, index).signals[0].price).toBe(row.spot);
+  expect(view().master).toBe(feed.master);
+  expect(view().updates.size).toBe(0);
+  expect(view({}, {}, instrument, now - 1).signals).toEqual([]);
+  expect(view({}, {}, instrument, now, [{ time: time + 60 }]).signals).toEqual([]);
+  for (const prefs of [{ adaptiveMarkers: false }, { direction: "PE" }, { mode: "strict" }, { symbols: ["NIFTY"] }])
+    expect(view({}, prefs).signals).toEqual([]);
+  for (const patch of [{ strike: 84500 }, { option_type: "PE" }, { instrument_key: "BSE_FO|999" }, { expiry: session }])
+    expect(view({}, {}, { ...instrument, ...patch }).signals).toEqual([]);
+  for (const patch of [{ strategy: "S3" }, { variant: "compression" }, { mode: "strict" }, { signal_id: "x" },
+    { observed_ms: null }, { observed_ms: start }, { decision_ms: now + 1 }, { observation_only: false },
+    { kind: "signal" }, { plan: {} }, { spot: null }, { premium: null }, { stop: 100 }, { stop: 0 },
+    { target: 100 }, { target2: 120 }, { target2: null }, { target2: Infinity }, { details: {} },
+    { reason: "CONTROLLED_PULLBACK" }, { instrument_key: "NSE_FO|456", contract_key: "NSE_FO|456|" + expiry }])
+    expect(view(patch, {}, index).signals).toEqual([]);
+});
+
+test("S7 coexists with S3 and other decisions without leaking onto NIFTY or another contract", () => {
+  const put = { ...reversal, id: "put", instrument_key: "BSE_FO|999", contract_key: "BSE_FO|999|" + session, side: "PE" };
+  const feed = { ...data, shadow_events: [shadow, reversal, put, reversal], as_of_ms: now };
+  const ids = (pane, prefs) => liveView(feed, subject(pane), params, mockBars, now, preferences(prefs)).signals.map(r => r.event.id);
+  expect(ids(index)).toEqual([event.id, "s", "r", "put"]);
+  expect(ids(option)).toEqual([event.id, "s", "r"]);
+  expect(ids(index, { adaptiveMarkers: false })).toEqual([event.id, "s"]);
+  expect(ids(index, { direction: "PE" })).toEqual(["put"]);
+  const symbol = "NIFTY";
+  const other = { ...reversal, symbol, instrument_key: "NSE_FO|456", contract_key: "NSE_FO|456|" + session };
+  expect(liveView({ ...feed, symbol, events: [], shadow_events: [other] }, subject(INDEX_SHORTCUTS[0]),
+    { ...params, symbol }, mockBars, now, preferences()).signals).toEqual([]);
 });
 
 test("partial consensus never promotes a direction but leaves early Watches visible", () => {
@@ -303,6 +348,41 @@ test("paired inspector identifies S3 shadow without a BUY, links, journal receip
   expect(pair.inspector.textContent).not.toMatch(/BUY|CHoCH|Entry reference|Stop|Target/);
   expect(pair.inspector.querySelector("a")).toBeNull();
   expect(pair.footer.textContent).not.toMatch(/Observed|Watch|Reference/);
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+test("S7 click in the paired workspace exposes the best ask, two targets and stop without promoting a signal", async () => {
+  const { pair, render, canvas } = pairedS5();
+  apiClient.get.mockResolvedValue({ data: { ...data, events: [], shadow_events: [reversal], as_of_ms: now } });
+  await render();
+  expect(canvas().liveSignals.map(row => row.event.id)).toEqual(["r"]);
+  await act(async () => host.querySelector("[data-live]").click());
+  const card = pair.inspector;
+  for (const text of ["S7 · Adaptive Reversal", "SHADOW BUY CE", "SENSEX 84000 CE", "Entry reference · Best ask₹100.00",
+    "Stop₹89.00", "Target 1₹120.00", "Target 2₹130.00", "Spot invalidation84,012.00 pts", "No fills assumed.",
+    "Premium drawdown · 55.00%", "Volume ratio · 1.50×", "CE OI change over 5m · -300", "PE OI change over 5m · 500",
+    "Best bid · ₹99.90", "Prior premium high · ₹200.00", "Test low · ₹90.00", "Book time · 17 Dec, 10:27:10 IST"])
+    expect(card.textContent).toContain(text);
+  expect(card.textContent).not.toMatch(/Controlled pullback|Trail|Observed CE/);
+  expect(card.querySelector("a")).toBeNull();
+  expect(pair.footer.textContent).not.toMatch(/Observed|Watch|Reference/);
+  expect(apiClient.post).not.toHaveBeenCalled();
+  await render(false);
+  expect(canvas().liveSignals).toEqual([]);
+  expect(card.textContent).toBe("");
+});
+
+test("two S7 observations on one candle remain addressable by their original clock and ask", async () => {
+  const { pair, render, canvas } = pairedS5();
+  const next = { ...reversal, id: "second", decision_ms: start + 15000, premium: 101 };
+  apiClient.get.mockResolvedValue({ data: { ...data, events: [], shadow_events: [reversal, next], as_of_ms: now } });
+  await render();
+  await act(async () => canvas().onSelectLive([reversal.id, next.id]));
+  expect(pair.inspector.textContent).toContain("10:27:10.003 IST");
+  expect(pair.inspector.textContent).toContain("10:27:15 IST");
+  await act(async () => pair.inspector.querySelectorAll("button")[1].click());
+  expect(pair.inspector.textContent).toContain("Entry reference · Best ask₹101.00");
+  expect(pair.inspector.querySelector("code").textContent).toBe(next.id);
   expect(apiClient.post).not.toHaveBeenCalled();
 });
 

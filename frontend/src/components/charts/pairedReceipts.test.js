@@ -49,6 +49,14 @@ test("an opening, filtered observation or missing decision candle cannot supply 
   expect(selectionKey(view.signals, receipt.id)).toBeNull();
 });
 
+test("an S7 pin cannot inherit a changed stop, target or observation clock", () => {
+  const row = { ...receipt, strategy: "S7", kind: "shadow", signal_id: null, observed_ms: receipt.decision_ms,
+    stop: 210, target: 280, target2: 300, details: { spot_invalidation: 82650 } };
+  const key = patch => selectionKey(project({ ...row, ...patch }).signals, row.id);
+  for (const patch of [{ stop: 211 }, { target: 281 }, { target2: 301 }, { observed_ms: row.observed_ms + 1 },
+    { details: { spot_invalidation: 82645 } }]) expect(key(patch)).not.toEqual(key());
+});
+
 test("a pin survives a normal refresh, never a changed leg, filtered group or clock", () => {
   const ids = [receipt.id, second.id];
   const key = selectionKey(project(receipt, second).signals, ids);

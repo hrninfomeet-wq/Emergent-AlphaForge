@@ -25,6 +25,7 @@ const submitted = (revision, enabled) => expect(apiClient.post).toHaveBeenLastCa
 );
 
 beforeEach(() => {
+  localStorage.clear();
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   jest.useFakeTimers();
   jest.setSystemTime(at("11:36:26"));
@@ -38,6 +39,24 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
   jest.useRealTimers();
+});
+
+test("S7 chart preference is immediate, independent of the six live strategies and local to this browser", async () => {
+  await render();
+  expect(host.textContent).toContain("S7 · Adaptive Reversal · SENSEX shadow markers only");
+  const box = host.querySelector('input[type="checkbox"]');
+  expect(box.checked).toBe(true);
+  await click("None");
+  expect(box.checked).toBe(true);
+  await click(box);
+  expect(box.checked).toBe(false);
+  expect(JSON.parse(localStorage.getItem("alphaforge.astra.live.v1")).adaptiveMarkers).toBe(false);
+  expect(pressed()).toEqual([]);
+  expect(apiClient.post).not.toHaveBeenCalled();
+  await click("All");
+  expect(box.checked).toBe(false);
+  expect(pressed()).toEqual(all);
+  expect(apply().disabled).toBe(true);
 });
 
 test("draft starts from the pending selection, stays local and only applies once to the dated revision", async () => {

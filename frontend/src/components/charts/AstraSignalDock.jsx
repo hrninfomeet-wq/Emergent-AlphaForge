@@ -91,6 +91,7 @@ export default function AstraSignalDock({ dockHost, statusHost, layer, model, St
             className="block w-full rounded bg-slate-800 px-2 py-1 text-left hover:bg-slate-700"
             onClick={() => { hover(null); select(event.id); }}>
             {event.strategy} · {label(event)} · {event.strike} {replay ? "Replay" : observationSource(event)}
+            {event.strategy === "S7" && ` · ${event.side} · ${journalTime(event.decision_ms, true)} IST`}
           </button>)}
           {pinned && <button type="button" onClick={close}>Close</button>}
         </div>}

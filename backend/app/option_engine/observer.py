@@ -513,6 +513,10 @@ async def run(db, stream=None):
     from .maintenance import maintain
 
     jobs = [maintain(db)]
+    if stream is not None and live_view():
+        from . import s7_observer
+
+        jobs.append(s7_observer.run(db, stream))
     if daily_enabled():
         from . import daily
 

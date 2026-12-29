@@ -20,6 +20,7 @@ export function preferences(input) {
   const raw = input || {};
   const result = { alerts: raw.alerts === true, sound: raw.sound === true,
     shadowMarkers: raw.shadowMarkers !== false,
+    adaptiveMarkers: raw.adaptiveMarkers !== false,
     earlyMarkers: raw.earlyMarkers !== false,
     hiddenTestRules: Array.isArray(raw.hiddenTestRules) ? raw.hiddenTestRules.filter(id => typeof id === "string") : [],
     mode: modes.includes(raw.mode) ? raw.mode : "all",

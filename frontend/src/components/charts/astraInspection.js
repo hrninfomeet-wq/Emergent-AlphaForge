@@ -5,6 +5,7 @@ import { readable } from "./chartPresentation";
 const price = n => Number.isFinite(n) && n > 0;
 const conflict = e => e.arbitration === "SIDE_CONFLICT" || e.reason === "SIDE_CONFLICT";
 export const chartStage = e => e.earlyClose ? (e.kind === "early" ? "1m EARLY" : "1m INVALIDATED")
+  : e.kind === "shadow" && e.strategy === "S7" ? "SHADOW BUY"
   : e.kind === "shadow" && e.variant === "controlled_pullback_1m" ? "1m SHADOW" : e.kind.toUpperCase();
 export const label = e => conflict(e) ? "Conflict" : e.kind === "signal" ? "BUY " + e.side
   : e.chartOnly ? chartStage(e) : readable(e.kind);
@@ -84,6 +85,12 @@ export function watchFor(e, saved, cutoff, ticks = false) {
 export function liveModel(event, option, update, error = false) {
   if (!event) return null;
   if (event.chartOnly) {
+    if (event.kind === "shadow" && event.strategy === "S7") {
+      return { event, option, entry: event.premium, basis: event.details.premium_basis, stop: event.stop,
+        targets: [{ price: event.target }, { price: event.target2 }], shadowLevels: true,
+        status: "Research only · No trade alert", note: "Reference levels at observation time. No fills assumed.",
+        lastUpdate: event.observed_ms, links: [] };
+    }
     const status = {
       watch: "Awaiting strategy confirmation",
       early: "Experimental · 1m price check passed",

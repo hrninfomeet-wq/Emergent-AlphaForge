@@ -76,7 +76,8 @@ function ReceiptMarkers({ chart, series, signals = [], theme, onSelect, onHover,
   for (const { event, time, price } of rows) {
     // One label per state on a candle. Strict/local copies and simultaneous
     // legs share a click target without merging with a BUY at the same price.
-    const key = live && event.chartOnly ? [time, event.kind, event.mode === "shadow" ? event.variant : ""].join("/")
+    const key = live && event.chartOnly ? [time, event.kind, event.mode === "shadow" ? event.variant : "",
+      event.strategy === "S7" ? event.contract_key : ""].join("/")
       : time + "/" + price;
     if (!points.has(key)) points.set(key, { time, price, sides: [], ids: [], events: [] });
     const point = points.get(key);
@@ -162,8 +163,12 @@ const lifecycleLabels = {
 // Keep every receipt at a shared point addressable, with one compact marker.
 function livePoint(events, theme, paired, option) {
   if (events[0]?.chartOnly) {
-    const { kind, variant } = events[0];
+    const { kind, variant, strategy, strike } = events[0];
     const side = [...new Set(events.map(e => e.side))].sort().join("/");
+    if (kind === "shadow" && strategy === "S7") {
+      return { badge: kind, color: chartInk("#c4a3ff", theme),
+        text: "S7 SHADOW BUY " + strike + " " + side + (events.length > 1 ? " +" + (events.length - 1) : "") };
+    }
     const [label, ink] = {
       watch: ["WATCH", "#fbbf24"],
       early: ["1m EARLY", "#67e8f9"],
@@ -214,7 +219,7 @@ function livePoint(events, theme, paired, option) {
 
 // Temporary inspection guides. These never enter position, drawing or order state.
 function LiveGuides({ series, theme, model, test = false }) {
-  const { entry, stop, targets, trail, replay, indicative } = model;
+  const { entry, stop, targets, trail, replay, indicative, shadowLevels } = model;
   const first = targets[0]?.price, second = targets[1]?.price;
   useLayoutEffect(() => {
     const rows = [[entry, replay ? "Sim entry" : "Entry ref", "#70b8ef"], [stop, "Stop", "#fb7185"],
@@ -222,10 +227,10 @@ function LiveGuides({ series, theme, model, test = false }) {
       [trail, "Trail", "#fbbf24"]];
     const lines = rows.filter(([price]) => Number.isFinite(price) && price > 0).map(([price, label, ink]) =>
       series.createPriceLine({ price, color: chartInk(ink, theme), lineStyle: LineStyle.Dashed,
-        lineWidth: 1, axisLabelVisible: true, title: (test ? "TEST" : replay ? "Replay" : "ASTRA") + " · " + label +
+        lineWidth: 1, axisLabelVisible: true, title: (test ? "TEST" : replay ? "Replay" : shadowLevels ? "S7 SHADOW" : "ASTRA") + " · " + label +
           (indicative && price !== entry ? " (indicative)" : "") }));
     return () => lines.forEach(line => series.removePriceLine(line));
-  }, [series, theme, entry, stop, first, second, trail, replay, indicative, test]);
+  }, [series, theme, entry, stop, first, second, trail, replay, indicative, shadowLevels, test]);
   return null;
 }
 
@@ -613,7 +618,7 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
         instrument.option_type === testEvent.side && instrument.strike === testEvent.strike &&
         <LiveGuides test series={orderRuntime.series} theme={chartBackground}
           model={{ entry: testEvent.entry, stop: testEvent.stop, targets: [{ price: testEvent.target }] }} />}
-      {orderRuntime && !onReplayPick && instrument.kind === "option" && guideEvent?.kind === "signal" &&
+      {orderRuntime && !onReplayPick && instrument.kind === "option" && (guideEvent?.kind === "signal" || guides?.shadowLevels) &&
         guideEvent.arbitration !== "SIDE_CONFLICT" && guideEvent.reason !== "SIDE_CONFLICT" &&
         instrument.instrument_key === guideEvent.instrument_key && instrument.expiry === guideEvent.expiry &&
         instrument.option_type === guideEvent.side && Number(instrument.strike) === guideEvent.strike &&

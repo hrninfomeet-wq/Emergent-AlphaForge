@@ -451,4 +451,11 @@ async def load(db, s, cutoff, *, include_ticks=True, session_scope=True):
             from .shadow_view import events as shadow_events
             early, baseline = await asyncio.gather(s3_minute.events(db, s, cutoff), shadow_events(db, s, cutoff))
             result["shadow_events"] = [e for e in early + baseline if session_strategies.include(schedule, e)]
+        # S7 is an independent, observation-only full-session scanner. Its
+        # nearest listed expiry can differ from the chart's trading date.
+        if s.symbol == "SENSEX":
+            from . import s7_observer
+            adaptive = await s7_observer.events(db, s, cutoff)
+            if adaptive:
+                result.setdefault("shadow_events", []).extend(adaptive)
     return result

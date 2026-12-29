@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Check, RotateCw } from "lucide-react";
 import { apiClient } from "../../lib/api";
 import { STRATEGIES } from "../../lib/astraReplay";
+import { useAstraPreferences } from "../../lib/astraLive";
 import { strategyNames } from "../../lib/astraVariants";
 import { journalTime } from "../../lib/s5JournalTime";
 import "./astraSessionStrategies.css";
@@ -17,6 +18,7 @@ const day = iso => new Date(iso + "T12:00:00+05:30").toLocaleDateString("en-GB",
   { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
 
 function Editor() {
+  const [prefs, update] = useAstraPreferences();
   const [info, setInfo] = useState(null);
   const [draft, setDraft] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -87,6 +89,14 @@ function Editor() {
         : (saved ? "Saved. " : "") + (draft.length ? "Resets to all six next session." : "New ASTRA signals paused for this session.")}</p>
       <p>Earlier signals stay on the chart. Research continues for all six. S3 pullback stays in shadow mode.</p>
     </>}
+    <label className="mt-2 flex items-center gap-2 border-t border-slate-700 pt-2 text-violet-200">
+      <input type="checkbox" checked={prefs.adaptiveMarkers}
+        onChange={e => update({ adaptiveMarkers: e.target.checked })} />
+      S7 · {strategyNames.S7} · SENSEX shadow markers only
+    </label>
+    <p>Changes appear immediately on ASTRA Live charts in this browser. S7 never sends alerts or orders.</p>
+    {prefs.adaptiveMarkers && (!prefs.symbols.includes("SENSEX") || prefs.mode !== "all") &&
+      <p>To see S7, select SENSEX and Both sources in <a className="underline" href="/journal?lane=astra">Filters and alerts</a>.</p>}
   </section>;
 }
 

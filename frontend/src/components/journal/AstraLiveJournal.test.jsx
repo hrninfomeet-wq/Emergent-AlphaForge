@@ -334,6 +334,10 @@ test("filters and alerts are independent, changes never retarget the linked even
   expect(prefs.shadowMarkers).not.toBe(false);
   await click("S3 shadow markers");
   expect(prefs.shadowMarkers).toBe(false);
+  expect(prefs.adaptiveMarkers).not.toBe(false);
+  await click("S7 shadow markers");
+  expect(prefs.adaptiveMarkers).toBe(false);
+  expect(prefs.alertStrategies).not.toContain("S7");
   expect(rows()[0]).toContain("Setup");
   await change(labelled("Sort observations"), "oldest");
   expect(rows()[0]).toContain("Strict");
@@ -358,6 +362,7 @@ test("filters and alerts are independent, changes never retarget the linked even
   await click("Show all");
   expect(prefs.earlyMarkers).toBe(true);
   expect(prefs.shadowMarkers).toBe(true);
+  expect(prefs.adaptiveMarkers).toBe(true);
   expect(rows()).toHaveLength(3);
   expect(prefs.alertStrategies).not.toContain("S2");
 });
