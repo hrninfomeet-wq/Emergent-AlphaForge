@@ -10,6 +10,11 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA · NIFTY expiry observation · 29 December 2026
+
+- [x] S4 range rejection returned `NO_SETUP`. All 33 decisions from 14:17 through 14:49 IST returned `NO_REJECTION`. The 15:10:03 read agreed with all four final checkpoints. All 15 range bars and 49 spot minutes were available (45 primary, 4 WebSocket, 0 warehouse). No missing input or option veto. No decision book, next ask, stop or timed bid exit, fees or candle result to score.
+- [x] The separate master S4 was blocked at 14:00 by an invalid strict spot prefix and a local range veto. S5 missed 09:20 before the 09:22:36 contract master. No eligible S5 recovery attempts. All 72 minute reports matched the retention registry, due 23 February 2027. No promotion.
+
 ### ASTRA · Post-close audit and release · 28 December 2026
 
 - [x] [After-close audit](astra/2026-12-28-live-validation.md#after-close-release-audit) complete. Installed `e690c687` with `main.7582129b.js` at 16:22 IST. Reproduced and fixed global header retry amplification and leading BSE trades in the isolated monitor. All 2,034 isolated tests passed. Verified the running images, source hash, eight zone views and unchanged hashes for 2,324 session records. Preserve the earlier market cohorts. No market samples exist for the closing repair.
@@ -163,7 +168,8 @@
 
 - [x] [Deployment, backtests and review instructions](astra/continuity-20261224.md). Paired apps serve `2812f1ed`. Sealed alternate S5 option pairs require timely index evidence. All original quote-aware replays matched. No S3 candidate passed the full-period test. Keep the three alternatives outside live calls.
 - [ ] **Monday 28 December**. Use the existing all-strategy checkpoints. Check both indices' `journals.s5_continuity` primary failures, recovered sources and skipped reasons. Verify restored signals have the original pin and receipt clocks. If no failures occur, leave recovery effectiveness unmeasured. Also check S2 reserve coverage.
-- [ ] **Tuesday 29 December NIFTY and Thursday 31 December SENSEX**. Both one-day Windows tasks are registered. Separate thread reviews are scheduled at 08:12, 13:12 and 15:12 IST. Check actual expiry and quote coverage. Report gap vs veto vs no setup and the ten-minute S4 rejection result using the dated instructions above. Do not promote.
+- [x] **Tuesday 29 December NIFTY**. Reconciled the [S4 forward study](astra/continuity-20261224.md#checkpoint-2--s4-forward-validation) with the installed app. See the 29 December result above.
+- [ ] **Thursday 31 December SENSEX**. Verify the dated task, expiry, input coverage and S5 continuity. Reconcile the S4 ten-minute quote path separately from candles. Compare with NIFTY, then end the follow-up. Do not promote.
 
 ### ASTRA · Live input coverage deployed · 24 December 2026
 

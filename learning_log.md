@@ -1,5 +1,10 @@
 # Learning Log
 
+## 2026-12-29 — NIFTY expiry
+
+- A breakout alone cannot qualify for the S4 rejection study. The 14:00–14:15 range was 25,199.50–25,244.05. The 14:16 close of 25,195.20 broke below it and the 14:17 close of 25,184.80 continued lower. No fresh break returned inside on the next close across 33 checks. No option path was triggered.
+- Reconcile the dated reports against the live reader and retention hashes. Task Scheduler showed one missed run, yet all 72 minute files and their hashes were present. Count the decisions once. Keep this complete no-setup result separate from the master S4 opening blocks and S5’s missed reference.
+
 ## 2026-12-28 — Post-close release
 
 - Separate market time, receipt time and the cutoff of the consuming reader. A leading BSE print hid a valid previous trade in the monitor. Testing both recorded clock sequences reproduced it. Keep the same-minute, fresh, same-connection trade until the leading price becomes eligible. A delayed pane alone cannot establish a missed signal.
