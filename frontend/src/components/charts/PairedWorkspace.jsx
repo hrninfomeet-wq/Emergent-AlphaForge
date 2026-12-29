@@ -31,7 +31,7 @@ export default function PairedWorkspace({ onClassic }) {
   const [reports, setReports] = useState([]);
   const [focused, setFocused] = useState(0);
   const [expanded, setExpanded] = useState(null);
-  const [chain, setChain] = useState(false);
+  const [chain, setChain] = useState(null);
   const [markets, setMarkets] = useState(false);
   const [panel, setPanel] = useState(null);
   const [toolbar, setToolbar] = useState(null);
@@ -123,8 +123,8 @@ export default function PairedWorkspace({ onClassic }) {
     setFocused(0);
     setState(previous => ({ ...previous, symbol: next }));
   };
-  const change = (pane, patch) => setState(previous => ({
-    ...previous, pairs: { ...previous.pairs, [symbol]: previous.pairs[symbol].map((tile, i) =>
+  const change = (pane, patch, target = symbol) => setState(previous => ({
+    ...previous, symbol: target === symbol ? previous.symbol : target, pairs: { ...previous.pairs, [target]: previous.pairs[target].map((tile, i) =>
       pane === i || patch.timeframe ? { ...tile, ...patch } : tile) },
   }));
   const interval = value => {
@@ -135,20 +135,21 @@ export default function PairedWorkspace({ onClassic }) {
   const openChain = () => {
     if (historyOnly || locked) return;
     setPanel(null);
-    setChain(true);
+    setChain(index);
   };
-  const selectOption = instrument => {
+  const selectOption = (instrument, target = index) => {
     if (historyOnly || locked) return;
-    if (!validPin(index, instrument) || instrument.expiry < sessionDate(Date.now())) {
+    if (!validPin(target, instrument) || instrument.expiry < sessionDate(Date.now())) {
       setSelectionError("The selected option is expired or does not match this index. Select a listed contract.");
       return;
     }
     setSelectionError("");
     setExpanded(null);
-    if (optionId(instrument) !== optionId(option)) {
+    if (target.symbol !== symbol || optionId(instrument) !== optionId(option)) {
       setInspection(null);
-      setReports(previous => [previous[0]]);
-      change(1, { instrument });
+      setReports(previous => target.symbol === symbol ? [previous[0]] : []);
+      // Commit the browsed index and its contract together, preserving the other pair.
+      change(1, { instrument }, target.symbol);
     }
     setFocused(1);
     timeline.lead(0);
@@ -167,10 +168,9 @@ export default function PairedWorkspace({ onClassic }) {
     }
     setSelectionError("");
     setPanel(null);
-    if (chainOnly || instrument.kind === "index") {
-      switchIndex(underlying.symbol);
-      if (chainOnly) setChain(true);
-    } else selectOption(instrument);
+    if (chainOnly) setChain(underlying);
+    else if (instrument.kind === "index") switchIndex(underlying.symbol);
+    else selectOption(instrument);
   };
   const showSignals = useCallback(() => toggle("signals"), [toggle]);
   const focusName = active ? option?.strike + " " + option?.option_type : index.name;
@@ -271,6 +271,7 @@ export default function PairedWorkspace({ onClassic }) {
           visible={showPositions} setVisible={setShowPositions}/>
       </>}
     </section>}
-    {chain && !historyOnly && <ChartOptionChain instrument={index} onSelect={selectOption} onClose={() => setChain(false)}/>}
+    {chain && !historyOnly && <ChartOptionChain instrument={chain} onIndexChange={setChain}
+      onSelect={instrument => selectOption(instrument, chain)} onClose={() => setChain(null)}/>}
   </div>;
 }

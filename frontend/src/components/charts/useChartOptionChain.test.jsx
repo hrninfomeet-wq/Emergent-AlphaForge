@@ -1,11 +1,12 @@
-import React, { act } from "react";
+import React, { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import useChartOptionChain from "./useChartOptionChain";
+import ChartOptionChain from "./ChartOptionChain";
 import { chartOptionApi as api } from "../../lib/chartOptionApi";
 
 jest.mock("../../lib/chartOptionApi", () => ({ chartOptionApi: { expiries: jest.fn(), chain: jest.fn(), stream: jest.fn() } }));
-const a = { instrument_key: "NSE_INDEX|Nifty 50", symbol: "NIFTY" };
-const b = { instrument_key: "BSE_INDEX|SENSEX", symbol: "SENSEX" };
+const a = { instrument_key: "NSE_INDEX|Nifty 50", symbol: "NIFTY", kind: "index" };
+const b = { instrument_key: "BSE_INDEX|SENSEX", symbol: "SENSEX", kind: "index" };
 const expiry = "2026-11-10", later = "2026-11-17";
 const deferred = () => { let resolve; const promise = new Promise((yes) => { resolve = yes; }); return { promise, resolve }; };
 const snapshot = (key = a, date = expiry) => ({ underlying: key, expiry: date, expiries: [expiry, later], spot: 25000, atm_strike: 25000,
@@ -41,6 +42,75 @@ test("instrument replacement aborts pending metadata and cannot render the previ
   const pending = deferred(); api.expiries.mockReturnValueOnce(pending.promise); await render(); const signal = api.expiries.mock.calls[0][1].signal;
   await render(b); expect(signal.aborted).toBe(true); expect(state.data.underlying.instrument_key).toBe(b.instrument_key);
   await act(async () => pending.resolve({ underlying: a, expiries: [later] })); expect(state.expiry).toBe(expiry); expect(api.chain).toHaveBeenCalledTimes(1);
+});
+
+test("the dialog switches from an option's underlying to SENSEX without selecting a chart", async () => {
+  const onSelect = jest.fn(), onClose = jest.fn();
+  const option = { instrument_key: "NSE_FO|123", underlying_key: a.instrument_key, kind: "option" };
+  function Dialog() {
+    const [instrument, setInstrument] = useState(option);
+    return <ChartOptionChain instrument={instrument} onIndexChange={setInstrument} onSelect={onSelect} onClose={onClose} />;
+  }
+  api.expiries.mockResolvedValueOnce({ underlying: a, expiries: [expiry] });
+  api.chain.mockResolvedValueOnce(snapshot());
+  await act(async () => root.render(<Dialog />));
+  const buttons = container.querySelectorAll('[aria-label="Option chain index"] button');
+  expect([...buttons].map(button => button.textContent)).toEqual(["Nifty 50", "SENSEX"]);
+  expect(buttons[0].getAttribute("aria-pressed")).toBe("true");
+  const leg = { instrument_key: "BSE_FO|456", underlying_key: b.instrument_key };
+  api.expiries.mockResolvedValueOnce({ underlying: b, expiries: [later] });
+  api.chain.mockResolvedValueOnce({ ...snapshot(b, later), rows: [{ strike: 82000, atm: true, pe: { instrument: leg } }] });
+  await act(async () => buttons[1].click());
+  expect(streams[0].close).toHaveBeenCalledTimes(1);
+  expect(api.chain).toHaveBeenLastCalledWith(b.instrument_key, { expiry: later, radius: 20 }, expect.any(Object));
+  expect(buttons[1].getAttribute("aria-pressed")).toBe("true");
+  expect(container.querySelector('[aria-label="Load 25000 CE chart"]')).toBeNull();
+  expect(onSelect).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  await act(async () => container.querySelector('[aria-label="Load 82000 PE chart"]').click());
+  expect(onSelect).toHaveBeenCalledWith(leg);
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+test("switching back during discovery clears the previous expiry, strike window and stream warning", async () => {
+  await render();
+  await act(async () => state.setExpiry(later));
+  await act(async () => state.moveWindow(1));
+  const old = streams.at(-1);
+  await act(async () => old.emit("stream_error", { warnings: ["offline"] }));
+  const pending = deferred();
+  api.expiries.mockReturnValueOnce(pending.promise);
+  await render(b);
+  expect(state.data).toBeNull();
+  expect(state.warnings).toEqual([]);
+  await render(a);
+  await act(async () => {
+    pending.resolve({ underlying: b, expiries: [later] });
+    old.emit("snapshot", snapshot(a, later));
+  });
+  expect(state.data.underlying).toEqual(a);
+  expect(api.chain).toHaveBeenLastCalledWith(a.instrument_key, { expiry, radius: 20 }, expect.any(Object));
+});
+
+test("a different index in the expiry response cannot populate the selected chain", async () => {
+  api.expiries.mockResolvedValueOnce({ underlying: a, expiries: [expiry] });
+  await render(b);
+  expect(state.error).toContain("could not be loaded");
+  expect(api.chain).not.toHaveBeenCalled();
+});
+
+test("leaving a pending chain for an index with no expiries keeps refresh available", async () => {
+  const pending = deferred();
+  api.chain.mockReturnValueOnce(pending.promise);
+  await render();
+  expect(state.loading).toBe(true);
+  api.expiries.mockResolvedValueOnce({ underlying: b, expiries: [] });
+  await render(b);
+  await act(async () => pending.resolve(snapshot(a)));
+  expect(state.empty).toBe(true);
+  expect(state.loading).toBe(false);
+  expect(state.data).toBeNull();
+  expect(api.stream).not.toHaveBeenCalled();
 });
 
 test("stream snapshots replace quotes including nulls, deduplicate REST identity and become stale on silence", async () => {

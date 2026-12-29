@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import { RefreshCw, X } from "lucide-react";
 import useChartOptionChain from "./useChartOptionChain";
+import { PAIR_INDICES } from "../../lib/pairedContract";
 import { finiteValue, priceText, timeText } from "./chartPresentation";
 import "./chartOptionChain.css";
 
@@ -22,9 +23,10 @@ function QuoteCells({ leg, side, strike, itm, onChoose }) {
   return side === "CE" ? <>{metrics}{price}</> : <>{price}{[...metrics].reverse()}</>;
 }
 
-export default function ChartOptionChain({ instrument, onSelect, onClose }) {
+export default function ChartOptionChain({ instrument, onIndexChange, onSelect, onClose }) {
   const state = useChartOptionChain(instrument);
   const { data, expiry, expiries, loading, error, warnings, empty, status, streamHealthy } = state;
+  const indexKey = data?.underlying?.instrument_key || instrument?.underlying_key || instrument?.instrument_key;
   const dialog = useRef(null), closeButton = useRef(null), titleId = useId(), descriptionId = useId();
   const scrollContainer = useRef(null);
   const rows = data?.rows || [];
@@ -57,6 +59,13 @@ export default function ChartOptionChain({ instrument, onSelect, onClose }) {
       <header className="chart-option-header"><div><small>OPTION CHAIN</small><h2 id={titleId}>{data?.underlying?.symbol || instrument?.symbol || "Options"}</h2></div>
         <button ref={closeButton} type="button" className="chart-option-close" aria-label="Close option chain" onClick={onClose}><X size={18} /></button></header>
       <div className="chart-option-toolbar">
+        <div className="chart-option-indices" role="group" aria-label="Option chain index">
+          {PAIR_INDICES.map(item => <button type="button" key={item.instrument_key}
+            aria-pressed={indexKey === item.instrument_key}
+            onClick={() => { if (indexKey !== item.instrument_key) onIndexChange(item); }}>
+            {item.name}
+          </button>)}
+        </div>
         <label>Expiry <select aria-label="Option expiry" value={expiry} disabled={loading || !expiries.length} onChange={(event) => state.setExpiry(event.target.value)}>{!expiries.length && <option value="">Unavailable</option>}{expiries.map((date) => <option key={date} value={date}>{date}</option>)}</select></label>
         <span title="Spot and ATM use the REST snapshot; exchange quote time is unavailable.">Spot (snapshot) <strong>{finiteValue(data?.spot) ? priceText(data.spot) : "—"}</strong></span><span>ATM <strong>{numberText(data?.atm_strike, 2)}</strong></span>
         <span className={`chart-option-status ${streamHealthy && status === "Live updates" ? "is-streaming" : ""}`} role="status">{loading ? "Loading…" : status}</span>

@@ -204,9 +204,8 @@
 .chart-indicator-legend { align-items: center; }
 .chart-replay-controls {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
+  flex-direction: column;
+  gap: 3px;
   min-width: 0;
   margin-inline-start: auto;
   padding: 4px 6px;
@@ -231,8 +230,24 @@
 .chart-replay-controls button:hover:not(:disabled), .chart-replay-controls button:focus-visible { background: var(--replay-active, #33466d); }
 .chart-replay-controls :focus-visible, .chart-tile .chart-replay-launch:focus-visible { outline: 2px solid var(--replay-focus, #b4c5ff); outline-offset: 2px; }
 .chart-replay-controls label { display: flex; align-items: center; gap: 5px; }
-.chart-replay-status { font-variant-numeric: tabular-nums; }
-.chart-replay-error { color: var(--replay-error, #ffb1b5); }
+.chart-replay-actions, .chart-replay-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+/* Only the controls determine the bar width. Reserve the loading line in narrow tiles. */
+.chart-replay-status, .chart-replay-error {
+  contain: inline-size;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.chart-replay-status { container: replay-status / inline-size; font-variant-numeric: tabular-nums; }
+@container replay-status (max-width: 28em) {
+  .chart-replay-status > span { display: block; min-height: 2lh; }
+}
+.chart-replay-error [role="alert"] { color: var(--replay-error, #ffb1b5); }
 .chart-status.chart-replay-badge { background: #2d3058; color: #ddd7ff; }
 .chart-replay-picker, .chart-replay-picker canvas { cursor: crosshair !important; }
 .chart-signal-box-controls {

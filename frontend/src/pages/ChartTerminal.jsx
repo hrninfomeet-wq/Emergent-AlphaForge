@@ -237,6 +237,7 @@ function Workspace({ onPair }) {
       <ChartPositions positions={positions} positionsAt={validData?.positionsAt} now={now} warnings={validData?.positionWarnings || []} error={validData?.positionError || ''} origin={origin} setOrigin={setOrigin} visible={showPositions} setVisible={setShowPositions} />
     </>}
     </div></div>
-    {!historyOnly && chainInstrument && <ChartOptionChain instrument={chainInstrument} onSelect={instrument => changeTile(state.active, {instrument})} onClose={() => setChainInstrument(null)} />}
+    {!historyOnly && chainInstrument && <ChartOptionChain instrument={chainInstrument} onIndexChange={setChainInstrument}
+      onSelect={instrument => changeTile(state.active, {instrument})} onClose={() => setChainInstrument(null)} />}
   </div>;
 }
