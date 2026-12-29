@@ -10,6 +10,12 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA · 30 December 2026
+
+- [x] Installed [S7 Adaptive Reversal](astra/s7-adaptive-reversal.md) in paired release `ad6d900a`. The SENSEX observer has its own journal and read-only shadow projection, independent of the six master strategies. Releases and rollback use the existing chart deployment with unchanged companion services.
+- [x] Passed 2,077 ASTRA and option-engine tests on an isolated database and 667 frontend tests. The installed bundle `main.5e846cda.js` rendered synthetic ASGI output on both panes, including the original one-minute clock, strike, ask, stop and targets. No test record entered the app. Ten prior session records retained their checksums.
+- [ ] Forward evidence remains outstanding. During a connected session, check `astra_s7_reversals` for worker status, matched identities on a turn, missing evidence, observed chart receipts and bid paths. Never count an unavailable premium or late book as a verified non-signal.
+
 ### Charts · 29 December 2026
 
 - [x] Installed `63971b49` from `codex/chart-replay-chain` on top of `e690c687`. Replay status now sits below the controls. Nifty 50 and SENSEX are selectable inside Option chain. Closing preserves the chart. Choosing a contract updates the matching pair.

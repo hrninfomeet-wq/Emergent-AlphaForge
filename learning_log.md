@@ -1,5 +1,12 @@
 # Learning Log
 
+## 2026-12-30 · SENSEX S7, pre-open
+
+- Installed `ad6d900a` at 01:49 IST. S7 is a chart-only observation that reuses the existing data connection. Keep the independent dated Windows alerts separate. A master status of “No signal observed” can coexist with a visible S7 marker.
+- Lesson. Dated strike and side alone do not identify a contract. Match the active option ID across the full OI window. Twenty-two of 536 active legacy contracts lacked a first-seen field. The dated master snapshot supplies a conservative first observation for those rows when available before the decision.
+- Confirmed. The archive matched all 536 legs in each of 359 minutes on 29 December. Comparing 89,760 option windows to the existing scanner produced 9,503 matching premium patterns. A disposable database and ASGI test verified the complete S7 worker, persisted receipt, cursor and response. The installed app rendered the synthetic event on the correct index and option candle. Its real observer remained idle before the open.
+- Avoid importing the chart service into ASTRA, treating premium patterns as executable trades, or adding a shadow observation to master arbitration. No live-market performance was measured. Request limits and stale quotes can leave a reversal unpriced.
+
 ## 2026-12-29 — Chart replay and option chains
 
 - Lesson. Measure every control while a candle request is pending. On the old build, Next bar moved 45.17 CSS pixels sideways at 1,720 pixels wide. At 890 pixels in Paired it also moved 29 pixels vertically. Comparing only settled frames missed the jump.

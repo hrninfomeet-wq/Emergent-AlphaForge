@@ -2,6 +2,11 @@
 
 All notable changes to AlphaForge Trading Lab.
 
+## 2026-12-30 · ASTRA S7 Adaptive Reversal
+
+- [S7](docs/astra/s7-adaptive-reversal.md) observes nearest-expiry SENSEX calls and puts on spot reversals. Each contract's recent range and volume set the premium test. There is no fixed drawdown or strike list.
+- ASTRA Live shows a purple S7 SHADOW BUY marker on the index and matching option. Click for entry, stop, two targets, invalidation and evidence. S7 stays separate from master calls, alerts and orders.
+
 ## 2026-12-29 · Chart controls
 
 - Bar replay keeps its buttons in place while the candle time and loading message update below them.
