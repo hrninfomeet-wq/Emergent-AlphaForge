@@ -653,6 +653,8 @@ async def mark_paper_trade(trade_id: str, req: PaperMarkReq):
     trade = await db.paper_trades.find_one({"id": trade_id}, {"_id": 0})
     if not trade:
         raise HTTPException(404, "Paper trade not found")
+    from app.paper_settlement import recover_terms
+    await recover_terms(db, trade)
     _require_open(trade)
     _check_premium(trade, req.last_price, req.override_sanity)
     updated = mark_trade_to_market(trade, last_price=req.last_price, auto_close_on_risk=req.auto_close_on_risk)
@@ -670,6 +672,8 @@ async def close_paper_trade(trade_id: str, req: PaperCloseReq):
     trade = await db.paper_trades.find_one({"id": trade_id}, {"_id": 0})
     if not trade:
         raise HTTPException(404, "Paper trade not found")
+    from app.paper_settlement import recover_terms
+    await recover_terms(db, trade)
     _require_open(trade)
     _check_premium(trade, req.exit_price, req.override_sanity)
     updated = close_trade(trade, exit_price=req.exit_price, reason=req.reason)

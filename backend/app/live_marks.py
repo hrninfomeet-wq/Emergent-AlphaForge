@@ -192,7 +192,10 @@ def index_expiry(pos: Dict[str, Any]) -> Optional[str]:
     if not re.match(r"^(?:BANKNIFTY|NIFTY|SENSEX)\d", str(pos.get("tsym") or "").upper()):
         return None
     if pos.get("expiry_date"):
-        return str(pos["expiry_date"])
+        try:
+            return date.fromisoformat(str(pos["expiry_date"])[:10]).isoformat()
+        except ValueError:
+            pass
     if pos.get("exd"):
         from app.live.flattrade_symbol import _parse_exd, SymbolResolutionError
         try:

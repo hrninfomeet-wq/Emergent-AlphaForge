@@ -79,6 +79,7 @@ async def test_feed_is_dated_and_causal_even_on_late_or_repeated_publication():
     assert "expiring_index_status" not in ref(close + 39)
     assert ref(close + 40)["expiring_index_status"]["status"] == "NORMAL_CLOSE"
     assert "expiring_index_status" not in s.book.reference("SENSEX", DAY, close + 40)
+    assert "expiring_index_status" not in ref(at("15:45"))
     await s.book.ingest([tick(close, close + 80), tick(close, close + 86_400_000)])
     assert ref(close + 80)["status"] == "indicative" and ref(close + 80)["trading_closed"]
     s.book.restore(final())
@@ -92,6 +93,19 @@ async def test_feed_is_dated_and_causal_even_on_late_or_repeated_publication():
 def test_bad_final_is_not_a_zero(price):
     with pytest.raises(ValueError):
         s.final_record("NIFTY", DAY, price, at("18:00"), "NSE_bhavcopy")
+
+
+def test_explicit_hold_scenario_cannot_use_future_or_different_expiry():
+    from app.option_backtest import replay_expiry_holding
+    params = dict(symbol="NIFTY", side="CE", strike=25100, expiry=DAY, entry_premium=70, quantity=65)
+    for record in (None, dict(final(), expiry="2026-12-22"), dict(final(), symbol="SENSEX"),
+                   dict(final(), status="indicative")):
+        assert replay_expiry_holding(**params, official=record, as_of_ms=at("19:00"))["gross_pnl"] is None
+    assert replay_expiry_holding(**params, official=final(), as_of_ms=at("17:59"))["cash_value"] is None
+    result = replay_expiry_holding(**params, official=final(), as_of_ms=at("18:00"))
+    assert result["status"] == "CASH_SETTLED" and result["gross_pnl"] == 497.25
+    assert result["cash_value"] == 5047.25 and "exit_price" not in result
+    assert result["net_pnl"] == cash_close(trade(), final(), at("18:00"))["net_realized_pnl"]
 
 
 def test_historical_expiry_payouts():
@@ -190,6 +204,30 @@ async def test_mongo_replay_and_racing_square_off(monkeypatch):
         outcomes = await asyncio.gather(*(resolve_expired_trade(db, pending, at("18:10")) for _ in range(2)))
         assert sum(r.get("realized_pnl") == 497.25 for r in outcomes) == 1
         assert (await db.paper_trades.find_one({"id": t["id"]}))["status"] == "CLOSED"
+    finally:
+        await client.drop_database(db.name)
+        client.close()
+
+
+@pytest.mark.asyncio
+async def test_legacy_trade_recovery_requires_the_linked_contract():
+    from motor.motor_asyncio import AsyncIOMotorClient
+    client = AsyncIOMotorClient(disposable_mongo_url())
+    db = client["cts_legacy_" + uuid4().hex]
+    try:
+        t = dict(trade(), signal_id="old", direction="CE", friction={"expiry_iso": DAY})
+        terms = t.pop("option_contract")
+        await db.paper_trades.insert_one(dict(t))
+        await db.signals.insert_one(dict(id="old", paper_trade_id=t["id"], state="ACTIVE",
+                                         option_contract=dict(terms, instrument_key="NSE_FO|different")))
+        s.book.restore(final())
+        blocked = await resolve_expired_trade(db, t, at("18:00"))
+        assert blocked["skipped"] == "settlement_terms_unverified"
+        assert (await db.paper_trades.find_one({}))["status"] == "OPEN"
+        await db.signals.update_one({"id": "old"}, {"$set": {"option_contract.instrument_key": t["instrument_key"]}})
+        result = await resolve_expired_trade(db, t, at("18:01"))
+        assert result["exit_price"] == 77.65
+        assert (await db.paper_trades.find_one({}))["option_contract"] == terms
     finally:
         await client.drop_database(db.name)
         client.close()

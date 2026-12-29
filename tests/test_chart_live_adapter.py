@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from app.conditional.broker import FlattradeGateway
 from app.live.broker_protocol import OrderResult
-from conditional_fakes import contract
+from conditional_fakes import Clock, contract
 
 
 @pytest.fixture(autouse=True)
@@ -59,7 +59,7 @@ def test_stop_limit_intent_and_modify_readback():
         client = FakeClient()
         async def factory():
             return client
-        gateway = FlattradeGateway(client_factory=factory, engine_factory=FakeEngine)
+        gateway = FlattradeGateway(client_factory=factory, engine_factory=FakeEngine, clock=Clock())
         intent = gateway._intent(action())
         assert (intent.prctyp, intent.prc, intent.trgprc, intent.qty) == ('SL-LMT', 210, 205, 65)
         result = await gateway.amend_entry(action())
@@ -69,6 +69,25 @@ def test_stop_limit_intent_and_modify_readback():
         # A subsequent confirmed readback must not submit the same modification again.
         result = await gateway.amend_entry(action())
         assert result['amended'] is True and len(client.modifications) == 1
+    asyncio.run(run())
+
+
+def test_stop_limit_cannot_be_amended_after_expiry_cutoff():
+    from datetime import datetime
+    from app.session_spec import IST
+
+    async def run():
+        client = FakeClient()
+        async def factory():
+            return client
+        at = datetime(2026, 12, 29, 15, 30, tzinfo=IST)
+        gateway = FlattradeGateway(client_factory=factory, engine_factory=FakeEngine, clock=at.timestamp)
+        pending = action()
+        pending["contract"].update(expiry="2026-12-29", tsym="NIFTY29DEC26C25000")
+        client.rows[0]["tsym"] = pending["contract"]["tsym"]
+        result = await gateway.amend_entry(pending)
+        assert not client.modifications and not result["amended"]
+        assert result["reason"] == "Index contract closed for trading"
     asyncio.run(run())
 
 

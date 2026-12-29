@@ -37,6 +37,13 @@ test("cash exercise, spot and LTP stay distinct across publication and expiry sw
   expect(container.textContent).not.toContain("Settled ₹");
   expect(find("Load 25100 CE chart at price").textContent).toBe("82.05");
   expect(find("Load 25200 CE chart").closest("td").classList.contains("is-itm")).toBe(true);
+  state.now = cutoff + 61001;
+  state.status = "Waiting for quotes";
+  await render();
+  expect(container.textContent).toContain("Last trades");
+  expect(container.textContent).not.toContain("Waiting for quotes");
+  expect(container.textContent).not.toContain("25,177.65");
+  delete state.now;
   settlement.status = "final";
   await render();
   expect(container.textContent).toContain("Final settlement");

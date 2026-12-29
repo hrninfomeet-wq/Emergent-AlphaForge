@@ -125,7 +125,7 @@ async def reconcile(db, attempts):
     day = ist_day(at)
     if day < CAS_REVISED_ISO:
         return
-    from app.paper_settlement import resolve_expired_trade
+    from app.paper_settlement import recover_terms, resolve_expired_trade
     positions = await db.paper_trades.find({"status": "OPEN"}, {"_id": 0}).to_list(None)
     earliest = max(CAS_REVISED_ISO, (date.fromisoformat(day) - timedelta(days=6)).isoformat())
     book.watched = {(s, d) for s, d in book.watched if d >= earliest}
@@ -135,6 +135,7 @@ async def reconcile(db, attempts):
             "expiry_date", {"underlying": symbol, "expiry_date": {"$gte": earliest, "$lte": day}})
         required.update((symbol, d) for d in dates if applies(symbol, d))
     for trade in positions:
+        await recover_terms(db, trade)
         c = trade.get("option_contract") or {}
         if applies(c.get("underlying"), c.get("expiry_date")):
             required.add((c["underlying"], c["expiry_date"]))
@@ -151,7 +152,10 @@ async def reconcile(db, attempts):
         except Exception as exc:
             log.warning("Awaiting official %s %s expiry file (%s)", key[0], expiry, type(exc).__name__)
     for trade in positions:
-        await resolve_expired_trade(db, trade, now_ms())
+        try:
+            await resolve_expired_trade(db, trade, now_ms())
+        except Exception:
+            log.exception("Could not reconcile paper settlement %s", trade.get("id"))
 
 
 async def run_settlements(db):
@@ -162,7 +166,11 @@ async def run_settlements(db):
         try:
             if not restored:
                 async for row in db.index_settlements.find({"status": "final"}, {"_id": 0}):
-                    book.restore(row)
+                    try:
+                        book.restore(row)
+                    except (KeyError, TypeError, ValueError):
+                        log.warning("Rejected invalid stored settlement for %s %s",
+                                    row.get("symbol"), row.get("expiry"))
                 restored = True
             await flush(db)
             if now_ms() - last_check >= 60_000:

@@ -35,7 +35,7 @@ def cutoff_ms(day):
 
 def applies(symbol, day):
     try:
-        return (symbol in SEGMENTS and isinstance(day, str) and day >= CAS_REVISED_ISO
+        return (isinstance(symbol, str) and symbol in SEGMENTS and isinstance(day, str) and day >= CAS_REVISED_ISO
                 and date.fromisoformat(day).isoformat() == day
                 and session_spec(day, OPTIONS, index_expiry=day).expected_candles > 0)
     except ValueError:
@@ -144,7 +144,8 @@ class SettlementBook:
         out.update(status="missing", reason="Awaiting official expiry settlement." if out["trading_closed"]
                    else "No fresh CTS VWAP for this expiry.")
         status = self.statuses.get(out["segment"])
-        if status and ist_day(status["updated_ms"]) == expiry and status["available_at_ms"] <= at:
+        if (status and ist_day(status["updated_ms"]) == expiry
+                and status["available_at_ms"] <= at < out["cutoff_ms"] + 15 * 60_000):
             out["expiring_index_status"] = dict(status)
         final = self.finals.get((symbol, expiry))
         if final and final["available_at_ms"] <= at:

@@ -1526,7 +1526,7 @@ class TestLayer2Reprice:
         assert len(sq.calls) == 1                              # EOD still skips the squaring entry
         assert len(rp.calls) == 1 and rp.calls[0]["band_pct"] == 2.0
 
-    def test_integration_real_primitive_and_executor_full_crash(self):
+    def test_integration_real_primitive_and_executor_full_crash(self, monkeypatch):
         """End-to-end with the REAL square_position + reprice_exit_leg + MockNoren (not
         recorders): breach → real first square → real widening re-price (cancels the
         prior exit, places the new) → broker fills → confirmed-flat finalizes + journals
@@ -1548,6 +1548,9 @@ class TestLayer2Reprice:
             return await square_position(cl, position, reason=reason)
 
         clock = _Clock(_NOW)
+        # The independent square / reprice send guards share this historical
+        # simulation clock. The real wall clock could be months past expiry.
+        monkeypatch.setattr("app.settlement.now_ms", lambda: int(clock.now().timestamp() * 1000))
         g = LivePositionGuard(
             registry=reg, client_factory=lambda: _aw(client), square_fn=sqfn,
             reprice_fn=reprice_exit_leg, on_close=on_close, now_fn=clock.now,

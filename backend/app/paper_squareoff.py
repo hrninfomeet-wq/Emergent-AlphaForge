@@ -258,7 +258,10 @@ async def square_off_open_paper_trades(
             updated["exit_price_source"] = price_source
             updated["exit_price_stale"] = bool(price_stale)
             updated.update(stale_fields)
-            await db.paper_trades.replace_one({"id": trade["id"]}, updated, upsert=False)
+            result = await db.paper_trades.replace_one({"id": trade["id"], "status": "OPEN"}, updated, upsert=False)
+            if getattr(result, "matched_count", 1) == 0:
+                summaries.append({"id": trade["id"], "skipped": "already_closed"})
+                continue
             # Close the loop on the signal, after the close is safely persisted.
             # This sweep has seven callers (boot reconcile, the 15:00 sweep, basket
             # controls, manual square-off, Stop, Stop-ALL, retire) and none of them

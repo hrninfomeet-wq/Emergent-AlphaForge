@@ -21,6 +21,37 @@ from app.exit_controls import (ExitControlsConfig, effective_premium_stop,
                                DailyCapsConfig, daily_governor_decision, SKIPPED_STATUS)
 
 
+def replay_expiry_holding(*, symbol: str, expiry: str, side: str, strike: float,
+                          entry_premium: float, quantity: int, as_of_ms: int,
+                          official: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Cash-only scenario for a long explicitly held through exercise.
+
+    An intraday trade missing an exit is never passed here implicitly. It
+    remains unpriced in the executable metrics, optimizer and walk-forward.
+    """
+    from app.paper_settlement import cash_close
+    from app.settlement import applies, final_record, positive
+
+    if (not applies(symbol, expiry) or side not in ("CE", "PE") or not positive(strike)
+            or not positive(entry_premium) or type(quantity) is not int or quantity <= 0):
+        raise ValueError("Expected revised-regime index option terms and a positive long holding")
+    scenario = dict(status="UNPRICED", symbol=symbol, expiry=expiry, side=side, strike=strike,
+                    entry_premium=entry_premium, quantity=quantity, as_of_ms=as_of_ms,
+                    cash_per_unit=None, cash_value=None, gross_pnl=None, net_pnl=None)
+    if (not official or official.get("status") != "final" or official.get("symbol") != symbol
+            or official.get("expiry") != expiry or official["available_at_ms"] > as_of_ms):
+        return scenario
+    reference = final_record(symbol, expiry, official["cts_vwap"],
+                             official["available_at_ms"], official["source"])
+    contract = dict(underlying=symbol, expiry_date=expiry, side=side, strike=strike)
+    settled = cash_close(dict(status="OPEN", option_contract=contract, quantity=quantity,
+                              entry_price=entry_premium), reference, as_of_ms)
+    return dict(scenario, status="CASH_SETTLED", settlement=reference,
+                cash_per_unit=settled["exit_price"], cash_value=settled["exit_value"],
+                gross_pnl=settled["gross_realized_pnl"], net_pnl=settled["net_realized_pnl"],
+                charges=settled["charges"])
+
+
 def _empty_metrics() -> Dict[str, Any]:
     return {
         "paired_trade_count": 0,

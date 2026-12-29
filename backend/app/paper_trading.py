@@ -69,6 +69,16 @@ def premium_sanity_error(trade: Dict[str, Any], price: Any) -> Optional[str]:
     return None
 
 
+def option_terms(signal):
+    contract = signal.get("option_contract") or {}
+    return {
+        "underlying": contract.get("underlying") or signal.get("instrument"),
+        "expiry_date": contract.get("expiry_date"),
+        "strike": contract.get("strike"),
+        "side": contract.get("side") or contract.get("instrument_type") or signal.get("direction"),
+    }
+
+
 def paper_trade_from_signal(
     signal: Dict[str, Any],
     *,
@@ -105,12 +115,7 @@ def paper_trade_from_signal(
         "instrument_key": option_contract.get("instrument_key") or "",
         "trading_symbol": option_contract.get("trading_symbol") or "",
         # Freeze terms at entry. Token reuse makes a later master lookup unsafe.
-        "option_contract": {
-            "underlying": option_contract.get("underlying") or signal.get("instrument"),
-            "expiry_date": option_contract.get("expiry_date"),
-            "strike": option_contract.get("strike"),
-            "side": option_contract.get("side") or option_contract.get("instrument_type") or signal.get("direction"),
-        },
+        "option_contract": option_terms(signal),
         "lots": lots,
         "lot_size": lot_size,
         "quantity": quantity,

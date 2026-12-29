@@ -18,7 +18,7 @@ export function ctsPoints(rows, symbol, firstDay, day, through, history, duratio
     if (!expiry || expiry < firstDay || expiry > day) continue;
     // A truncated 30m or 1h candle cannot expose post-close receipts.
     const clock = history && expiry === day ? Math.min(through, row.cutoff_ms) : through;
-    const value = settlementFor(row, symbol, expiry, clock);
+    const value = settlementFor(row, symbol, expiry, clock, true);
     if (!value?.cts_vwap) continue;
     const time = Math.ceil(value.available_at_ms / 1000);
     // Limit the number of points added to the time axis on higher timeframes.

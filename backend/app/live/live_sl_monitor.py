@@ -411,8 +411,11 @@ class LiveSLMonitor:
         try:
             positions = self._positions_factory() or []
             ltp_lookup = self._ltp_lookup_factory()
+            from app.live_marks import index_order_closed
             for entry in positions:
                 tsym = entry.get("tsym", "")
+                if index_order_closed({"tsym": tsym, **(entry.get("position") or {})}):
+                    continue
                 state = entry.get("state") or {}
                 try:
                     ltp = ltp_lookup(tsym)

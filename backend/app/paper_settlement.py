@@ -1,19 +1,52 @@
 """Cash exercise for long paper index options that actually survive to expiry."""
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
 
 from app.live_friction import FrictionConfig
 from app.option_costs import cost_config_for_exchange, round_trip_charges
+from app.paper_trading import option_terms
 from app.session_spec import IST
-from app.settlement import applies, book, cutoff_ms, positive, settlement_value
+from app.settlement import SEGMENTS, applies, book, cutoff_ms, positive, settlement_value
 from app.signal_lifecycle import exit_linked_signal
+
+
+async def recover_terms(db, trade):
+    """Recover a pre-upgrade OPEN trade only through its original linked signal.
+
+    Never resolve historical contracts by a recycled exchange token. If the
+    original signal is gone, a frozen friction expiry can still block a sale
+    but cannot establish the strike or authorize a cash credit.
+    """
+    if (trade.get("option_contract") or not trade.get("signal_id")
+            or trade.get("instrument") not in SEGMENTS or not trade.get("instrument_key")):
+        return
+    signal = await db.signals.find_one({"id": trade["signal_id"]}, {"_id": 0})
+    if not signal:
+        return
+    c = signal.get("option_contract") or {}
+    terms = option_terms(signal)
+    expiry = terms["expiry_date"]
+    if (c.get("instrument_key") != trade["instrument_key"]
+            or (trade.get("trading_symbol") and c.get("trading_symbol") != trade["trading_symbol"])
+            or signal.get("paper_trade_id") not in (None, "", trade["id"])
+            or terms["underlying"] != trade["instrument"]
+            or terms["side"] not in ("CE", "PE") or terms["side"] != trade.get("direction")
+            or not positive(terms["strike"]) or not applies(terms["underlying"], expiry)
+            or (trade.get("friction") or {}).get("expiry_iso") not in (None, "", expiry)):
+        return
+    await db.paper_trades.update_one({"id": trade["id"], "status": "OPEN",
+                                      "option_contract": {"$exists": False}},
+                                     {"$set": {"option_contract": terms}})
+    trade["option_contract"] = terms
 
 
 def expired_reference(trade, at_ms):
     terms = trade.get("option_contract") or {}
-    symbol, expiry = terms.get("underlying"), terms.get("expiry_date")
+    symbol = terms.get("underlying") or trade.get("instrument")
+    expiry = terms.get("expiry_date") or (trade.get("friction") or {}).get("expiry_iso")
     if not applies(symbol, expiry) or at_ms < cutoff_ms(expiry):
         return None
     return book.reference(symbol, expiry, at_ms)
@@ -21,15 +54,15 @@ def expired_reference(trade, at_ms):
 
 def cash_close(trade, reference, at_ms):
     """No sell order, sell slippage or exit brokerage. Preserve the last premium."""
-    terms = trade["option_contract"]
-    symbol, expiry = terms["underlying"], terms["expiry_date"]
-    if (reference.get("symbol") != symbol or reference.get("expiry") != expiry
+    terms = trade.get("option_contract") or {}
+    symbol, expiry = terms.get("underlying"), terms.get("expiry_date")
+    if (not applies(symbol, expiry) or reference.get("symbol") != symbol or reference.get("expiry") != expiry
             or reference["status"] != "final" or not cutoff_ms(expiry) <= reference["available_at_ms"] <= at_ms
             or trade.get("status") != "OPEN"):
         raise ValueError("Unconfirmed or out-of-scope settlement")
     cash = settlement_value(reference, terms.get("strike"), terms.get("side"))
     qty = trade.get("quantity")
-    if cash is None or type(qty) is not int or qty <= 0 or not positive(trade.get("entry_price")):
+    if cash is None or not isinstance(qty, int) or isinstance(qty, bool) or qty <= 0 or not positive(trade.get("entry_price")):
         raise ValueError("Incomplete expiry contract")
     entry = trade["entry_price"]
     raw = trade.get("raw_entry_price", entry)
@@ -37,7 +70,6 @@ def cash_close(trade, reference, at_ms):
     cfg = friction.costs if friction.enabled else cost_config_for_exchange("BFO" if symbol == "SENSEX" else "NFO")
     # Finance Act 2026, s.98 table 4(b). ITM exercise tax applies to the
     # intrinsic amount. Existing buy fee schedule applies once to the entry.
-    from dataclasses import replace
     charges = round_trip_charges(entry_premium=entry, exit_premium=0, quantity=qty,
                                  cfg=replace(cfg, brokerage_per_order=cfg.brokerage_per_order / 2),
                                  exit_ts=expiry)
@@ -65,6 +97,7 @@ def cash_close(trade, reference, at_ms):
 
 async def resolve_expired_trade(db, trade, at_ms):
     """Returns None only if normal premium processing still applies."""
+    await recover_terms(db, trade)
     reference = expired_reference(trade, at_ms)
     if reference is None:
         return None
@@ -77,7 +110,11 @@ async def resolve_expired_trade(db, trade, at_ms):
     try:
         closed = cash_close(trade, reference, at_ms)
     except ValueError:
+        await db.paper_trades.update_one(query, {"$set": {"settlement": reference,
+                                                         "unrealized_pnl": None,
+                                                         "settlement_error": "unverified_terms"}})
         return {"id": trade["id"], "skipped": "settlement_terms_unverified"}
+    closed.pop("settlement_error", None)
     result = await db.paper_trades.replace_one(query, closed)
     if not result.matched_count:
         return {"id": trade["id"], "skipped": "already_closed"}

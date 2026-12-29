@@ -30,7 +30,7 @@ export default function ChartOptionChain({ instrument, onSelect, onClose }) {
   const dialog = useRef(null), closeButton = useRef(null), titleId = useId(), descriptionId = useId();
   const scrollContainer = useRef(null);
   const rows = data?.rows || [];
-  const settlement = settlementFor(data?.settlement, data?.underlying?.symbol, expiry, data?.as_of_ms);
+  const settlement = settlementFor(data?.settlement, data?.underlying?.symbol, expiry, state.now ?? data?.as_of_ms);
   const basis = settlement?.status === "final" ? settlement.cts_vwap : data?.spot;
   const windowIdentity = JSON.stringify([instrument?.instrument_key, expiry, state.center ?? null, rows[0]?.strike, rows[rows.length - 1]?.strike]);
   useLayoutEffect(() => {
@@ -65,7 +65,7 @@ export default function ChartOptionChain({ instrument, onSelect, onClose }) {
         <span title="Spot and ATM use the REST snapshot; exchange quote time is unavailable.">Spot (snapshot) <strong>{finiteValue(data?.spot) ? priceText(data.spot) : "—"}</strong></span>
         <SettlementQuote value={settlement} />
         <span>ATM <strong>{numberText(data?.atm_strike, 2)}</strong></span>
-        <span className={`chart-option-status ${!settlement?.trading_closed && streamHealthy && status === "Live updates" ? "is-streaming" : ""}`} role="status">{loading ? "Loading…" : settlement?.trading_closed && status === "Live updates" ? "Last trades" : status}</span>
+        <span className={`chart-option-status ${!settlement?.trading_closed && streamHealthy && status === "Live updates" ? "is-streaming" : ""}`} role="status">{loading ? "Loading…" : settlement?.trading_closed && ["Live updates", "Waiting for quotes", "Market closed"].includes(status) ? "Last trades" : status}</span>
         <button type="button" aria-label="Refresh option chain" disabled={loading} onClick={state.refresh}><RefreshCw size={13} /> Refresh</button>
       </div>
       <div className="chart-option-window"><button type="button" aria-label="Lower strikes" disabled={loading || rows.length < 2} onClick={() => state.moveWindow(-1)}>← Lower strikes</button>

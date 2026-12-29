@@ -243,7 +243,7 @@ async def option_events(*, service, manager, initial, key, expiry, center, radiu
                     leg['field_sources'] = field_sources
                     leg['quote_status'] = state; leg['live_update'] = updated; states.append(state)
             snapshot['as_of_ms'] = now
-            snapshot['status'] = 'disconnected' if not connected else 'live' if 'live' in states else 'stale' if 'stale' in states else 'waiting'
+            snapshot['status'] = 'market_closed' if 'closed' in states else 'disconnected' if not connected else 'live' if 'live' in states else 'stale' if 'stale' in states else 'waiting'
             yield sse_frame('snapshot', snapshot)
             await asyncio.sleep(interval)
     except asyncio.CancelledError: raise

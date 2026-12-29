@@ -60,7 +60,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from app.instruments import INSTRUMENT_KEYS
-from app.paper_settlement import expired_reference
+from app.paper_settlement import expired_reference, recover_terms
 from app.session_spec import CAS_REVISED_ISO, index_contract_closed
 from app.paper_trading import close_trade, mark_trade_to_market, paper_trade_from_signal, _iso_to_ms
 from app.signal_lifecycle import SignalStateError, exit_linked_signal, transition_signal
@@ -678,6 +678,9 @@ async def auto_paper_trade_for_signal(
     trade["entry_price_source"] = entry_quote.get("source")
     trade["entry_market_data"] = entry_quote.get("market_data") or {}
     trade["capital_gate_evidence"] = list(gate.get("checks") or [])
+    if contract_closed():  # The capital gate can cross the exchange cutoff.
+        await release_paper_trade_claim(db, signal_id)
+        return {"created": False, "reason": "index_contract_closed"}
     await db.paper_trades.insert_one(trade)
 
     # The booked entry is the friction-adjusted fill when the deployment opted
@@ -867,6 +870,7 @@ async def mark_open_deployment_trades(
     summaries: List[Dict[str, Any]] = []
     for trade in open_trades:
         try:
+            await recover_terms(db, trade)
             if expired_reference(trade, now_ms):
                 continue  # the settlement worker owns this expiry, even while awaiting the file
             option_quote = _tick_quote(str(trade.get("instrument_key") or ""))
