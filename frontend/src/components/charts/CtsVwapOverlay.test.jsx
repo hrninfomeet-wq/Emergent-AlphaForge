@@ -38,7 +38,9 @@ test("receipts use their own timestamps after the final candle without joining u
     { time: cutoff / 1000 - 30, value: 25180.2 }, { time: cutoff / 1000 + 2, value: 25177.65 },
   ]);
   expect(markers.setMarkers.mock.lastCall[0].map(m => m.shape)).toEqual(["circle", "square"]);
+  expect(markers.setMarkers.mock.lastCall[0][1].text).toBe("CTS final");
   expect(host.textContent).toContain("Final settlement");
+  expect(host.textContent).toContain("25,177.65");
   await render({ instrument: { ...INDEX_SHORTCUTS[0], kind: "option" } });
   expect(host.textContent).toBe("");
   expect(markers.detach).toHaveBeenCalled();

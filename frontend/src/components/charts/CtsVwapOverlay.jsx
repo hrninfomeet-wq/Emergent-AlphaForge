@@ -91,16 +91,18 @@ export default function CtsVwapOverlay({ chart, theme, instrument, timeframe, ba
     layer.current.markers.setMarkers(points.map(row => ({
       time: row.time, price: row.cts_vwap, position: "atPriceMiddle", color: color(row, theme),
       shape: row.status === "final" ? "square" : "circle",
-      text: row.status === "final" ? `CTS final · ${row.expiry} · ${priceText(row.cts_vwap)}` : "",
+      // Keep this short at the right edge. The legend shows the price and receipt.
+      text: row.status === "final" ? "CTS final" : "",
     })));
   }, [chart, points, theme]);
   if (!ready) return null;
   const latest = points.findLast(row => row.expiry === day);
   if (!latest) return <span>CTS VWAP · {response?.symbol !== symbol ? "Loading…" : response.error
     ? "History unavailable" : "No value available for this session"}</span>;
+  const stale = latest.status === "indicative" && through - (latest.provider_ms ?? latest.available_at_ms) > 60000;
   return <span title={latest.source}>
     <i style={{ background: color(latest, theme) }} />
-    CTS VWAP <b>{priceText(latest.cts_vwap)}</b> · {latest.status === "final" ? "Final settlement" : "Indicative"}
+    CTS VWAP <b>{priceText(latest.cts_vwap)}</b> · {latest.status === "final" ? "Final settlement" : stale ? "Indicative · stale" : "Indicative"}
     {" · "}{journalTime(latest.available_at_ms)} IST
   </span>;
 }

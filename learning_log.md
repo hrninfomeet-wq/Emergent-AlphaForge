@@ -1,5 +1,12 @@
 # Learning Log
 
+## 2026-12-29 — Index expiry settlement
+
+- Core lesson. A closing price, a quote, and a cash exercise can all have different values for one contract. Preserve both the source and the time each became available.
+- Confirmed approach. Match actual expiry and identifier in the exchange derivatives file. All 376 NIFTY expiry rows on 29 December agreed on 25,177.65. The 25,100 CE traded last at ₹77.50 and settled at ₹77.65. Independently matched the SENSEX expiry on 24 December and the weekly NIFTY expiry on 22 December. [Evidence and commands](docs/CTS_SETTLEMENT.md).
+- Dead ends. The NSE clearing file alone has blank OPTIDX expiry. A segment close flag cannot certify a price. A delayed archive must never appear in an earlier replay. Freeze the same simulation clock at the evaluator, amendment, square and reprice checks or historical integration tests depend on wall time.
+- Checkpoint. The compiled client was tested using an isolated synthetic feed. Live field timing and the installed app remain unverified pending deployment approval.
+
 ## 2026-12-23 — ASTRA Phase U
 
 - Core lesson. Track the bid at the first committed confirmation and keep the decision immutable. An unchanged last-trade time can conceal multiple bid changes. A simulated target, reversal and stop with the same quote millisecond survived on both indices. The existing minute path alone cannot recover their order.

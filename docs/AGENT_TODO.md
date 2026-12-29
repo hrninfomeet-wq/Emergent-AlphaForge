@@ -10,6 +10,12 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### Index derivative settlement · 29 December 2026
+
+- [x] Separate the Upstox CTS and segment status observations from the option trade tape. Enforce the expiry-date cutoff in execution and replay. Reconcile official NSE and BSE expiry records and actual held paper positions. See [audit and checks](CTS_SETTLEMENT.md).
+- [x] Isolated regression passed 8,702 backend checks with four existing expected IV failures, 533 React checks and 64 Node checks. Compiled the frontend and checked the chart and chain with synthetic data.
+- [ ] Deployment requires approval. After an approved release, verify the first receipt of each field on actual NSE and BSE index expiries, the 15:30 and 15:45 IST boundaries and the exchange file against the resulting chain and any eligible paper records. Keep broker reconciliation independent.
+
 ### ASTRA · SENSEX pre-open studies · 24 December 2026
 
 - [x] Stage the [two dated observation studies](astra/preopen-study.md). On 23 December the isolated rehearsal matched all 15,600 selected prior minutes and exercised both signal directions for S2 and S6. Earlier full regression recorded 8,142 passes and four expected failures. Final focused run passed 625 checks. React passed 426 checks and Node passed 64. The production client compiled.

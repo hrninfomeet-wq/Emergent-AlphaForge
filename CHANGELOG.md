@@ -2,6 +2,13 @@
 
 All notable changes to AlphaForge Trading Lab.
 
+## Unreleased · 2026-12-29 · Index expiry settlement
+
+- Separate spot, indicative CTS VWAP, terminal index settlement and option LTP in the chain, cockpit and optional chart overlay. Preserve provider and receipt time on the shared Upstox feed.
+- Apply the 7 December cutoffs by listed expiry in trading, supervision, ASTRA, scalping, chart orders, backtests and data coverage. Exclude expired index options from live Greek estimates.
+- Validate NSE and BSE settlement files and account for surviving long paper options with an explicit cash exercise event. Preserve premium-based entries, broker reconciliation and unpriced exits.
+- See [rules, examples and read-only reproduction commands](docs/CTS_SETTLEMENT.md). No deployment is included.
+
 ## Unreleased · 2026-12-23 · ASTRA Phase U
 
 - Follow confirmed NIFTY and SENSEX option signals on the existing live quote feed. Chart cards show bid counts, extrema, gaps and premium level touches. The original decision and the earlier minute observations remain separate.
