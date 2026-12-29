@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-29 — Chart replay and option chains
+
+- Lesson. Measure every control while a candle request is pending. On the old build, Next bar moved 45.17 CSS pixels sideways at 1,720 pixels wide. At 890 pixels in Paired it also moved 29 pixels vertically. Comparing only settled frames missed the jump.
+- Confirmed approach. Keep replay actions above the status and let only the actions size the bar. In Classic and Paired, all six controls stayed fixed at both widths. The Classic white theme passed too.
+- Avoid carrying the previous chain’s pending request, expiry or strike window across index changes. An empty expiry response could otherwise leave Refresh disabled. Keep browsing separate from chart selection and validate the contract against the browsed index before updating the pair.
+
 ## 2026-12-29 — NIFTY expiry
 
 - A breakout alone cannot qualify for the S4 rejection study. The 14:00–14:15 range was 25,199.50–25,244.05. The 14:16 close of 25,195.20 broke below it and the 14:17 close of 25,184.80 continued lower. No fresh break returned inside on the next close across 33 checks. No option path was triggered.

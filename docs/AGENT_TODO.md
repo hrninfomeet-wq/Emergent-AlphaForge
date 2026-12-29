@@ -10,6 +10,11 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### Charts · 29 December 2026
+
+- [x] Installed `63971b49` from `codex/chart-replay-chain` on top of `e690c687`. Replay status now sits below the controls. Nifty 50 and SENSEX are selectable inside Option chain. Closing preserves the chart. Choosing a contract updates the matching pair.
+- [x] All 659 frontend tests passed. Browser checks with fixture quotes and a delayed candle covered Classic and Paired at 890 and 1,720 CSS pixels, including Classic white. All 11 installed JS and CSS assets matched the candidate. Release evidence is in `%LOCALAPPDATA%/AlphaForge/releases/20261229-chart-controls-63971b49`. Live vendor quotes were outside the UI test.
+
 ### ASTRA · NIFTY expiry observation · 29 December 2026
 
 - [x] S4 range rejection returned `NO_SETUP`. All 33 decisions from 14:17 through 14:49 IST returned `NO_REJECTION`. The 15:10:03 read agreed with all four final checkpoints. All 15 range bars and 49 spot minutes were available (45 primary, 4 WebSocket, 0 warehouse). No missing input or option veto. No decision book, next ask, stop or timed bid exit, fees or candle result to score.

@@ -2,6 +2,11 @@
 
 All notable changes to AlphaForge Trading Lab.
 
+## 2026-12-29 · Chart controls
+
+- Bar replay keeps its buttons in place while the candle time and loading message update below them.
+- Choose Nifty 50 or SENSEX beside Expiry in the chart’s Option chain. Browsing leaves the chart unchanged until you select a price or Chart. In Paired, the chosen contract opens alongside its index and the other index keeps its saved option.
+
 ## 2026-12-28 · Opening range observations
 
 - Added chart-only NIFTY Range reversal and SENSEX Range retest with separate TEST BUY markers, click-through reasons and premium levels. Per-rule visibility applies in Index + Option and Classic on 1m and 5m charts.
