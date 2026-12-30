@@ -5,6 +5,8 @@ import { Crosshair, Minus, MoveVertical, ArrowUpRight, ArrowRight, ArrowUp, Arro
 import { computeIndicators } from "../../lib/chartIndicators";
 import { variantLabel } from "../../lib/astraVariants";
 import { liveModel } from "./astraInspection";
+import { astraBadges } from "./astraBadges";
+import { markerTiming, mountLatency, nativeTiming } from "../../lib/astraLatency";
 import { instrumentIdentity, isPositionDrawing, POSITION_DRAWING_STATS } from "../../lib/chartModel";
 import { amountText, finiteValue, pluginDrawings, positionFresh, priceText, readDrawingEnvelope, saveDrawingEnvelope, timeText } from "./chartPresentation";
 import ChartOrderLines from "./ChartOrderLines";
@@ -65,14 +67,19 @@ export function crosshairTarget(bars, time, timeframe) {
 
 // Receipt markers live on the candle series only. Their IDs are independent of
 // drawings, order lines and the existing option journal.
-function ReceiptMarkers({ chart, series, signals, theme, onSelect, onHover, astra = false, synthetic = false, live = false, lifecycle }) {
+function ReceiptMarkers({ chart, series, signals = [], theme, onSelect, onHover, astra = false, synthetic = false,
+  live = false, lifecycle, paired = false, option = false, timing, testCalls }) {
   // Price ticks do not change a receipt. Keep its click handler and markers
   // attached until the visible set or the selected series actually changes.
   // Concurrent legs can share the same index point. The inspector retains both receipts.
   const points = new Map();
   const rows = lifecycle?.length ? [...signals, ...lifecycle].sort((a, b) => a.time - b.time) : signals;
   for (const { event, time, price } of rows) {
-    const key = time + "/" + price;
+    // One label per state on a candle. Strict/local copies and simultaneous
+    // legs share a click target without merging with a BUY at the same price.
+    const key = live && event.chartOnly ? [time, event.kind, event.mode === "shadow" ? event.variant : "",
+      event.strategy === "S7" ? event.contract_key : ""].join("/")
+      : time + "/" + price;
     if (!points.has(key)) points.set(key, { time, price, sides: [], ids: [], events: [] });
     const point = points.get(key);
     const replayLabel = lifecycleLabels[event.kind]?.[0] ?? (event.strategy + " " + event.side);
@@ -93,20 +100,44 @@ function ReceiptMarkers({ chart, series, signals, theme, onSelect, onHover, astr
     id: "astra-live:" + ids[0], ids, time, price, position: "atPriceMiddle",
     // A trail can move to entry on the same candle. Keep the original
     // strategy, variant and signal count on the shared BUY marker.
-    ...livePoint(events.filter(e => !lifecycleLabels[e.kind]), theme),
+    ...livePoint(events.filter(e => !lifecycleLabels[e.kind]), theme, paired, option),
   } : ({
     id: (astra ? "astra:" : "s5:") + ids.join("|"), ids, time, price, position: "atPriceMiddle", shape: astra ? "square" : "circle",
     color: chartInk(astra ? "#f2c14e" : "#c4a3ff", theme),
     text: astra ? `ASTRA ${sides.join(" + ")} · ${synthetic ? "synthetic" : "offline"}` : `S5 ${sides.join(" + ")} · observed`,
   })));
+  // Test calls share collision avoidance only. They have a separate click
+  // target and are never counted as live receipts or latency samples.
+  const testPayload = JSON.stringify(testCalls?.markers || []);
+  const selectTest = testCalls?.select;
   useLayoutEffect(() => {
-    const receipts = new Map();
+    const receipts = new Map(), tests = new Map();
     const markers = JSON.parse(payload).map(({ ids, ...marker }) => {
       receipts.set(marker.id, ids.length === 1 ? ids[0] : ids);
       return marker;
     });
-    const attached = createSeriesMarkers(series, markers, { autoScale: false });
+    const notes = markers.filter(m => m.badge);
+    for (const marker of JSON.parse(testPayload)) {
+      tests.set(marker.id, marker.ids[0]);
+      notes.push({ ...marker, color: chartInk(marker.color, theme) });
+    }
+    const attached = createSeriesMarkers(series, markers.filter(m => !m.badge), { autoScale: false });
+    const report = timing ? (id, stage) => receipts.has(id) && markerTiming(timing, receipts, id, stage) : null;
+    const badges = notes.length ? astraBadges(chart, series, notes, theme, report,
+      markers.filter(m => m.shape === "arrowUp" || m.shape === "arrowDown")) : null;
+    if (badges) series.attachPrimitive(badges);
+    let probe;
+    if (report) {
+      const arrows = markers.filter(m => !m.badge && m.id.startsWith("astra-live:"));
+      if (arrows.length) {
+        try {
+          probe = nativeTiming(chart, series, arrows, report);
+          series.attachPrimitive(probe);
+        } catch { probe = null; }
+      }
+    }
     const inspect = ({ hoveredObjectId }) => {
+      if (tests.has(hoveredObjectId)) selectTest(tests.get(hoveredObjectId));
       if (receipts.has(hoveredObjectId)) onSelect?.(receipts.get(hoveredObjectId));
     };
     chart.subscribeClick(inspect);
@@ -115,9 +146,13 @@ function ReceiptMarkers({ chart, series, signals, theme, onSelect, onHover, astr
     return () => {
       if (onHover) { chart.unsubscribeCrosshairMove(preview); onHover(null); }
       chart.unsubscribeClick(inspect);
+      if (badges) series.detachPrimitive(badges);
       attached.detach();
+      if (probe) {
+        try { series.detachPrimitive(probe); } catch { /* chart already disposed */ }
+      }
     };
-  }, [chart, series, payload, onSelect, onHover]);
+  }, [chart, series, payload, onSelect, onHover, theme, timing, testPayload, selectTest]);
   return null;
 }
 
@@ -127,24 +162,65 @@ const lifecycleLabels = {
 };
 
 // Keep every receipt at a shared point addressable, with one compact marker.
-function livePoint(events, theme) {
+function livePoint(events, theme, paired, option) {
+  if (events[0]?.chartOnly) {
+    const { kind, variant, strategy, strike } = events[0];
+    const side = [...new Set(events.map(e => e.side))].sort().join("/");
+    if (kind === "shadow" && strategy === "S7") {
+      return { badge: kind, color: chartInk("#c4a3ff", theme),
+        text: "S7 SHADOW BUY " + strike + " " + side + (events.length > 1 ? " +" + (events.length - 1) : "") };
+    }
+    const [label, ink] = {
+      watch: ["WATCH", "#fbbf24"],
+      early: ["1m EARLY", "#67e8f9"],
+      invalidated: ["INVALIDATED", "#fb7185"],
+      shadow: [variant === "controlled_pullback_1m" ? "S3 1m SHADOW" : "S3 SHADOW", "#c4a3ff"],
+    }[kind];
+    const caution = events.some(e => e.tickCaution);
+    return { badge: kind, color: chartInk(ink, theme), text: label + " " + side + (caution ? " !" : "") };
+  }
   const signals = events.filter(e => e.kind === "signal");
   const first = signals[0] || events[0];
   const local = events.every(e => e.mode === "local_ws_v1");
   const conflict = signals.some(e => e.side !== first.side || e.arbitration === "SIDE_CONFLICT" || e.reason === "SIDE_CONFLICT");
+  if (signals.length && !conflict) {
+    // Use the outside of the wick for visibility. Keep time, price and the
+    // exact receipt on the marker for inspection and the premium guides.
+    const call = first.side === "CE", up = option || call;
+    const color = theme === "white" ? (call ? "#0757bd" : "#7723af") : (call ? "#55bdff" : "#ffe45d");
+    const variant = local && events.every(e => e.variant === first.variant) && variantLabel(first.variant);
+    const text = paired ? "" : (local && !variant ? "WS " : "") + first.strategy + " BUY " + first.side +
+      (variant ? " · " + variant : "") + (events.length > 1 ? " +" + (events.length - 1) : "");
+    return { position: up ? "belowBar" : "aboveBar", shape: up ? "arrowUp" : "arrowDown", size: 1.4, color, text };
+  }
+  if (paired) {
+    // Live rows are chronological. Keep a signal visible through any later
+    // state changes at its price. Opening contract pins are neutral setups.
+    const event = signals[0] || events[events.length - 1];
+    const muted = { shape: "circle", color: chartInk("#8996ab", theme), size: 0.5, text: "" };
+    if (event.kind === "setup") return muted;
+    if (event.kind === "invalidated") return { ...muted, size: 0, text: "×" };
+    if (conflict || (event.kind === "armed" && events.some(e => e.kind === "armed" && e.side !== event.side)))
+      return { shape: "square", color: chartInk("#70b8ef", theme), size: 0.75, text: "" };
+    // A long put points down on the index and up on its premium chart.
+    const up = option || event.side === "CE";
+    const position = up ? "atPriceBottom" : "atPriceTop";
+    // A zero-size shape leaves just the hollow glyph and its native text hit area.
+    return { position, shape: "circle", size: 0, text: up ? "△" : "▽",
+      color: chartInk("#fbbf24", theme) };
+  }
   const kind = { setup: "Setup", armed: "Armed", signal: "BUY", invalidated: "Void" }[first.kind];
-  const color = first.kind === "invalidated" ? "#a4acbd" : !signals.length || conflict ? "#70b8ef"
-    : first.side === "CE" ? "#34d399" : "#fb7185";
+  const color = first.kind === "invalidated" ? "#a4acbd" : "#70b8ef";
   const label = conflict ? "Conflict" : first.strategy + " " + kind + " " + first.side;
   const variant = local && events.every(e => e.variant === first.variant) && variantLabel(first.variant);
-  return { shape: !signals.length ? "circle" : conflict ? "square" : first.side === "CE" ? "arrowUp" : "arrowDown",
+  return { shape: conflict ? "square" : "circle",
     color: chartInk(color, theme), text: (local && !variant ? "WS " : "") + label + (variant ? " · " + variant : "")
       + (events.length > 1 ? " +" + (events.length - 1) : "") };
 }
 
 // Temporary inspection guides. These never enter position, drawing or order state.
-function LiveGuides({ series, theme, model }) {
-  const { entry, stop, targets, trail, replay, indicative } = model;
+function LiveGuides({ series, theme, model, test = false }) {
+  const { entry, stop, targets, trail, replay, indicative, shadowLevels } = model;
   const first = targets[0]?.price, second = targets[1]?.price;
   useLayoutEffect(() => {
     const rows = [[entry, replay ? "Sim entry" : "Entry ref", "#70b8ef"], [stop, "Stop", "#fb7185"],
@@ -152,10 +228,10 @@ function LiveGuides({ series, theme, model }) {
       [trail, "Trail", "#fbbf24"]];
     const lines = rows.filter(([price]) => Number.isFinite(price) && price > 0).map(([price, label, ink]) =>
       series.createPriceLine({ price, color: chartInk(ink, theme), lineStyle: LineStyle.Dashed,
-        lineWidth: 1, axisLabelVisible: true, title: (replay ? "Replay" : "ASTRA") + " · " + label +
+        lineWidth: 1, axisLabelVisible: true, title: (test ? "TEST" : replay ? "Replay" : shadowLevels ? "S7 SHADOW" : "ASTRA") + " · " + label +
           (indicative && price !== entry ? " (indicative)" : "") }));
     return () => lines.forEach(line => series.removePriceLine(line));
-  }, [series, theme, entry, stop, first, second, trail, replay, indicative]);
+  }, [series, theme, entry, stop, first, second, trail, replay, indicative, shadowLevels, test]);
   return null;
 }
 
@@ -166,13 +242,19 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
   onRuntime, onCrosshair, showFullscreenControl = true, showDrawingTools = true, analysisData, analysisSettings, patternData, strategyLedger, strategyTick,
   premiumSignals, journalPlans, journalDetailsOpen, selectedPlan, onSelectPlan, projectionPlan, projectionSpot,
   s5Signals, onSelectS5, astraSignals, onSelectAstra, onHoverAstra, astraSynthetic, astraLifecycle,
-  liveSignals, liveLifecycle, liveDetail, onSelectLive, onHoverLive, guideModel,
+  liveSignals, liveLifecycle, liveDetail, liveLatency, onSelectLive, onHoverLive, guideModel, paired = false,
+  testCalls, testDetails,
   reversalModel, showCtsVwap = false, replaying = false, onReplayPick, replayControls, detailsControl, onDateJump, onOpenDateJump, historyCandle, onReturnLatest }) {
   const themeRef = useRef(chartBackground);
   const guides = guideModel || (liveDetail && liveModel(liveDetail, true));
   const guideEvent = guides?.event;
+  const tests = !replaying && !historyCandle && !onReplayPick ? testCalls : null;
+  const testEvent = tests?.detail && !tests.detail.expired ? tests.detail.event : null;
   themeRef.current = chartBackground;
   const host = useRef(null);
+  const timing = useRef(null);
+  const timingKey = !replaying && !onReplayPick && liveLatency ? JSON.stringify(liveLatency) : "";
+  useLayoutEffect(() => timingKey ? mountLatency(timing, host.current, JSON.parse(timingKey)) : undefined, [timingKey]);
   const surface = useRef(null);
   const runtime = useRef(null);
   const syncCallbacks = useRef({ onRuntime, onCrosshair, onReplayPick });
@@ -234,7 +316,7 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
         timeInfo: () => ({ timeZone: "Asia/Kolkata", intraday: !["1d", "1w"].includes(timeframe) }) });
       installDrawingTheme(manager, () => themeRef.current);
       let stored;
-      try { stored = replaying ? { drawings: [], writable: false, warning: "" } : readDrawingEnvelope(window.localStorage, instrument); }
+      try { stored = replaying || liveLatency?.source === "monitor" ? { drawings: [], writable: false, warning: "" } : readDrawingEnvelope(window.localStorage, instrument); }
       catch { stored = { drawings: [], writable: false, warning: "Browser storage unavailable. Drawings remain in this tab only." }; }
       manager.importJSON(pluginDrawings(stored.drawings));
       setWarning(stored.warning);
@@ -296,7 +378,7 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
       else { resizeFallback = fitSize; window.addEventListener("resize", fitSize); }
       runtime.current = { chart, candles, manager, cursor, updateLatestButton, theme: themeRef.current, indicators: new Map(), priceLines: [], initialized: false, firstTime: null };
       setOrderRuntime({ chart, series: candles });
-      syncCallbacks.current.onRuntime?.({ focusPaperFill(ms) {
+      syncCallbacks.current.onRuntime?.({ timeScale: scale, focusPaperFill(ms) {
         const bar = crosshairTarget(latest.current.bars, ms / 1000, timeframe);
         const index = bar && scale.timeToIndex(bar.time);
         if (index == null) return false;
@@ -313,6 +395,7 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
           const bar = crosshairTarget(latest.current.bars, time, timeframe);
           // The library omits crosshair events for programmatically positioned cursors.
           cursor.logical = bar ? chart.timeScale().timeToIndex(bar.time) : null;
+          if (paired) setHover(bar);
           if (bar) chart.setCrosshairPosition(bar.close, bar.time, candles);
           else chart.clearCrosshairPosition();
         } finally { syncing.current = false; }
@@ -526,9 +609,17 @@ export default function ChartCanvas({ instrument, timeframe, chartBackground = "
         signals={s5Signals} onSelect={onSelectS5} />}
       {orderRuntime && !onReplayPick && !!astraSignals?.length && <ReceiptMarkers {...orderRuntime} theme={chartBackground}
         astra synthetic={astraSynthetic} signals={astraSignals} lifecycle={astraLifecycle} onSelect={onSelectAstra} onHover={onHoverAstra} />}
-      {orderRuntime && !onReplayPick && !!liveSignals?.length && <ReceiptMarkers {...orderRuntime} theme={chartBackground}
-        live signals={liveSignals} lifecycle={liveLifecycle} onSelect={onSelectLive} onHover={onHoverLive} />}
-      {orderRuntime && !onReplayPick && instrument.kind === "option" && guideEvent?.kind === "signal" &&
+      {orderRuntime && !onReplayPick && (!!liveSignals?.length || !!tests?.markers?.length) && <ReceiptMarkers {...orderRuntime} theme={chartBackground}
+        live paired={paired} option={instrument.kind === "option"} signals={liveSignals} lifecycle={liveLifecycle} testCalls={tests}
+        timing={timingKey ? timing : undefined}
+        onSelect={onSelectLive} onHover={onHoverLive} />}
+      {orderRuntime && tests && testDetails}
+      {orderRuntime && !guides && testEvent && instrument.kind === "option" &&
+        instrument.instrument_key === testEvent.instrument_key && instrument.expiry === testEvent.expiry &&
+        instrument.option_type === testEvent.side && instrument.strike === testEvent.strike &&
+        <LiveGuides test series={orderRuntime.series} theme={chartBackground}
+          model={{ entry: testEvent.entry, stop: testEvent.stop, targets: [{ price: testEvent.target }] }} />}
+      {orderRuntime && !onReplayPick && instrument.kind === "option" && (guideEvent?.kind === "signal" || guides?.shadowLevels) &&
         guideEvent.arbitration !== "SIDE_CONFLICT" && guideEvent.reason !== "SIDE_CONFLICT" &&
         instrument.instrument_key === guideEvent.instrument_key && instrument.expiry === guideEvent.expiry &&
         instrument.option_type === guideEvent.side && Number(instrument.strike) === guideEvent.strike &&

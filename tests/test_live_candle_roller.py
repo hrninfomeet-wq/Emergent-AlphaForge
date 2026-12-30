@@ -90,6 +90,73 @@ def test_minute_floor_ms_aligns_to_minute_boundary():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("key,symbol", [("NSE_INDEX|Nifty 50","NIFTY"), ("BSE_INDEX|SENSEX","SENSEX")])
+async def test_upstox_minute_is_by_price_event_not_delivery(key, symbol):
+    saved = FakePersister()
+    roller = LiveCandleRoller(stream_manager=FakeStream(), db_factory=fake_db, persister=saved)
+    start = ist_ts("2026-12-22", 11, 9)
+
+    async def send(second, px):
+        event = start + second * 1000
+        await roller._handle_tick(dict(tick(key, px, event), source="upstox_ws_v3",
+                                       received_ts=event+1058, ingest_ts=event+1107))
+
+    for i in (0, 10, 20, 30, 40, 50, 58):
+        await send(i, 25418.55)
+    await send(59, 25418.45)
+    assert saved.calls == [] and roller.forming_bar(symbol)["close"] == 25418.45
+    await send(60, 25418.25)
+    row = saved.calls[0]["row"]
+    assert row["ts"] == start and row["bar_status"] == "final"
+    assert row["close"] == row["low"] == 25418.45
+    assert roller.forming_bar(symbol)["open"] == 25418.25
+    await send(59, 25417.00)
+    assert saved.calls[-1]["row"]["bar_reason"] == "late_tick"
+    assert roller.forming_bar(symbol)["close"] == 25418.25
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad", [{"inferred_clock": True}, {"ts": None}, {"ts": True},
+                                 {"ts": 32503680000001}])
+async def test_upstox_unproven_clock_never_seals_or_creates_a_price(bad):
+    saved = FakePersister()
+    roller = LiveCandleRoller(stream_manager=FakeStream(), db_factory=fake_db, persister=saved)
+    start = ist_ts("2026-12-22", 11, 9)
+    key = "NSE_INDEX|Nifty 50"
+    for i in range(0, 60, 10):
+        await roller._handle_tick(dict(tick(key, 100, start+i*1000), source="upstox_ws_v3"))
+    await roller._handle_tick(dict(tick(key, 111, start+60000), source="upstox_ws_v3", **bad))
+    assert saved.calls == [] and roller.forming_bar("NIFTY")["close"] == 100
+    await roller._handle_tick(dict(tick(key, 102, start+61000), source="upstox_ws_v3"))
+    assert saved.calls[0]["row"]["bar_status"] == "partial"
+    assert saved.calls[0]["row"]["bar_reason"] == "unproven_clock"
+    assert roller.forming_bar("NIFTY")["open"] == 102
+
+
+@pytest.mark.asyncio
+async def test_sensex_early_delivery_waits_for_wall_clock_before_publish(monkeypatch):
+    from types import SimpleNamespace
+    from app import live_candle_roller
+
+    start = ist_ts("2026-12-21", 11, 9)
+    clock = SimpleNamespace(time=lambda: now/1000, monotonic=lambda: now/1000)
+    monkeypatch.setattr(live_candle_roller, "time", clock)
+    saved = FakePersister()
+    roller = LiveCandleRoller(stream_manager=FakeStream(), db_factory=fake_db, persister=saved)
+    for i in (0, 10, 20, 30, 40, 50, 59, 60):
+        event = start + i*1000
+        now = event - 721
+        await roller._handle_tick(dict(tick("BSE_INDEX|SENSEX", 80000+i, event),
+                                       received_ts=event+25, ingest_ts=now, source="upstox_ws_v3"))
+    assert not saved.calls and roller.status()["pending_writes"] == 1
+    now = start + 60279
+    await roller._retry_pending()
+    assert len(saved.calls) == 1 and saved.calls[0]["row"]["bar_status"] == "final"
+    assert saved.calls[0]["row"]["close"] == 80059
+    assert roller.forming_bar("SENSEX")["open"] == 80060
+
+
+@pytest.mark.asyncio
 async def test_event_order_and_late_frame_never_reopen_a_closed_minute():
     saved = FakePersister()
     roller = LiveCandleRoller(stream_manager=FakeStream(), db_factory=fake_db, persister=saved)

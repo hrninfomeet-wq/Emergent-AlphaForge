@@ -8,6 +8,37 @@ source of truth; this file says where to look and what will bite you. Rewritten 
 live work board) → the domain doc you need from [§5](#5-where-to-go-deep). Before trusting any number
 the app produces, read [`BACKTEST_INTEGRITY_AUDIT.md`](BACKTEST_INTEGRITY_AUDIT.md).
 
+**2026-12-25 · [S3 shadow and index clocks](astra/s3-shadow-20261225.md).** The paired apps
+serve `6bd5e189`. NIFTY and SENSEX use price-event time for Upstox candles. The separate
+S3 expiry worker stores observations with original clocks and no call or execution path.
+Check both indices with `docker exec alphaforge_backend python -B -m scripts.astra_s3_status`.
+The prior offline-only guidance below is superseded. The frozen classifier has no signal vote.
+
+**2026-12-25 · [S3 controlled pullback](astra/s3-pullback-20261225.md).** Research only.
+Positive historical net depended on two winners. The sole setup with both decision books
+failed on the originally recorded index closes. Keep v1 frozen. No live routing changes.
+
+**2026-12-25 · [S3 reversal tests](astra/s3-reversals-20261225.md).** Reject both failed
+breakouts and wick sweeps. Both lost across the two indices before friction. Market
+regime v1 remains frozen. The isolated studies leave live routing and scheduled work unchanged.
+
+**2026-12-24 · [Shared spot regime v1](astra/market-regime-v1.md).** Source only.
+The master exposes market context separately from the legacy priority score. S3 compression
+was the first research consumer. Reject the expanding held-break filter for confirmation.
+The installed paired release and scheduled checkpoints are unchanged.
+
+**2026-12-24 · [S3 adaptive review](astra/s3-adaptation-20261224.md).** Keep both tested
+controls in research. See the leave-one-month replays and the first-setup quote correction.
+The installed paired app and scheduled validations are unchanged.
+
+**2026-12-24 · [ASTRA S5 continuity and expiry handoff](astra/continuity-20261224.md).**
+The paired apps serve `2812f1ed`. Review S5 on 28 December and S4 on the 29 and 31 December
+expiries. The S3 candidates failed the full sample. All three future sessions are pending.
+
+**2026-12-24 · [ASTRA live coverage](astra/live-study-20261224.md).** The preceding release
+was `2bd7a8e1`. The optional S2 prior-history reserve is active for the local study. Prioritize
+the 28 December checks in the board. S3 and S4 challengers have no route to live calls.
+
 **2026-12-23 · [Phase I observations](astra/phase-i.md).** The later-weekly recorder has
 been retired in source. The shared observation clock is optional and separate from S5.
 Read the data gates and cleanup boundaries before enabling it. Source integration does

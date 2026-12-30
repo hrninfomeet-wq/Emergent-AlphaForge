@@ -123,30 +123,46 @@ async def fetch_upstox_item(item: MarketItem) -> Dict[str, Any]:
     instrument_key = item.get("instrument_key")
     if not instrument_key:
         raise RuntimeError("missing Upstox instrument key")
-    return await _cached_fetch_upstox(str(instrument_key), str(item.get("key") or ""))
+    return await _cached_fetch_upstox(
+        str(instrument_key), str(item.get("key") or ""), optional=item.get("group") == "global"
+    )
 
 
 # ── Upstox REST cache — used only when WS tick is missing or stale ──
 
 _UPSTOX_CACHE: Dict[str, Dict[str, Any]] = {}
 _UPSTOX_CACHE_TTL_S = 2.0
+_GLOBAL_CACHE_TTL_S = 30.0
+_GLOBAL_REFRESH_TIMEOUT_S = 5.0
 _UPSTOX_LOCKS: Dict[str, asyncio.Lock] = {}
 
 
-async def _cached_fetch_upstox(instrument_key: str, instrument: str) -> Dict[str, Any]:
-    cache_key = instrument_key
-    now = datetime.now(timezone.utc).timestamp()
-    cached = _UPSTOX_CACHE.get(cache_key)
-    if cached and (now - cached.get("_cached_at", 0)) < _UPSTOX_CACHE_TTL_S:
-        return {k: v for k, v in cached.items() if not k.startswith("_")}
-    lock = _UPSTOX_LOCKS.setdefault(cache_key, asyncio.Lock())
-    async with lock:
-        cached = _UPSTOX_CACHE.get(cache_key)
-        if cached and (datetime.now(timezone.utc).timestamp() - cached.get("_cached_at", 0)) < _UPSTOX_CACHE_TTL_S:
+async def _cached_fetch_upstox(instrument_key: str, instrument: str, *, optional: bool = False) -> Dict[str, Any]:
+    ttl = _GLOBAL_CACHE_TTL_S if optional else _UPSTOX_CACHE_TTL_S
+
+    def fresh_quote():
+        cached = _UPSTOX_CACHE.get(instrument_key)
+        if cached and (datetime.now(timezone.utc).timestamp() - cached.get("_cached_at", 0)) < ttl:
             return {k: v for k, v in cached.items() if not k.startswith("_")}
+
+    if (quote := fresh_quote()) is not None:
+        return quote
+    # Serialize optional tiles across symbols so the first 429 stops the entire
+    # burst. Bound the total wait including the queue, then use the labeled fallback.
+    lock = _UPSTOX_LOCKS.setdefault("global" if optional else instrument_key, asyncio.Lock())
+    async with asyncio.timeout(_GLOBAL_REFRESH_TIMEOUT_S if optional else None), lock:
+        if (quote := fresh_quote()) is not None:
+            return quote
         from app import upstox_client
-        result = await upstox_client.fetch_market_quote_by_key(instrument_key, instrument=instrument)
-        _UPSTOX_CACHE[cache_key] = {**result, "_cached_at": datetime.now(timezone.utc).timestamp()}
+        busy, cooldown = upstox_client.market_read_pressure()
+        if cooldown or (optional and busy):
+            raise RuntimeError("Header quote deferred during Upstox contention")
+        # A header refresh must never own priority while retrying. The client
+        # still records the shared provider cooldown on the first refusal.
+        result = await upstox_client.fetch_market_quote_by_key(
+            instrument_key, instrument=instrument, retry_429=False
+        )
+        _UPSTOX_CACHE[instrument_key] = {**result, "_cached_at": datetime.now(timezone.utc).timestamp()}
         return result
 
 

@@ -109,6 +109,93 @@ test("alerts are opt-in, scoped, fresh, once per signal and independent of displ
   expect(newSignals([signal], on, seen, stamp + 60000)).toHaveLength(0);
 });
 
+test("unfiltered opposing receipts block both sides before alert preferences and remain seen", () => {
+  const other = { ...signal, mode: "local_ws_v1", strategy: "S1", id: "opp", signal_id: "opp", side: "CE",
+    instrument_key: "BSE_FO|7", contract_key: "BSE_FO|7|" + signal.expiry, decision_ms: stamp - 500 };
+  const on = preferences({ alerts: true });
+  for (const prefs of [on, { ...on, direction: "PE", mode: "strict" }, { ...on, alertStrategies: ["S5"] }]) {
+    const seen = new Set();
+    expect(newSignals([other, signal], prefs, seen, stamp)).toEqual([]);
+    expect(newSignals([signal], on, seen, stamp)).toEqual([]);
+  }
+});
+
+test("equivalent strict and local confirmations notify once per cut across refreshes", () => {
+  const strict = { ...signal, id: "strict", signal_id: "strict", strategy: "S1" };
+  const local = { ...strict, id: "local", signal_id: "local", mode: "local_ws_v1" };
+  const on = preferences({ alerts: true });
+  expect(newSignals([local, strict], on, new Set(), stamp)).toEqual([strict]);
+  expect(newSignals([strict, local], { ...on, mode: "local_ws_v1" }, new Set(), stamp)).toEqual([local]);
+  const seen = new Set();
+  expect(newSignals([local], on, seen, stamp)).toEqual([local]);
+  expect(newSignals([local, strict], on, seen, stamp)).toEqual([]);
+  expect(newSignals([{ ...strict, id: "next", signal_id: "next", decision_ms: stamp + 60000 }],
+    on, seen, stamp + 60000)).toHaveLength(1);
+});
+
+test("a master decision announces at most one matching same-side receipt and abstains on blocked inputs", () => {
+  const on = preferences({ alerts: true });
+  const peer = { ...signal, strategy: "S1", id: "peer", signal_id: "peer", decision_ms: stamp + 5 };
+  const read = signal_id => newSignals([signal, peer], on, new Set(), stamp + 5, {
+    ...data, events: [signal, peer], as_of_ms: stamp + 5, master: { observation_only: true, signal_id } });
+  expect(read(id)).toEqual([signal]);
+  expect(read(null)).toEqual([]);
+  expect(read("hidden")).toEqual([]);
+});
+
+test("partial polls wait for consensus and never announce an early S5 contradiction", () => {
+  const on = preferences({ alerts: true });
+  for (const blocked of [true, false]) {
+    const seen = new Set();
+    const read = (pending, reason) => newSignals([signal], on, seen, stamp, { ...data,
+      master_decisions: [{ reason, decision_ms: stamp, signal_ids: [id], pending }] });
+    expect(read(true, "OBSERVATION_ONLY")).toEqual([]);
+    expect(read(false, blocked ? "SIDE_CONFLICT" : "OBSERVATION_ONLY")).toEqual(blocked ? [] : [signal]);
+    expect(read(false, "OBSERVATION_ONLY")).toEqual([]);
+  }
+});
+
+test("ambiguous, stale, missing, recovered and gapped batches cannot alert", () => {
+  const on = preferences({ alerts: true });
+  for (const event of [{ ...signal, arbitration: "SIDE_CONFLICT" }, { ...signal, reason: "SIDE_CONFLICT" },
+    { ...signal, premium: null }, { ...signal, spot: null }, { ...signal, details: { recovered_history: true } },
+    { ...signal, signal_id: "wrong" }]) {
+    expect(newSignals([event], on, new Set(), stamp)).toEqual([]);
+  }
+  for (const change of [{ view_gaps: [{ ...signal }] },
+    { master_decisions: [{ reason: "SIDE_CONFLICT", decision_ms: stamp, signal_ids: [signal.id] }] },
+    { tick_updates: {} }, { as_of_ms: stamp - 16000 },
+    { as_of_ms: stamp + 5000 }, { status: "DISABLED" }]) {
+    expect(newSignals([signal], on, new Set(), stamp, { ...data, ...change })).toEqual([]);
+  }
+  const recycled = { ...signal, id: "recycled", signal_id: "recycled", strike: signal.strike + 100 };
+  expect(newSignals([signal, recycled], on, new Set(), stamp)).toEqual([]);
+});
+
+test("a live alert requires a valid current bid when tracking is enabled and respects an older active opposite leg", () => {
+  const now = stamp + 10000;
+  const on = preferences({ alerts: true, direction: "PE" });
+  const row = { ...signal, plan: { entry: 296, stop: 220, tick_paise: 5, trail: "Trail", targets: [],
+    entry_basis: "Closed option candle" } };
+  const bid = { signal_id: id, contract_key: row.contract_key, samples: 3, active: true, gaps: 0,
+    status: "OBSERVING", quote_ms: now - 500, received_ms: now - 300, through_ms: now, events: [],
+    last_bid: 296, low_bid: 295, high_bid: 297, mae: 1, mfe: 1 };
+  const batch = { ...data, events: [row], as_of_ms: now, tick_updates: { [id]: bid } };
+  const alerts = input => newSignals(input.events, on, new Set(), now, input);
+  expect(alerts(batch)).toEqual([row]);
+  for (const patch of [{ gaps: 1 }, { signal_id: "other" }, { status: "BID_GAP" }, { quote_ms: now - 5001 },
+    { active: false, status: "CLOSED" }, { contract_key: "BSE_FO|7|" + signal.expiry }]) {
+    expect(alerts({ ...batch, tick_updates: { [id]: { ...bid, ...patch } } })).toEqual([]);
+  }
+  const old = { ...row, side: "CE", decision_ms: stamp - 120000, id: "old", signal_id: "old",
+    instrument_key: "BSE_FO|7", contract_key: "BSE_FO|7|" + signal.expiry };
+  const older = { ...bid, signal_id: "old", contract_key: old.contract_key };
+  const pair = { ...batch, events: [old, row], tick_updates: { [id]: bid, old: older } };
+  expect(alerts(pair)).toEqual([]);
+  expect(alerts({ ...pair, tick_updates: { [id]: bid, old: { ...older, status: "CLOSED", active: false } } })).toEqual([row]);
+  expect(alerts({ ...batch, tick_updates: {}, chart_updates: { [id]: bid } })).toEqual([]);
+});
+
 test("two subscribers share one live request, show failures, cancel and pin history without polling", async () => {
   global.IS_REACT_ACT_ENVIRONMENT = true;
   jest.useFakeTimers();
@@ -180,6 +267,26 @@ describe("read-only bid stream", () => {
     if (original === undefined) delete window.EventSource;
     else window.EventSource = original;
     delete global.IS_REACT_ACT_ENVIRONMENT;
+  });
+
+  test("a preview before the first signal stays off the journal and a receipt wakes both panes", async () => {
+    const early = { ...http, events: [], watch_events: [], watch_stream: true };
+    apiClient.get.mockResolvedValueOnce({ data: early });
+    await act(async () => root.render(<><Probe ticks={false} /><Probe /><Probe /></>));
+    expect(streams).toHaveLength(1);
+    const watch = { ...query, kind: "watch", observation_only: true };
+    send({ ...snapshot(5), tick_updates: {}, watch_events: [watch] });
+    await advance(200);
+    expect(chart.tickFrame.watch_events).toEqual([watch]);
+    expect(journal.data.events).toEqual([]);
+    expect(apiClient.get).toHaveBeenCalledTimes(1);
+    apiClient.get.mockResolvedValueOnce({ data: { ...http, as_of_ms: stamp+12 } });
+    await act(async () => send({ ...snapshot(10), tick_updates: {}, watch_events: [], receipt_ms: stamp+9 }));
+    expect(apiClient.get).toHaveBeenCalledTimes(2);
+    expect(journal.data.as_of_ms).toBe(stamp+12);
+    expect(chart.data.events).toEqual(http.events);
+    await advance(200);
+    expect(chart.tickFrame).toBeFalsy();
   });
 
   test("two tiles share a connection, coalesce bursts and leave journal reads and identity alone", async () => {

@@ -28,7 +28,11 @@ export const defaultLayout = (configs = defaultIndicators()) => ({ version: 1, l
 const configsValid = configs => saveIndicatorSettings({ setItem() {} }, configs).ok;
 const backgroundChoices = Object.keys(CHART_BACKGROUNDS);
 
-function normalizeTile(tile) {
+export function validTileSettings(tile) {
+  return !!tile && TIMEFRAMES.includes(tile.timeframe) && configsValid(tile.configs) && !!normalizeAnalysisSettings(tile.analysis);
+}
+
+export function normalizeTile(tile) {
   const { chartBackground, drawingToolsVisible, warningsHidden, showCtsVwap, ...settings } = tile;
   return {
     ...settings,
@@ -51,7 +55,7 @@ export function readLayout(storage, initialConfigs) {
       (state.watchlistVisible === undefined || typeof state.watchlistVisible === 'boolean') &&
       (state.maximizedWatchlistVisible === undefined || typeof state.maximizedWatchlistVisible === 'boolean') && typeof state.syncSymbol === 'boolean' && typeof state.syncCrosshair === 'boolean' && Array.isArray(state.tiles) && state.tiles.length === 6 &&
       state.tiles.every(tile => tile && tile.instrument && typeof tile.instrument.instrument_key === 'string' && tile.instrument.instrument_key.length > 0 &&
-        typeof tile.instrument.symbol === 'string' && TIMEFRAMES.includes(tile.timeframe) && configsValid(tile.configs) && normalizeAnalysisSettings(tile.analysis));
+        typeof tile.instrument.symbol === 'string' && validTileSettings(tile));
     if (!valid) throw new Error('invalid layout');
     return { state: {
       ...state,

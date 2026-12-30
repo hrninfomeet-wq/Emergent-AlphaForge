@@ -10,31 +10,40 @@ export default function BarReplayControls({ replay }) {
   if (mode === "picking") {
     const startLabel = replay.fallbackBarsBack > 0 ? `Start ${replay.fallbackBarsBack} bars back` : "Start at available candle";
     return <div className="chart-replay-controls" role="group" aria-label="Bar replay controls">
+      <div className="chart-replay-actions">
+        <button type="button" autoFocus disabled={!canOpen} onClick={replay.startFallback}>{startLabel}</button>
+        {exit}
+      </div>
       <span className="chart-replay-status" role="status">Pick a candle on the chart.</span>
-      <button type="button" autoFocus disabled={!canOpen} onClick={replay.startFallback}>{startLabel}</button>
-      {exit}
     </div>;
   }
   const playLabel = playing ? "Pause" : "Play";
   return <div className="chart-replay-controls" role="group" aria-label="Bar replay controls">
-    <button type="button" disabled={!canBack} onClick={() => replay.step(-1)} aria-label="Previous bar" title="Previous bar">
-      <SkipBack size={14} aria-hidden="true" />
-    </button>
-    <button type="button" disabled={!playing && !canForward} onClick={replay.togglePlaying} aria-label={playLabel} title={playLabel}>
-      {playing ? <Pause size={14} aria-hidden="true" /> : <Play size={14} aria-hidden="true" />}
-    </button>
-    <button type="button" disabled={!canForward} onClick={() => replay.step(1)} aria-label="Next bar" title="Next bar">
-      <SkipForward size={14} aria-hidden="true" />
-    </button>
-    <label>Speed <select value={replay.speed} onChange={event => replay.setSpeed(Number(event.target.value))}>
-      {[1, 2, 4].map(value => <option key={value} value={value}>{value}×</option>)}
-    </select></label>
-    <button type="button" onClick={replay.chooseAgain}>Pick another candle</button>
-    {exit}
+    <div className="chart-replay-actions">
+      <button type="button" disabled={!canBack} onClick={() => replay.step(-1)} aria-label="Previous bar" title="Previous bar">
+        <SkipBack size={14} aria-hidden="true" />
+      </button>
+      <button type="button" disabled={!playing && !canForward} onClick={replay.togglePlaying} aria-label={playLabel} title={playLabel}>
+        {playing ? <Pause size={14} aria-hidden="true" /> : <Play size={14} aria-hidden="true" />}
+      </button>
+      <button type="button" disabled={!canForward} onClick={() => replay.step(1)} aria-label="Next bar" title="Next bar">
+        <SkipForward size={14} aria-hidden="true" />
+      </button>
+      <label>Speed <select value={replay.speed} onChange={event => replay.setSpeed(Number(event.target.value))}>
+        {[1, 2, 4].map(value => <option key={value} value={value}>{value}×</option>)}
+      </select></label>
+      <button type="button" onClick={replay.chooseAgain}>Pick another candle</button>
+      {exit}
+    </div>
     <span className="chart-replay-status" role="status">
-      {frame && `Replay close ${timeText(frame.clock_ms / 1000)} IST`}
-      {loading && (frame ? " · Loading candle…" : "Loading candle…")}
+      <span>
+        {frame && `Replay close ${timeText(frame.clock_ms / 1000)} IST`}
+        {loading && (frame ? " · Loading candle…" : "Loading candle…")}
+      </span>
     </span>
-    {error && <><span className="chart-replay-error" role="alert">{error}</span><button type="button" onClick={replay.retry}>Retry</button></>}
+    {error && <div className="chart-replay-error">
+      <span role="alert">{error}</span>
+      <button type="button" onClick={replay.retry}>Retry</button>
+    </div>}
   </div>;
 }

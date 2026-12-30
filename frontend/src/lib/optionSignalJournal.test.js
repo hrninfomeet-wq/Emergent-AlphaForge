@@ -39,6 +39,27 @@ test("only the two spot indices on the two supported timeframes share the journa
   expect(journalSymbol(sensex, "3m")).toBeNull();
 });
 
+test("a passive contract viewer shares the journal without claiming or issuing alerts", async () => {
+  const source = transport(), alert = jest.fn(), claim = jest.fn(async () => true);
+  const api = { page: async () => snapshot(), stream: jest.fn(() => source) };
+  const journal = createJournal("NIFTY", { api, claim, alert });
+  const leave = journal.observe(() => {});
+  try {
+    source.onopen();
+    await source.emit("opportunity", plan());
+    expect(claim).not.toHaveBeenCalled();
+    const unsubscribe = journal.subscribe(() => {});
+    await source.emit("opportunity", plan());
+    unsubscribe();
+    await source.emit("opportunity", plan({ id: "other" }));
+    expect(api.stream).toHaveBeenCalledTimes(1);
+    expect(claim).toHaveBeenCalledTimes(1);
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(source.close).not.toHaveBeenCalled();
+  } finally { leave(); }
+  expect(source.close).toHaveBeenCalledTimes(1);
+});
+
 test("pane lifecycle shares the stream, pages once and retains the latest lifecycle on refresh", async () => {
   const page = jest.fn().mockResolvedValueOnce(snapshot({ items: [plan()], has_more: true, next_before: stamp }))
     .mockResolvedValueOnce(snapshot({ items: [plan({ id: "earlier", decision_ms: stamp - 1 })] }));

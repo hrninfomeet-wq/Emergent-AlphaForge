@@ -10,6 +10,9 @@ export const chartApi = {
   settlementHistory: (symbol, { asOfMs, signal } = {}) => apiClient.get("/settlement/history", {
     params: { symbol, ...(asOfMs != null ? { as_of_ms: asOfMs } : {}) }, signal, timeout: 10000,
   }).then(({ data }) => data),
+  calendar: (year, { signal } = {}) => apiClient.get("/calendar/holidays", {
+    params: { year }, signal,
+  }).then(response => response.data.calendar),
   instruments: (q = "", { signal } = {}) => apiClient.get("/charts/instruments", {
     params: { q, limit: 30 }, signal,
   }).then((response) => response.data),

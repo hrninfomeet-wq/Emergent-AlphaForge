@@ -14,7 +14,6 @@ import PreTradeChecklist from "@/pages/PreTradeChecklist";
 import SignalJournal from "@/pages/SignalJournal";
 import PaperTrading from "@/pages/PaperTrading";
 import Optimizer from "@/pages/Optimizer";
-import PremiumMomentum from "@/pages/PremiumMomentum";
 import SavedPresets from "@/pages/SavedPresets";
 import LiveSignals from "@/pages/LiveSignals";
 import LiveTrading from "@/pages/LiveTrading";
@@ -55,7 +54,6 @@ function AppShell() {
             <Route path="/journal" element={<SignalJournal />} />
             <Route path="/paper" element={<PaperTrading />} />
             <Route path="/optimizer" element={<Optimizer />} />
-            <Route path="/premium-momentum" element={<PremiumMomentum />} />
             <Route path="/presets" element={<SavedPresets />} />
             <Route path="/live" element={<LiveSignals />} />
             <Route path="/live-trading" element={<LiveTrading />} />

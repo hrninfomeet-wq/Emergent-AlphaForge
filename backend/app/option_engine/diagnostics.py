@@ -3,7 +3,15 @@
 from collections import Counter
 
 from .local_fields import MODE
+from .strategies.expiry import START, STOP
 from .terms import stamp
+
+# Only these decisions at the one-time expiry opening rule out pinning a pair.
+# A missing opening, book or later candle still counts as a genuine gap.
+_OPENING_REJECTIONS = frozenset({
+    "RANGE_VETO", "PRE_MOVE_VETO", "OPENING_VIX_VETO", "VIX_VETO", "NO_OTM_PAIR_IN_BAND",
+})
+_BLOCKED_REASONS = {"EXPIRY_OPENING_REJECTED", "EXPIRY_OPENING_UNAVAILABLE"}
 
 # Waiting for confirmation is distinct from missing the data to test a rule.
 NO_SETUP = frozenset("""
@@ -17,7 +25,7 @@ RESTRICTED = frozenset("""
     WINDOW_BLOCKED NOT_EXPIRY_DAY ENTRY_WINDOW OBSERVATION_WINDOW_CLOSED S5_COMPLETE
     S5_OBSERVER_DISABLED ALREADY_CONFIRMED OPENING_GAP_OVER_75_BPS VIX_VETO PRE_MOVE_VETO
     RANGE_VETO OPENING_VIX_VETO TREND_VETO OPENING_GAP DEAD_ZONE
-""".split())
+""".split()) | _BLOCKED_REASONS
 GAPS = frozenset("""
     UNPROVEN_MASTER CURRENT_MASTER_UNAVAILABLE CURRENT_EXPIRY_CONFLICT NO_S5_RECEIPT
     S5_READ_UNAVAILABLE S5_REPLAY_DIVERGED AWAITING_S5 MISSED_OPENING DECISION_TOO_LATE
@@ -29,6 +37,7 @@ GAPS = frozenset("""
     OPTION_NOT_AVAILABLE SPOT_NOT_AVAILABLE UNKNOWN_VOLUME MASTER_UNAVAILABLE_AT_DISCOVERY
     OHLC_REQUEST_FAILED OHLC_TIMEOUT NO_TRADED_VOLUME OPTION_IDENTITY_MISMATCH
     OI_SOURCE_MISMATCH CHAIN_IDENTITY_MISMATCH
+    NO_CURRENT_FUTURE_TRADES UNVERIFIED_QUIET_MINUTE CONFLICTING_FUTURE_WINDOW
 """.split())
 
 
@@ -46,6 +55,8 @@ def category(reason):
 
 
 def _priority(code):
+    if code in _BLOCKED_REASONS:
+        return 2  # Keep the actual opening decision as the top reason.
     if code in ("WINDOW_BLOCKED", "OBSERVATION_WINDOW_CLOSED", "S5_COMPLETE"):
         return 3
     if code == "WATCHING":
@@ -57,6 +68,7 @@ class Diagnostics:
     def __init__(self, session):
         self.session = session
         self.previous = {}
+        self._blocked = {}
         self.gaps = {"strict": 0, MODE: 0}
         self.rows = {}
         self.last_sample = None
@@ -91,6 +103,21 @@ class Diagnostics:
             reason = events[-1]["reason"] if events else "WATCHING"
             self._add("strict", "S5", when, reason, sum(e["kind"] == "signal" for e in events))
 
+    def _expiry_reason(self, key, minute, reason):
+        # The 14:00 pair can only be pinned once. Count the actual rejection
+        # or input failure once, then show the consecutive unarmed minutes.
+        previous = self._blocked.pop(key, None)
+        if minute == START:
+            if reason in _OPENING_REJECTIONS:
+                self._blocked[key] = (minute, "EXPIRY_OPENING_REJECTED")
+            elif category(reason) == "data_gaps" and reason != "EXPIRY_SEQUENCE_GAP":
+                self._blocked[key] = (minute, "EXPIRY_OPENING_UNAVAILABLE")
+        elif (START < minute < STOP[key[1]] and reason == "EXPIRY_SEQUENCE_GAP"
+              and previous and previous[0] == minute - 1):
+            self._blocked[key] = (minute, previous[1])
+            return previous[1]
+        return reason
+
     def observe(self, result, local):
         mode = MODE if local else "strict"
         minute, when = result["minute"], result["decision_ms"]
@@ -107,7 +134,10 @@ class Diagnostics:
                     continue
             elif status["decision_ms"] != when:
                 continue  # The preceding five-minute decision is still displayed.
-            self._add(mode, name, status["decision_ms"], status["reason"], signals[name], status.get("variant"))
+            reason = status["reason"]
+            if name in STOP and result.get("expiry") == self.session.day and not signals[name]:
+                reason = self._expiry_reason((mode, name, status.get("variant")), minute, reason)
+            self._add(mode, name, status["decision_ms"], reason, signals[name], status.get("variant"))
 
     def summary(self):
         rows = []

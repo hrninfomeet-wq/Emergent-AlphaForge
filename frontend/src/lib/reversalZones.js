@@ -3,12 +3,54 @@ import { normalizeBars } from "./chartModel.js";
 // Research-only chart overlay. No order, account, signal journal or strategy coupling.
 export const REVERSAL_ID = "reversal-zones";
 export const DURATIONS = Object.freeze({"1m":60,"3m":180,"5m":300,"15m":900,"30m":1800,"1h":3600});
-const IST = 19800, DAY = 86400, OPEN = 555 * 60;
-// Match the spot continuous session in backend/app/session_spec.py. Exclude auction candles.
+const IST = 19800, DAY = 86400;
+// See backend/app/session_spec.py. Only the original CAS window froze the
+// index at 15:15. The regular tape runs through 15:29 from 7 December.
 const CAS_DAY = Date.UTC(2026, 7, 3) / 86400000;
-const CAS_REVISED_DAY = Date.UTC(2026, 11, 7) / 86400000;
+const REVISED_DAY = Date.UTC(2026, 11, 7) / 86400000;
 export const sessionDay = time => Number.isSafeInteger(time) ? Math.floor((time + IST) / DAY) : null;
 export const sessionMidnight = day => day * DAY - IST;
+const isoDay = day => new Date(day*DAY*1000).toISOString().slice(0,10);
+
+export function spotBounds(day, hours) {
+  const dated = hours?.date === isoDay(day);
+  const minute = (value, fallback) => {
+    if (!dated || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return fallback;
+    return Number(value.slice(0,2))*60 + Number(value.slice(3));
+  };
+  const open = minute(hours?.open,555), close = minute(hours?.close,930);
+  const at = minutes => sessionMidnight(day) + minutes*60;
+  return { start:at(open), close:at(close),
+    end:at(day >= CAS_DAY && day < REVISED_DAY && open === 555 ? 915 : close) };
+}
+
+// The app's exchange calendar includes exceptional weekends and yearly closures.
+// Don't label a preview with a guessed weekday when the next year isn't covered.
+export async function nextZoneSession(day, readYear) {
+  let calendar;
+  for (let candidate=day+1; candidate<=day+14; candidate++) {
+    const iso = isoDay(candidate), year = Number(iso.slice(0,4));
+    if (calendar?.year !== year) calendar = await readYear(year);
+    if (calendar?.year !== year || !(calendar.verified_through >= year) ||
+        !Array.isArray(calendar.holidays) || !Array.isArray(calendar.special_sessions)) return null;
+    if (calendar.special_sessions.some(item=>item.date===iso)) return candidate;
+    const weekday = new Date(candidate*DAY*1000).getUTCDay();
+    if (weekday>0 && weekday<6 && !calendar.holidays.some(item=>item.date===iso)) return candidate;
+  }
+  return null;
+}
+
+// Daily history can be an aggregate with missing minutes. Require the entire
+// dated spot tape for the latest day, even on a compressed chart.
+export function closedZoneCandle(day, minutes, hours) {
+  if (hours?.date !== isoDay(day)) return null;
+  const {start,close} = spotBounds(day,hours);
+  const bars = normalizeBars(minutes);
+  if (!bars.length || bars.length !== (close-start)/60 ||
+      !bars.every((b,i)=>b.time===start+i*60)) return null;
+  return {time:sessionMidnight(day), open:bars[0].open, high:Math.max(...bars.map(b=>b.high)),
+    low:Math.min(...bars.map(b=>b.low)), close:bars.at(-1).close, volume:null};
+}
 export const reversalSupported = (instrument, timeframe) =>
   instrument?.kind === "index" && ["NSE_INDEX|Nifty 50", "BSE_INDEX|SENSEX"].includes(instrument.instrument_key)
   && Boolean(DURATIONS[timeframe]);
@@ -69,7 +111,7 @@ function nearestZones(zones, ref) {
   }
   return selected.sort((a,b)=>b.center-a.center);
 }
-export function computeReversalZones({bars:raw,daily:rawDaily,instrument,timeframe,cutoffMs,params={}}) {
+export function computeReversalZones({bars:raw,daily:rawDaily,instrument,timeframe,cutoffMs,params={},hours,preview}) {
   const blank = warning=>({zones:[],events:[],warning});
   if (!reversalSupported(instrument,timeframe)) return blank("Choose a NIFTY or SENSEX intraday chart.");
   const period=Number(params.period??20), multiplier=Number(params.multiplier??1.382);
@@ -79,11 +121,18 @@ export function computeReversalZones({bars:raw,daily:rawDaily,instrument,timefra
   const duration=DURATIONS[timeframe], cutoff=cutoffMs/1000;
   const visible=normalizeBars(raw).filter(b=>b.time<=cutoff);
   if(!visible.length) return blank("Waiting for chart candles.");
-  const day=sessionDay(visible.at(-1).time), start=sessionMidnight(day)+OPEN;
-  const end=sessionMidnight(day)+(day>=CAS_DAY && day<CAS_REVISED_DAY ? 915 : 930)*60;
+  const anchor=visible.at(-1), day=sessionDay(anchor.time);
+  const {start,end,close}=spotBounds(day,hours);
   const daily=normalizeBars(rawDaily).filter(b=>sessionDay(b.time)<day);
+  if (preview) {
+    if (cutoff < close || !Number.isInteger(preview.session) || preview.session <= day ||
+        preview.candle?.time !== sessionMidnight(day)) return blank("Waiting for the completed session.");
+    if (sessionDay(Math.floor(cutoff)) > preview.session ||
+        cutoff >= spotBounds(preview.session).close) return blank("Waiting for the latest session's chart candles.");
+    daily.push(preview.candle);
+  }
   // One daily observation per IST date, never use the forming/current daily candle.
-  const historical=[...new Map(daily.map(b=>[sessionDay(b.time),b])).values()];
+  const historical=[...new Map(daily.map(b=>[sessionDay(b.time),b])).values()].slice(-180);
   const prior=historical.at(-1);
   if(!prior||day-sessionDay(prior.time)>7) return blank("Prior daily history unavailable.");
   if(historical.length<period) return blank("Not enough preceding daily candles for range warm-up.");
@@ -95,9 +144,19 @@ export function computeReversalZones({bars:raw,daily:rawDaily,instrument,timefra
     const x=ema(historical,p);
     if(x!==null) base.push(level(x,`EMA${p}`,"ema"));
   }
+  if (preview) {
+    // No extrema, touches or confirmation candles exist yet for the new session.
+    // Use a real x-coordinate at the right edge, never a fabricated future bar.
+    const zones=nearestZones(clusterLevels(base,tolerance,prior.close,roundStep),prior.close)
+      .map(z=>({...z,low:fmt(z.low),high:fmt(z.high),center:fmt(z.center),start:anchor.time}));
+    return {preview:true,session:preview.session,priorDay:day,asOf:close,zones,events:[],
+      typical:fmt(typical),period,multiplier,complete:false,active:{support:null,resistance:null},
+      warning:historical.length<108?"Limited daily history for the EMA.":""};
+  }
   // A sorted prefix can still end short of the requested replay clock. Keep the
   // decisions that predate a hole, without inferring how a missing candle traded.
-  const expected=Math.max(0,Math.floor((Math.min(cutoff,end)-start)/duration));
+  const expected=cutoff>=end ? Math.ceil((end-start)/duration) : Math.max(0,Math.floor((cutoff-start)/duration));
+  const closedAt=b=>Math.min(b.time+duration,end);
   const bars=[];
   for (const b of visible) {
     if (b.time < start) continue;
@@ -127,7 +186,7 @@ export function computeReversalZones({bars:raw,daily:rawDaily,instrument,timefra
           const fail=support?b.close<z.low:b.close>z.high;
           const confirm=support?b.close>Math.max(z.high,prev.high):b.close<Math.min(z.low,prev.low);
           if(fail||confirm){
-            events.push({time:b.time,decisionMs:(b.time+duration)*1000,side,kind:fail?"invalidated":"reclaim",price:support?b.low:b.high,zone:z});
+            events.push({time:b.time,decisionMs:closedAt(b)*1000,side,kind:fail?"invalidated":"reclaim",price:support?b.low:b.high,zone:z});
             pending[side]=null;
           }
         }else{
@@ -138,7 +197,7 @@ export function computeReversalZones({bars:raw,daily:rawDaily,instrument,timefra
           if(z){
             seen.add(`${side}/${z.key}`);
             const failed=support?b.close<z.low:b.close>z.high;
-            events.push({time:b.time,decisionMs:(b.time+duration)*1000,side,kind:failed?"invalidated":"watch",price:support?b.low:b.high,zone:z});
+            events.push({time:b.time,decisionMs:closedAt(b)*1000,side,kind:failed?"invalidated":"watch",price:support?b.low:b.high,zone:z});
             if(!failed) pending[side]={zone:z};
           }
         }
@@ -151,6 +210,6 @@ export function computeReversalZones({bars:raw,daily:rawDaily,instrument,timefra
   const zones=nearestZones(clusterLevels(candidates(complete?high:null,complete?low:null),tolerance,reference,roundStep),reference)
     .map(z=>({...z,low:fmt(z.low),high:fmt(z.high),center:fmt(z.center),start:z.dynamic?last?.time:visible.find(b=>sessionDay(b.time)===day)?.time}));
   return {zones,events:events.slice(-30),warning:warnings.join(" "),session:day,priorDay:sessionDay(prior.time),
-    asOf:last?last.time+duration:null,typical:fmt(typical),complete,period,multiplier,
+    asOf:last?closedAt(last):null,typical:fmt(typical),complete,period,multiplier,
     active:complete?pending:{support:null,resistance:null},source:"Archived daily candles. Closing prints may differ from official closes."};
 }

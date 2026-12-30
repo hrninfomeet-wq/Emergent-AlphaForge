@@ -123,11 +123,26 @@ function Settings({ prefs, update, names }) {
       </label>
       <button type="button" className="ml-auto text-primary hover:underline"
         onClick={() => update({ symbols: SYMBOLS, strategies: STRATEGIES, direction: "all",
-          mode: "all", kinds: Object.keys(KINDS) })}>Show all</button>
+          mode: "all", kinds: Object.keys(KINDS), shadowMarkers: true, adaptiveMarkers: true, earlyMarkers: true })}>Show all</button>
     </div>
     <div className="flex flex-wrap gap-x-5 gap-y-2">
       {choices("strategies", "Visible strategies", STRATEGIES)}
-      {choices("kinds", "Status", Object.keys(KINDS), KINDS)}
+      {choices("kinds", "Status", Object.keys(KINDS), { ...KINDS, armed: "Watch / armed" })}
+      <button type="button" aria-pressed={prefs.earlyMarkers !== false}
+        onClick={() => update({ earlyMarkers: prefs.earlyMarkers === false })}
+        title="Show experimental 1m price checks ahead of the full 5m decision"
+        className={"rounded-md border px-2 py-1 font-medium " + (prefs.earlyMarkers !== false
+          ? "border-cyan-400/50 bg-cyan-400/10 text-cyan-300" : "border-border text-muted-foreground hover:bg-muted")}>
+        1m early markers
+      </button>
+      {[["shadowMarkers", "S3", "controlled pullback"], ["adaptiveMarkers", "S7", "SENSEX Adaptive Reversal"]]
+        .map(([key, id, label]) => <button key={key} type="button" aria-pressed={prefs[key] !== false}
+        onClick={() => update({ [key]: prefs[key] === false })}
+        title={`Show ${id} ${label} on charts when both timing sources are selected`}
+        className={"rounded-md border px-2 py-1 font-medium " + (prefs[key] !== false
+          ? "border-violet-400/50 bg-violet-400/10 text-violet-300" : "border-border text-muted-foreground hover:bg-muted")}>
+        {id} shadow markers
+      </button>)}
     </div>
     <details className="rounded-md border border-border">
       <summary className="cursor-pointer px-3 py-2 font-medium">

@@ -1,11 +1,226 @@
 # Learning Log
 
+## 2026-12-30 · SENSEX S7, pre-open
+
+- Installed `ad6d900a` at 01:49 IST. S7 is a chart-only observation that reuses the existing data connection. Keep the independent dated Windows alerts separate. A master status of “No signal observed” can coexist with a visible S7 marker.
+- Lesson. Dated strike and side alone do not identify a contract. Match the active option ID across the full OI window. Twenty-two of 536 active legacy contracts lacked a first-seen field. The dated master snapshot supplies a conservative first observation for those rows when available before the decision.
+- Confirmed. The archive matched all 536 legs in each of 359 minutes on 29 December. Comparing 89,760 option windows to the existing scanner produced 9,503 matching premium patterns. A disposable database and ASGI test verified the complete S7 worker, persisted receipt, cursor and response. The installed app rendered the synthetic event on the correct index and option candle. Its real observer remained idle before the open.
+- Avoid importing the chart service into ASTRA, treating premium patterns as executable trades, or adding a shadow observation to master arbitration. No live-market performance was measured. Request limits and stale quotes can leave a reversal unpriced.
+
 ## 2026-12-29 — Index expiry settlement
 
 - Core lesson. A closing price, a quote, and a cash exercise can all have different values for one contract. Preserve both the source and the time each became available.
 - Confirmed approach. Match actual expiry and identifier in the exchange derivatives file. All 376 NIFTY expiry rows on 29 December agreed on 25,177.65. The 25,100 CE traded last at ₹77.50 and settled at ₹77.65. Independently matched the SENSEX expiry on 24 December and the weekly NIFTY expiry on 22 December. [Evidence and commands](docs/CTS_SETTLEMENT.md).
 - Dead ends. The NSE clearing file alone has blank OPTIDX expiry. A segment close flag cannot certify a price. A delayed archive must never appear in an earlier replay. Freeze the same simulation clock at the evaluator, amendment, square and reprice checks or historical integration tests depend on wall time.
 - Checkpoint. The compiled client was tested using an isolated synthetic feed. Live field timing and the installed app remain unverified pending deployment approval.
+
+## 2026-12-29 — Chart replay and option chains
+
+- Lesson. Measure every control while a candle request is pending. On the old build, Next bar moved 45.17 CSS pixels sideways at 1,720 pixels wide. At 890 pixels in Paired it also moved 29 pixels vertically. Comparing only settled frames missed the jump.
+- Confirmed approach. Keep replay actions above the status and let only the actions size the bar. In Classic and Paired, all six controls stayed fixed at both widths. The Classic white theme passed too.
+- Avoid carrying the previous chain’s pending request, expiry or strike window across index changes. An empty expiry response could otherwise leave Refresh disabled. Keep browsing separate from chart selection and validate the contract against the browsed index before updating the pair.
+
+## 2026-12-29 — NIFTY expiry
+
+- A breakout alone cannot qualify for the S4 rejection study. The 14:00–14:15 range was 25,199.50–25,244.05. The 14:16 close of 25,195.20 broke below it and the 14:17 close of 25,184.80 continued lower. No fresh break returned inside on the next close across 33 checks. No option path was triggered.
+- Reconcile the dated reports against the live reader and retention hashes. Task Scheduler showed one missed run, yet all 72 minute files and their hashes were present. Count the decisions once. Keep this complete no-setup result separate from the master S4 opening blocks and S5’s missed reference.
+
+## 2026-12-28 — Post-close release
+
+- Separate market time, receipt time and the cutoff of the consuming reader. A leading BSE print hid a valid previous trade in the monitor. Testing both recorded clock sequences reproduced it. Keep the same-minute, fresh, same-connection trade until the leading price becomes eligible. A delayed pane alone cannot establish a missed signal.
+- The 10:12 spot bars were late in the warehouse despite timely matching REST and WebSocket prices. Verify seal times and arbitration scope before considering any substitution. Never backdate the repair. Likewise check each zone preview against its complete minute tape and next calendar date. The same-day daily close can differ.
+- Reproduce quote pressure through the real client with mocked 429 responses. Two header snapshots went from eight requests to one while preserving cooldown. Do not shorten provider cooldowns or loosen strategy gates. [Evidence and remaining limits](docs/astra/2026-12-28-live-validation.md#installed-repairs-and-checks).
+
+## 2026-12-28 — Closing evidence
+
+- Match the contract, entry time, reference and price source before comparing a trail to a paper exit. The S5 passive bid peak of ₹153.30 cleared the ₹149.03 trigger derived from the closed premium. The next-minute model's trigger was ₹157.71. Keep the observed stop touch separate from the simulated exit. Never combine S5 with the 25,200 CE TEST.
+- Verify browser receipt and first eligible frame independently. The personal five-minute index received 64 later events with no recorded frame, while each one-minute monitor pane recorded all 64. A working helper cannot certify the operator's screen.
+- Audit shared API traffic before weakening a missing-input gate. Four header symbols accounted for 1,402 rate-limit log lines. Preserve the distinction between retries, unique requests and actual blocked strategy checks. See [the session evidence](docs/astra/2026-12-28-live-validation.md).
+
+## 2026-12-28 — Installed paired monitor and pricing
+
+- A later request inside grace does not guarantee the final minute. At the SENSEX 10:30 cut the original history response at +4.160 seconds and a single budgeted read-only comparison at +8.448 seconds contained the same four completed rows. REST returned the wrong minute and WS had no closed minute. Recovery first recorded the last minute with explicit zero volume at +26.397 seconds. Leave the cut blocked. Do not add a permanent retry or assume zero volume for absent minutes.
+
+- Verify a rolling regime window separately from the futures input check. Both 10:25 futures prefixes were complete, while the missing 10:12 spot candle still made both regime windows unknown. Rechecking the first clean window at 10:27 confirmed recovery without rewriting earlier decisions.
+
+- Verify each signal against the exact option and decision clock. At 10:20 the NIFTY S5 25,300 CE rendered in both monitor panes. A later snapshot showed 25,200 CE again. Looking only at the most recent contract would miss both timing receipts. A past TEST marker cannot establish a fresh frame.
+- Keep original bid observations, warehouse pricing and independent same-session simulations separate. Check the dated contract and the recorded reference before using an alternate series. Do not blend conflicting prices or relabel a stop touch as a fill.
+- An opening gap can coexist with later disagreement. For the shared S6 cash key the opening matched an independent read, while all five OHLCV fields disagreed for the minute ending 09:44. Copying one index's cache to another would hide the conflict.
+
+## 2026-12-28 — Live validation across releases
+
+- A healthy underlying feed cannot establish option chart health. Verify the exact dated contract query plan. The partial index needs the string type guard. The isolated 600-document test examined only the 34 matching documents with the guard.
+- A 945-key burst fixture reproduced Flow buffer interruption with no drops. Compact samples retain only fields used by liquidity checks. Real feed gaps still disqualify measurements. Never mix samples from old and new monitors or infer that an old chart loaded a new bundle.
+
+## 2026-12-28 — Futures volume revisions
+
+- Check the minute end, publication, receipt and request times before classifying a conflict as an unfinished candle. The SENSEX opening volume changed from 240 to 360 between two post-close reads.
+- Preserve the first accepted row byte for byte. A later, same-price positive volume revision can coexist with it in local gap recovery. Replacing it changed VWAP by 12.66 points in this replay and would rewrite earlier decision inputs.
+- A saved window alone does not prove usable coverage. Verify each minute against the decision clock and re-run both strict and local paths. The 09:20 repair did not resolve the SENSEX gap that began with the 09:21 close.
+
+## 2026-12-28 — Reversal zone rollover
+
+- The last visible candle identifies the input day after close. Deriving the target day from it left both charts one session behind. Use the session clock and exchange calendar for live previews and preserve the replay cursor.
+- Both 375-minute tapes for 24 December matched their archived daily OHLC. The preview pivot inputs gave 25,337.68 on NIFTY and 82,407.70 on SENSEX. Test a chart left open across the close as well as a fresh load before the next session.
+- Avoid using the 15:15 index cutoff beyond 6 December 2026, treating Friday as the next session without checking holidays, or carrying yesterday's intraday cues into tomorrow's levels.
+
+## 2026-12-28 — Verifying forward overlays
+
+- Check the reported Upstox expiry against market hours. The login around 01:35 IST returned a 03:30 expiry. A stored connection alone cannot establish live readiness.
+- Confirmed on installed assets with simulated input that both independent candle hits, click details and freshness labels can be checked from the original event and two passive price series. The old latency route alone cannot attest TEST BUY overlays. Keep its timing samples and the isolated paired rendering check separate.
+- Record gaps, late verification and price corrections separately. No observed marker is a fill. No setup is conclusive only if every required window had usable evidence.
+
+## 2026-12-28 — Opening range paper calls
+
+- A one-tick increase in slippage barely taxed these premiums. Stress both by tick and by percentage. December SENSEX retest fell from +₹1,035.64 to −₹45.54 at 0.5% per side. Removing each rule’s best December date erased both gains. Keep the two shortlisted setups paper-only.
+- Freeze the index and premium variant before later data. Reuse identical rules in the observer and replay, then recompute independently. All 74 attempts matched. Never turn a missing ATM pair into a different strike. Skip the December 14 NIFTY gap unless the exact contracts are recovered.
+- Delete failed trial code after retaining aggregate results. Test the allowed GET route, mock every infinite worker in lifecycle tests and run against a disposable database. Price recorded events directly after close. Rerunning a signal on repaired candles changes what the observer could have seen.
+
+## 2026-12-26 — Whole-lot exits and S5 counterfactuals
+
+- Lesson. A signal and a position have different evaluation windows. Carry the original pair or wick into management, keep position checks running at midday, enforce whole lots and sell only after the relevant cut. Count explicit quiet futures windows separately from missing data.
+- Worked. The frozen entry ledger and the independent replay agreed on four earlier S1 exits and one S2 exit. Two overlapping SENSEX setups drove most of the improvement. Excluding them left a ₹580.37 improvement. A timing-only control separated the S5 exit effect from the delayed entry.
+- Avoid. The first close below the breakout level removed 12 winners on otherwise identical delayed entries. Never promote a rule based on a single period or tune around these same failures. [Reproducible comparison](docs/astra/exit-study-20261226.md).
+
+## 2026-12-26 — ASTRA loss attribution
+
+- Lesson. Reconcile the basket and simulator before interpreting a net total. The earlier filter saved ₹2,367.87 of trading friction while worsening price movement by ₹1,741.50. The original ledger contained neither replacement expiry rule.
+- Worked. Join frozen contract and decision identifiers, recover S4 trigger reasons from the original candidates, and replay S5 from actual minute bars with the previous floor checked before the high. All 70 S5 paths matched. Of 61 stop exits, 16 made money.
+- Avoid. Counting all STOP labels as losses or choosing a live exclusion from nine SENSEX cases. Eight were puts. Preserve entry and exit reasons separately. Keep diagnostics on post-entry moves out of the signal decision. [Loss review](docs/astra/loss-attribution-20261226.md).
+
+## 2026-12-26 — Premium evidence and closed candles
+
+- Lesson. Coverage can remain unchanged while the actual decision flips. Every assumed delay gave 25 usable chain windows, but five changed their selected snapshots. The 8 October SENSEX winner changed the sign of the estimated effect.
+- Worked. Rejoin the exact option without an unrelated book requirement. Count receipt clocks separately from request clocks. Check original timing against the recorder's insertion order and compare every outcome to the frozen ledger. Independent delta calculations and SQL totals agreed.
+- Avoid. A matching candle and a converged delta estimate do not reproduce a chain observation. Four of seven recorded decisions differed from the minute estimate. Keep recording early enough to collect three observations before a setup. [Study](docs/astra/premium-strength-20261226.md).
+
+## 2026-12-26 — Visible panels and Flow eligibility
+
+- Lesson. An expanded button or a mounted panel can still leave the entire result outside a scrollable drawer. Check actual visible height and interact with one control inside each panel.
+- Worked. Test the selected index and exact option separately from Classic. Repeat on the installed bundle with mocked APIs. Use paired positive and wrong-strike controls for arrows. For Flow, compare the same priced cases before and after each test and check counts independently against the original ledger.
+- Avoid. A shared strike is not a shared signal clock. The reconstructed NIFTY setup preceded its recorded call by 12 minutes. Never substitute a candle result for an absent executable quote. Both shorter-horizon winners would have failed the premium check.
+
+## 2026-12-26 — Candidate-specific Flow measurements
+
+- Lesson. Keep the option and decision time fixed. Both archived S5 puts differed from the nearest ATM strike. Their premium and bid-persistence readings disagreed, so report both measures independently.
+- Worked. Extract pure calculations shared by the legacy tools and ASTRA. Consume producer receipts in a separate worker. A passive, bounded stream buffer includes chart-only leases that can be absent from persisted ticks. Compare producer, shadow and visible IDs separately. The installed replay and the two source replays agreed.
+- Avoid. The first implementation imported a legacy module into the observer. The import-isolation regression caught it. Keep that test intact. Never interpret a later snapshot, a missing window or an empty dashboard as proof a candidate passed or failed.
+
+## 2026-12-26 — Market data at the decision boundary
+
+- Lesson. A chart can later show a complete session even when the first bar arrived too late. Trace the stream connection, receipt and decision times before classifying a missing prefix.
+- Worked. Pre-arm the existing listener, then retest admissions against the post-close plan. Verify individual OHLCV rows against independent five-minute bars. Only explicit unchanged zero-volume minutes with a matching preceding close can bridge local continuity. Replay matched 68 intervals per index and rejected four wholly quiet SENSEX intervals.
+- Avoid. Never join incomplete OI rankings from different times or count the minutes following a single expiry veto as new outages. Strict Flow v2 repeated seven standard paper attempts. Compare unique candidate IDs before judging incremental value.
+
+## 2026-12-26 — Session strategy selection and chart visibility
+
+- Lesson. Select eligible strategies at each original decision minute, before voting. Keep all source observations for research and restart recovery. A missing marker must never cancel an active opposing vote.
+- Worked. An isolated database reproduced a delayed save, a missing opposing marker and pauses before and after a decision. The installed app reproduced the two December 24 S5 calls. Simultaneous WATCH and buy markers on both charts exposed an overlap missed by shape and color checks. Reserve the wick and the arrow hit area before placing badges.
+- Avoid. Do not infer engine membership from a research toggle or blame a quiet session on shadow mode. Check the minute-by-minute reasons. Verify mounted optimizer plugins separately from image contents when checking a release.
+
+## 2026-12-25 — Timing ASTRA signals
+
+- Lesson. A committed decision, an API response and a marker frame have different clocks. Separate cold option selection from an already visible contract. Keep the user's own chart timings separate from the automated monitor.
+- Worked. A bounded queue, a separate writer, a stalled-writer test and a real localhost smoke check covered both slow storage and the installed browser path. The monitor borrows the ASTRA stream and local tape without importing the app runtime into the observer.
+- Avoid. The frontend proxy handles the tick stream only for this feature. Send batches to the configured API. Use the allowed localhost UI origin and select one Node executable in Windows PowerShell. See [session steps](docs/astra/signal-latency.md).
+
+## 2026-12-25 — ASTRA early prices and market context
+
+- Lesson. Moving the whole S3 window changes both the set of setups and the entry time. Holding the anchor fixed made it possible to separate gains on earlier matches from losses on extra attempts.
+- Worked. Keep the original aligned control, match by exact contract and compare the first qualifying minute. Test passive coverage when the next ATM moves past the old wings. Use simulated data with the installed chart bundle and verify both panes after a timeframe change.
+- Avoid. A smoother regime label can classify fewer trends without improving direction. Revised history and successful chart clicks cannot establish live opportunities or fills. [Evidence and next checks](docs/astra/minute-study-20261225.md).
+
+## 2026-12-25 — Intrabar ASTRA markers
+
+- Lesson. The clock for a provisional display can differ from the clock for a confirmed signal. A BSE trade timestamp can lead the provider frame. Keep the bounded preview allowance out of the sealed decision path.
+- Worked. [Replaying the retained prices against S5's sealed state](docs/astra/intrabar-watch-20261225.md) reproduced all three recorded confirmations with an earlier WATCH. Two independent chart panes shared a single live reader. The browser tests covered clicks over indicator lines and loss of a fresh quote.
+- Avoid. A new candle must never refresh an expired watch. Do not equate a crossing with a confirmation, count the two tick collections twice or assume a holiday stream proves live delivery.
+
+## 2026-12-25 — Live index clocks and the S3 shadow
+
+- Signal timing before the intrabar release. The original bid watcher registered confirmed signals only. The controlled pullback uses a separate shadow journal, so an S3 label alone cannot validate it.
+
+- Lesson. A price time, a feed frame time and the time a candle becomes available answer different questions. Assign the price by event time and enforce availability separately at each decision. Keep eventual corrections for chart history.
+- Worked. [Replaying ingestion order and deferred writes](docs/astra/s3-shadow-20261225.md) matched 1,321 of 1,332 closes against later intraday data. Original bars matched 757. The VM also woke 1 ms early on a scheduled check. Rechecking wall time with the existing wait helper prevented a one-minute delay.
+- Avoid. Do not count a revised-only pattern as live, a missing book as a zero return, or a holiday heartbeat as a validated signal. Preserve the first opportunity across restarts. Observe both expiry legs prospectively.
+
+## 2026-12-25 — S3 controlled pullback
+
+- Lesson. A price revision can create a pullback. On 22 December the historical NIFTY move of 0.30 points was flat on the originally recorded closes. This was the only [pullback](docs/astra/s3-pullback-20261225.md) with two qualifying decision books.
+- Worked. Freeze the earlier breakout at its own decision clock. Audit the entire 25-minute window, rerun shared pricing against prior ledgers and independently reconcile every signal. All 32 priced trades matched. Removing April 2026 left ₹23.37.
+- Avoid. Do not round an off-tick path into a fill, optimize thresholds against revised candles, or assume the 1 September split is unseen. Preserve the historical result and separately score prospectively observed evidence.
+
+## 2026-12-25 — S3 failed breakouts and wick sweeps
+
+- Lesson. Across the [166 common expiry sessions](docs/astra/s3-reversals-20261225.md), wick sweeps lost ₹1,578.55 less than premium compression and still lost ₹8,820.42. Require a comparison against staying out as well as the previous strategy.
+- Worked. Freeze the two patterns, rescan every boundary, preserve first opportunities and compare dates with sufficient inputs. Independent checks matched all 292 simulated paths. Use explicit string type and existence constraints for partial-index queries on the dated option key. MongoDB explain showed the index scan after the change.
+- Avoid. A wick cannot prove a liquidity event. Do not promote the near-break-even NIFTY subset, infer live fills from candle opens or retune the regime classifier against these results.
+
+## 2026-12-24 — Shared ASTRA spot regimes
+
+- Lesson. A responsive label is not an entry edge. Only 146 of 318 expanding held breaks moved favorably after ten minutes. The filter lost ₹247.78 more than S3 alone on the subset without known earlier option gaps.
+- Worked. Freeze one rule, share session and receipt validation, then compare regime labels from truncated and extended tapes. Verify the same accepted dates independently and include zero returns for skipped opportunities. See the [v1 evidence](docs/astra/market-regime-v1.md).
+- Avoid. Promoting a filter because it traded less and lost less overall. Exclude the closing auction even when session bounds include it. Never replace the existing master priority field with an unvalidated research label.
+
+## 2026-12-24 — S3 premium compression
+
+- Lesson. A feedback rule can look profitable because a short winning cluster both turns it on and pays for its later losses. Without five October puts the rolling control never selected a trade. See the [S3 evidence and replay](docs/astra/s3-adaptation-20261224.md).
+- Worked. Rebuild from dated contracts, verify the opposite leg at the actual simulated exit, compare underlying moves over fixed horizons and rerun the control after removing a month from its inputs. Use the same warm-up dates for both sides of a comparison.
+- Avoid. Removing only the selected month's P&L while retaining it in subsequent rolling decisions, or searching for a later setup when the first one lacks fresh quotes. Neither historical test warrants live promotion.
+
+## 2026-12-24 — S5 continuity and expiry checks
+
+- Lesson. A missing primary spot row can reflect a failed combined request. Both indices had timely warehouse spot on all 95 blocked minutes each. A usable paired option receipt remained for only 15 NIFTY minutes in the conditional drill.
+- Worked. Preserve the failed batch, verify a single independent paired receipt at its original cutoff and compare the signal IDs through replay. Count actual recoveries separately in the next session. The [verified rollout and schedule](docs/astra/continuity-20261224.md) include S4 exit observations beyond the last decision time.
+- Avoid. Calling absent expired evidence a proven outage or fresh candles a guaranteed fill. The S3 compression test gained ₹8,351.06 in the later sample and lost ₹16,390.19 overall. Stop selection here and keep all three alternatives in research.
+
+## 2026-12-24 — ASTRA live inputs and historical challenge
+
+- Lesson. Better input coverage can expose a weak rule. S2 reached 229 post-warm-up evaluations versus 140 before, while the extra candidate lost ₹673.24. S3 reached 29 volume-ready sessions versus 11 and lost on each simplified trigger.
+- Worked. Pin prior-session contracts from the prior close, isolate invalid histories, keep clocks and volumes exact, run a chronological comparison with higher friction, and replay the original journals after rollout. Use the [dated report](docs/astra/live-study-20261224.md) and register local research files with the 56-day cleanup task.
+- Avoid. Inferring quote availability from a final candle or collapsing a failed batch into a missing spot diagnosis. Only one S4 rejection in 82 had a qualifying archived decision book. One best result reversed the sign of the later sample. Do not promote or retune from that evidence.
+
+## 2026-12-24 — Historical ASTRA decisions and expiry coverage
+
+- Lesson. Count each stage separately. Of 218 expiry sessions, S3 had enough volume history on both legs on only 11. The close variant never fired. Neither that result nor the 44 simulated S4 entries establishes what a live bid would have done.
+- Worked. Replay raw journals separately, use dated contracts, isolate discovery data from later targeted downloads, check both archives at the decision time and reconcile each priced row after costs. See the [dated review](docs/astra/history-20261224.md).
+- Avoid. Holding the 14:00 S3 pair restored six signals but all six lost. Counting 49 follow-on S4 sequence gaps as independent failures obscured the original range veto. Keep the first cause and leave unpriced attempts visible.
+
+## 2026-12-24 — ASTRA futures coverage and the next cycle
+
+- Lesson. Separate a provider candle, a timely receipt and actual trading activity. On the dated SENSEX future, 344 chart rows included 151 unchanged, explicitly zero-volume minutes. The older observer's ten accepted minutes measure a different property.
+- Confirmed approach. Check each complete five-minute interval against independent provider bars, allow verified quiet minutes zero weight only in the local study, and resume after a traded interval. Both series reconciled across 136 intervals. The installed app also verified all 7,800 prior option minutes for NIFTY after combining historical and intraday dates. Use the [validation handoff](docs/chart-terminal/astra-adaptive.md) and capture the original input counts before pruning.
+- Avoid. A whole chain and a full-quote request have different coverage. The next SENSEX listing exceeds the 500-instrument quote limit but its 536-leg chain was complete. NIFTY needed the full-quote path. Never splice snapshots with different clocks, infer an OI update from a quote time or treat an ineligible expiry arm as a live test pass.
+
+## 2026-12-24 — ASTRA master inputs and consensus
+
+- Lesson. A complete decision journal can coexist with severe market input gaps. Count exact dated candles by source and instrument, then measure how many consecutive minutes a strategy could actually use.
+- Confirmed approach. Join whole candles only inside their own receipt deadlines. Keep a separate local stream source. Check the unfiltered journals before displaying or alerting a direction. On both saved indices, the original S5 event led the final observer by about ten seconds. The one-millisecond boundary check caught the period where an early alert was possible.
+- Avoid. Do not let a filter hide an opposing signal, confuse a V3 minute with a day bucket, equate a quote arrival with an OI update, or use a later candle to reconstruct a past decision. Keep per-source gap reasons in the application log before temporary rows expire. See the [master input checklist](docs/chart-terminal/astra-master-inputs.md).
+
+## 2026-12-24 — Paired ASTRA and S5 reconciliation
+
+- Lesson. A filtered list is insufficient for deciding whether another layer may draw a signal. The paired canvas now has one owner when ASTRA Live is enabled.
+- Confirmed approach. Reproduce hidden, delayed and conflicting observations in the actual chart component. Preserve standalone S5 detail while matching receipt identity, suppressing disputed lifecycle marks and checking both real marker targets. The final isolated run passed all 576 frontend tests.
+- Avoid. A new callback on every quote can detach marker listeners. A blanket conflict warning can mask unrelated valid signals. Check that a failure to refresh cannot erase a known disagreement.
+
+## 2026-12-24 — Paired Charts rollout
+
+- Lesson. Check the latest cutoff of every tracked option before a future restart. The expiry report and the headline feed had closed while NIFTY still had an observer through 15:45.
+- Confirmed approach. Keep immutable decisions separate from moving bid summaries. The closing projection matched a direct stored-track restore. Both real marker clicks and Why matched the original SENSEX receipt on port 3000.
+- Avoid. Do not hide the additional disconnect gap or infer broker availability from Upstox authentication. Preserve the initial mismatch evidence and the later, settled check.
+
+## 2026-12-24 — Phase 2 release preparation
+
+- Lesson. A dated study depends on the installed build and its chart routes. A scheduled wake alone cannot establish completion.
+- Confirmed approach. Compare the original decision digest and bid ledger first. Then click both paired markers and Why with the same cutoff. The SENSEX 82700 PE check matched all three IDs. The historical projection held one sample while the separate live checkpoint had 1,083. The stale-level guard stayed active.
+- Avoid. Keep recovered data and missed monitor wakes visible. Compare Windows build paths as paths while checking image identities and other Compose settings exactly. Keep the matched rollback pair.
+
+## 2026-12-24 — Paired Charts implementation
+
+- Core lesson. Focus selects chart tools. The pinned, verified dated option owns the trade ticket. Never let focus or a reused venue token transfer an Instant preview.
+- Confirmed approach. Start on the installed ASTRA revision. Test delayed previews across unmounts and history. Use the same archived S5 decision to check Journal, both candle markers and Why. At 1440 × 900 the side inspector preserved 650 px on each plot. The final 744e301 run passed 559 frontend tests in 55 suites.
+- Avoid. A stacked inspector reduced plot height. Long data notes broke vertical alignment. A frontend-only production swap would change the O2 browser path and produce a source mismatch. Keep the paired preview on port 3301 and the existing app on port 3000 until the scheduled study is reconciled. Recheck a genuine Phase U receipt separately.
 
 ## 2026-12-23 — ASTRA Phase U
 

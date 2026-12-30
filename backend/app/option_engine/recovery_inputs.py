@@ -50,7 +50,9 @@ def _valid(cut, key, row):
         and end % MINUTE == 0 and cut.master_ms <= requested
         and all(type(row.get(k)) is int and 0 < row[k] < 10**12 for k in ("open", "high", "low", "close"))
         and row["low"] <= min(row["open"], row["close"]) <= max(row["open"], row["close"]) <= row["high"]
-        and (key == cut.s.index_key or type(row.get("volume")) is int and 0 < row["volume"] < 10**12)
+        and (key == cut.s.index_key or type(row.get("volume")) is int and (
+            0 < row["volume"] < 10**12 or row["volume"] == 0 and row["low"] == row["high"]
+            and key == (cut.context.get("future") or {}).get("contract_key")))
     )
 
 

@@ -10,6 +10,7 @@ const expiryList = (value) => Array.isArray(value) ? [...new Set(value.filter((d
 
 export default function useChartOptionChain(instrument) {
   const key = instrument?.instrument_key || "";
+  const expectedUnderlying = instrument?.kind === "index" ? key : instrument?.underlying_key;
   const [metadata, setMetadata] = useState(null);
   const [selection, setSelection] = useState(null);
   const [result, setResult] = useState(null);
@@ -26,6 +27,16 @@ export default function useChartOptionChain(instrument) {
   const identity = JSON.stringify([key, expiry, center]);
   const data = result?.identity === identity ? result.value : null;
 
+  // A quick return to the previous index must start at its nearest expiry and ATM.
+  useEffect(() => {
+    setSelection(null);
+    setResult(null);
+    setLoading(false);
+    setError("");
+    setStreamWarnings([]);
+    current.current = null;
+  }, [key]);
+
   useEffect(() => {
     let disposed = false;
     const controller = new AbortController();
@@ -33,7 +44,8 @@ export default function useChartOptionChain(instrument) {
     if (!key) { setMetaError("Choose an instrument to view its option chain."); setMetaLoading(false); return () => controller.abort(); }
     api.expiries(key, { signal: controller.signal }).then((value) => {
       if (disposed || controller.signal.aborted) return;
-      if (!value?.underlying?.instrument_key || !Array.isArray(value.expiries)) throw new Error("Invalid option expiry response");
+      if (!value?.underlying?.instrument_key || !Array.isArray(value.expiries) ||
+          (expectedUnderlying && value.underlying.instrument_key !== expectedUnderlying)) throw new Error("Invalid option expiry response");
       const expiries = expiryList(value.expiries).filter((date) => date >= today);
       setMetadata({ ...value, key, expiries });
       setSelection((previous) => previous?.key === key && expiries.includes(previous.expiry) ? previous : { key, expiry: expiries[0] || "", center: null });
@@ -41,7 +53,7 @@ export default function useChartOptionChain(instrument) {
       if (!disposed && !controller.signal.aborted) setMetaError(failure.response?.data?.detail || "Option expiries could not be loaded. Refresh to retry.");
     }).finally(() => { if (!disposed) setMetaLoading(false); });
     return () => { disposed = true; controller.abort(); };
-  }, [key, metaRetry, today]);
+  }, [key, expectedUnderlying, metaRetry, today]);
 
   useEffect(() => {
     if (!key || !expiry || metadata?.key !== key) return undefined;

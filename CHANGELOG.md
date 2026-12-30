@@ -2,12 +2,84 @@
 
 All notable changes to AlphaForge Trading Lab.
 
+## 2026-12-30 · ASTRA S7 Adaptive Reversal
+
+- [S7](docs/astra/s7-adaptive-reversal.md) observes nearest-expiry SENSEX calls and puts on spot reversals. Each contract's recent range and volume set the premium test. There is no fixed drawdown or strike list.
+- ASTRA Live shows a purple S7 SHADOW BUY marker on the index and matching option. Click for entry, stop, two targets, invalidation and evidence. S7 stays separate from master calls, alerts and orders.
+
 ## Unreleased · 2026-12-29 · Index expiry settlement
 
 - Separate spot, indicative CTS VWAP, terminal index settlement and option LTP in the chain, cockpit and optional chart overlay. Preserve provider and receipt time on the shared Upstox feed.
 - Apply the 7 December cutoffs by listed expiry in trading, supervision, ASTRA, scalping, chart orders, backtests and data coverage. Exclude expired index options from live Greek estimates.
 - Validate NSE and BSE settlement files and account for surviving long paper options with an explicit cash exercise event. Preserve premium-based entries, broker reconciliation and unpriced exits.
 - See [rules, examples and read-only reproduction commands](docs/CTS_SETTLEMENT.md). No deployment is included.
+
+## 2026-12-29 · Chart controls
+
+- Bar replay keeps its buttons in place while the candle time and loading message update below them.
+- Choose Nifty 50 or SENSEX beside Expiry in the chart’s Option chain. Browsing leaves the chart unchanged until you select a price or Chart. In Paired, the chosen contract opens alongside its index and the other index keeps its saved option.
+
+## 2026-12-28 · Opening range observations
+
+- Added chart-only NIFTY Range reversal and SENSEX Range retest with separate TEST BUY markers, click-through reasons and premium levels. Per-rule visibility applies in Index + Option and Classic on 1m and 5m charts.
+- Added a read-only observation endpoint, a 55-day journal and an offline checker for recorded calls. Existing signal decisions, alerts and order handling are unchanged. [Study results and limits](docs/ASTRA_OPENING_RANGE_2026-12-28.md).
+
+## 2026-12-26 · Paired Research panels
+
+- In **Index + Option**, **Overlays & forecast** and **Option signals** now open inside the visible Research drawer. The option journal filters loaded plans to the selected contract. It cannot fire index alerts or project index levels on option prices. Use **Earlier plans** to retrieve older pages.
+- [Historical Flow comparison](docs/astra/flow-retrospective-20261226.md). Keep the additional measures observational. No voting, order or chart-marker rule changed.
+
+## 2026-12-26 · Flow shadow and chart controls
+
+- ASTRA now records premium response, spread, lot availability, bid persistence, opposite-leg weakness, queue imbalance and depth after candidate production. The diagnostics use the original contract and decision clock. They add no strategy vote, order, alert or chart marker. [Validation plan](docs/astra/flow-shadow-20261226.md).
+- In Charts, **Signals** keeps strategy selection and ASTRA controls prominent. Open **Research** for independent studies and **Display** for appearance, refresh and history. Signal transparency appears only when text boxes are enabled. Empty research controls stay hidden.
+
+## 2026-12-26 · ASTRA market inputs
+
+- Start the authorized feed and candle recorder before the regular open and listen for completed bars before each minute rolls over. Local futures checks distinguish an unchanged no-trade minute from missing evidence. A fully quiet five-minute interval still blocks confirmation.
+- Give S2 a single dated-chain fallback for oversized listings. Keep the full contract set and the existing decision deadline. Report the actual expiry opening veto or missing input separately from later unarmed minutes.
+- [Monday checklist](docs/chart-terminal/astra-adaptive.md) and [independent Flow review](docs/astra/flow-integration-20261226.md). No change to strategy voting, regime thresholds or execution.
+
+## 2026-12-26 · Chart controls and ASTRA session selection
+
+- In a live chart use **F** to expand or restore the active chart, **/** for indicators, **?** for search help, and **Esc** to close. Typing a letter or digit starts symbol search. **Shift+F** starts a symbol with F. Select a result to change charts.
+- Use **Signals → ASTRA strategies → Apply to session** to choose S1–S6 for both NIFTY and SENSEX. **None → Pause all signals** pauses new ASTRA calls. Choices start at the open or next minute and reset for the following session. Existing calls keep their bid tracking. The separate visibility and alert filters still apply.
+- Increased buy arrow size, moved the arrows clear of wicks and reserved their space when drawing preview labels. Dark charts use blue for calls and yellow for puts. White charts use blue and purple.
+- Removed the standalone Premium Momentum screen, navigation, tuner and two page-specific endpoints. Shared backtest, optimizer and trading paths remain. Premium Signals Flow v2 and Order Flow remain independent research studies.
+
+## 2026-12-25 · ASTRA signal latency
+
+- Added independent decision, receipt and first-frame timing for the paired index and exact option. Reports separate native-frame estimates, drawn labels, and option warm-up.
+- Added a local observation page and [dated checkpoint runner](docs/astra/signal-latency.md). The live session remains pending. No signal rules, execution controls or broker subscriptions changed.
+
+## 2026-12-25 · ASTRA one-minute chart observations
+
+- Added **1m EARLY** for S1, S2 and S6 against established levels on both the index and matching option. The markers have their own visibility setting, caution details and expiry.
+- Added **S3 1m SHADOW** for the first eligible fixed-anchor expiry resumption. Keep the five-minute shadow for comparison. The new annotations create no orders, alerts or strategy votes.
+- Show 15-minute path persistence as descriptive chart context. Existing regime decisions and strategy settings are unchanged. [Study and local release checks](docs/astra/minute-study-20261225.md).
+
+## 2026-12-25 · ASTRA intrabar markers
+
+- Installed [paired release `6a00b20a`](docs/astra/intrabar-watch-20261225.md) with price-based WATCH, INVALIDATED and separately filtered S3 SHADOW labels. Each marker opens the reason on the index or matching option.
+- The shared observer starts after the evidence seal and checks whether S5 still needs time. The chart refreshes on committed observations. The classifier, trading controls and master consensus gates remain unchanged.
+
+## 2026-12-25 · Index candle clocks and S3 shadow
+
+- Installed paired release `6bd5e189`. NIFTY and SENSEX use Upstox price-event time to form candles. S3 defaults to the original eligible index versions in replay.
+- Added [expiry-only S3 pullback and compression observations](docs/astra/s3-shadow-20261225.md), passive book snapshots and a separately expiring journal. The classifier and live confirmation rules remain unchanged.
+
+## 2026-12-24 · Paired Charts · S5 data continuity
+
+- Installed `2812f1ed` on both app services. Added recovery from a verified same-minute option pair and timely spot after specified S5 capture failures. Original failures remain visible in the audit.
+- Added the [observation-only S4 expiry checker and S3 backtests](docs/astra/continuity-20261224.md). The new candidates do not publish calls or change order handling. Forward research files use the existing 56-day retention task.
+
+## Development · ASTRA and S5 observations
+
+- On codex/astra-paired-receipts only, paired Live controls the visible S5 markers and inspection. Invalid receipt identities are suppressed. The separate S5 journal remains available. [Scope and checks](docs/chart-terminal/phase-2.md).
+
+## 2026-12-24 · Paired Charts · local installation
+
+- Installed the paired index and exact dated option workspace with synchronized charts, compact ASTRA observations, Why and a Classic layout switch. See the [release record](docs/chart-terminal/phase-2.md) for verification and limitations. Strategy eligibility and broker code are unchanged.
 
 ## Unreleased · 2026-12-23 · ASTRA Phase U
 

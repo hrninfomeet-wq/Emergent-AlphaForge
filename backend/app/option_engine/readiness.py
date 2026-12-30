@@ -1,7 +1,9 @@
 """Causal coverage status for the research UI. Configuration is never a signal input."""
 
+from . import future_windows, recovery_inputs, snapshot_rank
 from .config import OPEN, capturing, daily_enabled, enabled, expiry_books, local_enabled, preopen_study
 from .market import BOOKS
+from .policy import WINDOWS
 from .preopen_study import CASH_VARIANTS, CYCLE, DAILY_CASH
 from .terms import stamp
 
@@ -9,10 +11,15 @@ from .terms import stamp
 async def readiness(db, s, expiry, cutoff, coverage, *, master_out=None):
     """Optionally collect dated terms for visible signal keys in the existing master read."""
     projection = {"expiry": 1, "known_ms": 1}
+    terms = {"$cond": [{"$isArray": "$terms"}, "$terms", []]}
+    rank_fallback = preopen_study() and future_windows.enabled() and cutoff < s.at(WINDOWS["S2"][1])
+    if rank_fallback:
+        # Count the complete dated listing, even before the first WS sample or when filtering visible keys.
+        projection["listed"] = {"$size": terms}
     if master_out:
         projection["terms"] = {
             "$filter": {
-                "input": {"$cond": [{"$isArray": "$terms"}, "$terms", []]},
+                "input": terms,
                 "as": "term",
                 "cond": {"$in": ["$$term.contract_key", sorted(master_out)]},
             }
@@ -77,7 +84,15 @@ async def readiness(db, s, expiry, cutoff, coverage, *, master_out=None):
         if daily_enabled() or (status["fixed_cash"] and proven["basket"].get("variant") == DAILY_CASH):
             status["daily_cash"] = status["fixed_cash"] and proven["basket"].get("variant") == DAILY_CASH
         if status["preopen_cycle"]:
-            notes.append("S2 study uses prior sessions, a full chain for ranking and live WS for OI changes.")
+            notes.append("S2 uses the current expiry cycle, a complete OI ranking and live WebSocket "
+                         "observations for OI changes.")
+            if rank_fallback and book.get("listed", 0) > snapshot_rank.QUOTE_LIMIT:
+                status["s2_quote_limit_exceeded"] = True
+                notes.append(
+                    f"S2 needs a complete chain for OI ranking. The {book['listed']} listed contracts "
+                    f"exceed the backup quote limit of {snapshot_rank.QUOTE_LIMIT}. "
+                    "Backup uses one dated option chain. Partial rankings are rejected."
+                )
         if status["fixed_cash"]:
             notes.append(f"S6 study uses five fixed NSE listings of {s.symbol} companies. Strict weights remain separate.")
     if daily_enabled():
@@ -93,7 +108,11 @@ async def readiness(db, s, expiry, cutoff, coverage, *, master_out=None):
         if status["daily"].get("master") == "MISSING_FRONT_FUTURE":
             notes.append("S1, S2 and S6 require the dated front future.")
     if master == "LATE":
-        notes.append("The contract list arrived after the open. S1, S2 and S6 require a pre-open list.")
+        if recovery_inputs.enabled():
+            notes.append("The late contract list blocks S2, S6 and strict S1. "
+                         "Local S1 can resume at a later cut with verified history and live inputs.")
+        else:
+            notes.append("The contract list arrived after the open. S1, S2 and S6 require a pre-open list.")
     if master == "MISSING":
         notes.append("No matching contract list is retained for this time. A cleared cache cannot prove a missed download.")
     if not status["cycle"] and not status.get("preopen_cycle"):

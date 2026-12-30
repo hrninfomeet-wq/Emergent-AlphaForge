@@ -44,8 +44,7 @@ class PremiumMomentum(StrategyBase):
         # float type gets a search dimension by default — see _build_param_space in
         # optimizer.py). momentum_pct/momentum_pts are mutually exclusive
         # (PremiumTriggerConfig._entry_trigger_present raises if both are set), so
-        # the general Optimizer searches the pct variant only; the dedicated tuner's
-        # own grid logic (premium_momentum_tuner.py) is the place to sweep pts.
+        # the general Optimizer searches the pct variant only.
         "momentum_pts": {"type": "float", "fixed": None, "default": None,
                          "description": "absolute premium-points trigger (exactly one of pct/pts)"},
         "stop_pct": {"type": "float", "min": 10.0, "max": 40.0, "default": 20.0,

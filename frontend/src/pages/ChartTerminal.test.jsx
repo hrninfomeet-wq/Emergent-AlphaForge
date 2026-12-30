@@ -12,7 +12,7 @@ jest.mock('../components/charts/InstrumentSearch', () => ({ onSelect }) => <butt
 jest.mock('../components/charts/ChartTile', () => ({ tile, index, active, expanded, onActivate, onChange, onToggleExpanded }) => <div data-testid={`mock-tile-${index}`} onClick={onActivate}>{tile.instrument.symbol}/{tile.timeframe}/{String(active)}<button onClick={() => onChange({ timeframe:'1d' })}>Day</button><button aria-pressed={expanded} onClick={onToggleExpanded}>{expanded ? 'Restore chart' : 'Fullscreen chart'}</button></div>);
 let container, root;
 const setFullscreenElement = value => Object.defineProperty(document, 'fullscreenElement', { configurable: true, value });
-beforeEach(() => { globalThis.IS_REACT_ACT_ENVIRONMENT = true; localStorage.clear(); mockTrading.mockClear(); setFullscreenElement(null); delete document.exitFullscreen; container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); });
+beforeEach(() => { globalThis.IS_REACT_ACT_ENVIRONMENT = true; localStorage.clear(); localStorage.setItem('alphaforge.chart.workspace.v1', 'classic'); mockTrading.mockClear(); setFullscreenElement(null); delete document.exitFullscreen; container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); });
 test('active tile controls the single shared trading context and settings persist across reload', async () => {
  await act(async () => root.render(<ChartTerminal />)); await act(async () => container.querySelector('.chart-layout-picker > button').click()); await act(async () => container.querySelector('[aria-label="2 charts: Columns"]').click());

@@ -9,8 +9,9 @@ const empty = (identity) => ({ identity, loading: true, bars: [], instrument: nu
 const warnings = (values) => Array.isArray(values) ? values.filter((value) => typeof value === "string") : [];
 const observedAt = (value) => typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.min(Date.now(), value) : Date.now();
 
-export default function useChartData(instrument, timeframe, { positionsEnabled = true } = {}) {
+export default function useChartData(instrument, timeframe, { positionsEnabled = true, paired = false } = {}) {
   const key = instrument?.instrument_key;
+  const parent = paired && instrument?.kind === "option" ? instrument.underlying_key : null;
   const contractIdentity = JSON.stringify(instrumentIdentity(instrument || {}));
   const identity = `${key}|${contractIdentity}|${timeframe}`;
   const [state, setState] = useState(() => empty(identity));
@@ -43,10 +44,11 @@ export default function useChartData(instrument, timeframe, { positionsEnabled =
     const verifyHistory = (data) => {
       const derivativeMismatch = ["option", "future"].includes(contract?.kind) &&
         ["expiry", "strike", "option_type"].some((field) => contract[field] != null && String(data?.instrument?.[field]) !== String(contract[field]));
-      if (data?.instrument?.instrument_key !== key || data.timeframe !== timeframe || derivativeMismatch) {
+      const parentMismatch = parent && (data?.instrument?.underlying_key !== parent || data?.instrument?.kind !== "option");
+      if (data?.instrument?.instrument_key !== key || data.timeframe !== timeframe || derivativeMismatch || parentMismatch) {
         identityRejected = true;
         stream?.close();
-        publish({ bars: [], positions: [], positionsAt: 0, snapshot: null, transport: "error", hasMore: false });
+        publish({ instrument: null, bars: [], positions: [], positionsAt: 0, snapshot: null, transport: "error", hasMore: false });
         throw new Error("Chart response did not match the selected instrument and timeframe.");
       }
     };
@@ -180,7 +182,7 @@ export default function useChartData(instrument, timeframe, { positionsEnabled =
       if (stream) stream.close();
       actions.current = {};
     };
-  }, [identity, key, timeframe, contractIdentity]);
+  }, [identity, key, timeframe, contractIdentity, parent]);
 
   useEffect(() => {
     if (positionsEnabled) actions.current.refreshPositions?.();

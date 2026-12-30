@@ -12,10 +12,11 @@ from pymongo.errors import DuplicateKeyError
 
 from app.nse_calendar import available_calendar_years, is_trading_day, trading_days_in_range
 
-from . import daily_cash, daily_cycle, daily_sources, manifest, market
+from . import daily_cash, daily_cycle, daily_sources, future_windows, manifest, market, s2_reserve
 from .config import IST, MINUTE, OPEN, STUDIES, Session, daily_enabled
 from .coordinator import now_ms
 from .directional_data import front_future
+from .preopen_study import CYCLE
 from .terms import MissingEvidence, require, stamp
 
 log = logging.getLogger(__name__)
@@ -162,6 +163,18 @@ async def _prepare(db, s, reader, clock, deadline, check):
         part = doc["cycle"]
         check.update(cycle_keys=len(part["keys"]))
         check.update(prior_sessions=len(trading_days_in_range(part["anchor"], s.day)) - 1)
+        if part.get("acquisition", {}).get("missing_histories"):
+            check["missing_histories"] = len(part["acquisition"]["missing_histories"])
+        if (future_windows.enabled() and check["prior_sessions"] and part.get("variant") == CYCLE
+                and reader.auth == "SESSION_PRESENT" and clock() + 5000 < deadline):
+            # Run only after the mandatory sections. Preserve their deadlines and receipts.
+            try:
+                stop = deadline - 3000
+                check["s2_reserve"] = await asyncio.wait_for(
+                    s2_reserve.prepare(db, s, book, part, reader, clock, stop), (stop - clock()) / 1000
+                )
+            except Exception as exc:
+                check["s2_reserve"] = _reason(exc)
     if "basket" in doc:
         check.update(member_count=len(doc["basket"]["keys"]))
     check["upstox"] = reader.auth

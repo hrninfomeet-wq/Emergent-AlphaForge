@@ -92,9 +92,49 @@ async def tick_stream(symbol: Literal["NIFTY", "SENSEX"], session: str):
     if not tick_watch_enabled():
         return Response(status_code=204)
     return StreamingResponse(
-        messages(get_db(), s), media_type="text/event-stream",
+        messages(get_db(), s, session_scope=True), media_type="text/event-stream",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )
+
+
+@api.get("/strategy-session")
+async def session_choices(response: Response):
+    from app.option_engine.session_strategies import settings
+    from app.option_engine.config import live_view
+
+    response.headers["Cache-Control"] = "no-store"
+    if not live_view():
+        raise HTTPException(409, "ASTRA live view is disabled.")
+    try:
+        return await settings(get_db(), int(datetime.now(IST).timestamp()*1000))
+    except (PyMongoError, ValueError, KeyError, TypeError, TimeoutError):
+        raise HTTPException(503, "ASTRA session settings unavailable.")
+
+
+@api.post("/strategy-session")
+async def update_session_choices(request: Request):
+    from app.option_engine.session_strategies import Changed, save
+    from app.option_engine.config import live_view
+
+    if not live_view():
+        raise HTTPException(409, "ASTRA live view is disabled.")
+    if (request.headers.get("origin") not in ("http://localhost:3000", "http://127.0.0.1:3000")
+            or request.headers.get("content-type", "").split(";")[0] != "application/json"):
+        raise HTTPException(403, "Use the local chart application.")
+    body = bytearray()
+    async for part in request.stream():
+        if len(body)+len(part) > 1024:
+            raise HTTPException(413, "Invalid strategy selection.")
+        body.extend(part)
+    try:
+        return await save(get_db(), json.loads(body, object_pairs_hook=unique),
+                          lambda: int(datetime.now(IST).timestamp()*1000))
+    except Changed:
+        raise HTTPException(409, "Session settings changed. Reload before applying.")
+    except (TypeError, ValueError, KeyError, RecursionError):
+        raise HTTPException(422, "Invalid strategy selection.")
+    except (PyMongoError, TimeoutError):
+        raise HTTPException(503, "Could not save session settings.")
 
 
 @api.get("/signals")
@@ -117,11 +157,90 @@ async def signals(
         return dict(status="DISABLED", symbol=s.symbol, session=s.day, events=[])
     cutoff = min(as_of_ms or s.at(1440) - 1, now)
     try:
-        return await load(get_db(), s, cutoff)
+        result = await load(get_db(), s, cutoff)
+        if as_of_ms is None:
+            from app.option_engine.latency import routed
+            routed(result)
+        return result
     except (PyMongoError, TimeoutError, OSError) as exc:
         raise HTTPException(503, "Signal journal unavailable.") from exc
     except (KeyError, ValueError, TypeError, AttributeError, ArithmeticError, IndexError) as exc:
         raise HTTPException(409, "Signal journal verification failed.") from exc
+
+
+@api.get("/experiments")
+async def experiments(
+    response: Response, symbol: Literal["NIFTY", "SENSEX"], session: str, as_of_ms: int | None = None
+):
+    """Separate paper observations. A read never evaluates a strategy or opens a feed."""
+    from app.option_engine.forward_setups import load
+
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        s = Session(symbol, session)
+        now = int(datetime.now(IST).timestamp() * 1000)
+        if now < s.at(0) or as_of_ms is not None and not s.at(0) <= as_of_ms < s.at(1440):
+            raise ValueError()
+    except (ValueError, OverflowError, OSError) as exc:
+        raise HTTPException(422, "Invalid IST session or cursor.") from exc
+    try:
+        return await load(get_db(), s, min(now, as_of_ms or s.at(1440)-1))
+    except (PyMongoError, TimeoutError, OSError) as exc:
+        raise HTTPException(503, "Experiment journal unavailable.") from exc
+    except (KeyError, ValueError, TypeError, AttributeError, ArithmeticError, IndexError) as exc:
+        raise HTTPException(409, "Experiment journal verification failed.") from exc
+
+
+@api.post("/latency", status_code=204)
+async def timing_receipts(request: Request):
+    """Accept bounded, best-effort timings for known live events only. No journal writes."""
+    from urllib.parse import urlsplit
+    from app.option_engine.latency import accept
+
+    try:
+        origin = urlsplit(request.headers.get("origin", ""))
+    except ValueError:
+        raise HTTPException(403, "Invalid origin.")
+    if (origin.scheme not in ("https", "http") or origin.hostname not in ("127.0.0.1", "localhost", "::1")
+            or request.headers.get("content-type", "").split(";")[0] != "application/json"):
+        raise HTTPException(403, "Local chart only.")
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 24576:
+            raise HTTPException(413, "Timing batch too large.")
+        body.extend(chunk)
+    try:
+        rows = json.loads(body)
+    except (ValueError, RecursionError):
+        rows = None
+    if not isinstance(rows, list) or len(rows) > 32:
+        raise HTTPException(400, "Invalid timing batch.")
+    accept(rows)
+    return Response(status_code=204)
+
+
+@api.get("/monitor-bars")
+async def monitor_bars(response: Response, symbol: Literal["NIFTY", "SENSEX"],
+                       session: str, instrument_key: str):
+    from app.option_engine.config import tick_watch_enabled
+    from app.option_engine.monitor_bars import load
+    from app.nse_calendar import is_trading_day
+
+    response.headers["Cache-Control"] = "no-store"
+    clock = datetime.now(IST)
+    if len(instrument_key) > 80 or session != clock.date().isoformat():
+        raise HTTPException(422, "Current session and exact key required.")
+    try:
+        s = Session(symbol, session)
+        now = int(clock.timestamp() * 1000)
+        if not (tick_watch_enabled() and s.regular and is_trading_day(s.day)
+                and s.at(555) <= now < s.at(930)):
+            return dict(instrument_key=instrument_key, timeframe="1m", bars=[], as_of_ms=now)
+        return await load(get_db(), s, instrument_key, now)
+    except (ValueError, MissingEvidence):
+        raise HTTPException(422, "Unsupported instrument.")
+    except (PyMongoError, TimeoutError, OSError):
+        raise HTTPException(503, "Passive chart unavailable.")
 
 
 @api.get("/observations")

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from math import ceil
 from uuid import uuid4
 
 from pymongo.errors import DuplicateKeyError
@@ -16,7 +17,7 @@ WRITE_MARGIN_MS = 350
 
 
 @asynccontextmanager
-async def admission(db, deadline, clock, sleep, *, allowed=None):
+async def admission(db, deadline, clock, sleep, *, allowed=None, wait_for_cooldown=False):
     """Never queue work past its own cut. A lost owner costs a bounded gap."""
     from app.upstox_client import MarketRateLimit, market_read_pressure
 
@@ -27,7 +28,14 @@ async def admission(db, deadline, clock, sleep, *, allowed=None):
     while True:
         now = clock()
         busy, cooldown = market_read_pressure()
-        require(not cooldown, "RATE_LIMITED")
+        if cooldown:
+            # A previous slot's cooldown can finish during this one. Wait for
+            # the entire remaining interval, then recheck both gates. Never
+            # retry a refused GET or borrow time from the write margin.
+            wait = ceil(cooldown * 1000)
+            require(wait_for_cooldown and allowed() and now + wait < stop, "RATE_LIMITED")
+            await sleep(wait / 1000)
+            continue
         require(allowed() and now < stop, "MARKET_BUSY" if busy else "BUDGET_EXHAUSTED")
         if busy:
             await sleep(min(100, stop - now) / 1000)
@@ -42,7 +50,8 @@ async def admission(db, deadline, clock, sleep, *, allowed=None):
             break
         except DuplicateKeyError:
             held = await collection.find_one({"_id": BUDGET})
-            require(held and not held["limited"], "RATE_LIMITED")
+            require(held and (not held["limited"] or
+                    (wait_for_cooldown and held["next_ms"] < stop)), "RATE_LIMITED")
             delay = min(200 if held["owner"] else SPACING_MS, max(1, held["next_ms"] - now))
             await sleep(min(delay, stop - now) / 1000)
 

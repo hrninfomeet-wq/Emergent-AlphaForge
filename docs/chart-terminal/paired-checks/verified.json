@@ -1,0 +1,282 @@
+{
+  "source": {
+    "verified_revision": "744e30189616fb8ca4acc2b38942590ebd20bb79",
+    "installed_revision": "21c16822803ebd21e6c1bec3d0e36c9647e4fa7e",
+    "bundle": "/static/js/main.ceb2d515.js",
+    "hash": "e4e4df5a6a087ddb8a4acf23ef037adefb0f5521773d0a8326e39692b7fa33d6",
+    "embedded_hash": true,
+    "installed_bundle": "/static/js/main.f946ded4.js",
+    "embedded_revision": true,
+    "snapshot_matches": true,
+    "installed_hash": "4e35264b36bcd4660109838440193c7c55b433c9ee04af194caf4f1152e717ab"
+  },
+  "front_end_regression": {
+    "passed": 559,
+    "total": 559,
+    "suites": 55
+  },
+  "plot_height_px_viewport_px_percent": {
+    "desktop": [
+      650,
+      900,
+      72.2
+    ],
+    "laptop": [
+      543,
+      768,
+      70.7
+    ],
+    "active": [
+      542,
+      768,
+      70.6
+    ],
+    "inspecting": [
+      542,
+      768,
+      70.6
+    ]
+  },
+  "notes": "smoke and states use synthetic candles and intercepted requests. The single preview POST was a fixture. markers and receipts use the archived S5 decision. The preview check permits chart and health reads only. Browser streams are blocked during these probes.",
+  "smoke": {
+    "checks": {
+      "empty": true,
+      "wide": {
+        "body": 1440,
+        "canvas": [
+          [
+            59,
+            152,
+            684,
+            650
+          ],
+          [
+            750,
+            152,
+            684,
+            650
+          ]
+        ],
+        "scroll": 0
+      },
+      "laptop": {
+        "body": 1366,
+        "canvas": [
+          [
+            59,
+            139,
+            647,
+            543
+          ],
+          [
+            713,
+            139,
+            647,
+            543
+          ]
+        ],
+        "scroll": 0
+      },
+      "narrow": {
+        "body": 390,
+        "canvas": [
+          [
+            45,
+            256,
+            338,
+            269
+          ],
+          [
+            45,
+            632,
+            338,
+            269
+          ]
+        ],
+        "scroll": 0
+      },
+      "interval": true,
+      "pins": true,
+      "wrongIndexSearch": true,
+      "optionControls": true,
+      "astraDefaults": true,
+      "sharedLiveSwitch": true,
+      "replayOn": true,
+      "review": true,
+      "isolated": true,
+      "focus": true,
+      "classicSaved": true,
+      "wrongExpiry": true,
+      "expired": true
+    },
+    "errors": [],
+    "writes": [
+      "/api/conditional-orders/chart/preview"
+    ]
+  },
+  "states": {
+    "message": "ASTRA\nObservation only\nObserved · 25000 CE · 2026-12-29\nS1 · Strict · 10:24:20 IST\nReference\n₹133.00\nStop\n₹123.00\nTarget\n₹153.00\nSampled bid\n10:25:56\nWatch · 25000 PE · 2026-12-29\nS6 · Strict · 10:25:20 IST\nWhy\nFilters and alerts\nSignals",
+    "wide": {
+      "body": 1366,
+      "canvas": [
+        [
+          59,
+          139,
+          647,
+          542
+        ],
+        [
+          713,
+          139,
+          647,
+          542
+        ]
+      ],
+      "scroll": 0
+    },
+    "opened": {
+      "body": 1366,
+      "canvas": [
+        [
+          59,
+          139,
+          494,
+          542
+        ],
+        [
+          560,
+          139,
+          494,
+          542
+        ]
+      ],
+      "scroll": 0
+    },
+    "watch": "ASTRA · Observation only\nNIFTY 25000 PE\nWATCH PE\nS6 · Heavyweight di",
+    "observed": "ASTRA · Observation only\nNIFTY 25000 CE\nOBSERVED CE\nS1 · Straddle VW",
+    "before": [
+      "23 Dec, 09:44 IST",
+      "23 Dec, 09:44 IST"
+    ],
+    "after": [
+      "23 Dec, 09:47 IST",
+      "23 Dec, 09:47 IST"
+    ],
+    "errors": [],
+    "writes": []
+  },
+  "markers": {
+    "ids": [
+      "s5-current-close-v2:SENSEX:2026-12-23:627:PE:signal",
+      "s5-current-close-v2:SENSEX:2026-12-23:627:PE:signal"
+    ],
+    "why": "s5-current-close-v2:SENSEX:2026-12-23:627:PE:signal",
+    "before": {
+      "canvas": [
+        650,
+        650
+      ],
+      "option": "82400 PE · 2026-12-24",
+      "scroll": 0
+    },
+    "after": {
+      "canvas": [
+        650,
+        650
+      ],
+      "option": "82400 PE · 2026-12-24",
+      "scroll": 0
+    },
+    "receipt": "OBSERVED PE",
+    "expected": "s5-current-close-v2:SENSEX:2026-12-23:627:PE:signal",
+    "clock": [
+      "23 Dec, 09:46 IST",
+      "23 Dec, 09:46 IST"
+    ],
+    "errors": [],
+    "writes": []
+  },
+  "receipts": {
+    "day": "2026-12-23",
+    "results": [
+      {
+        "id": "s5-current-close-v2:SENSEX:2026-12-23:627:PE:signal",
+        "journal": true,
+        "cursor": true,
+        "spot": {
+          "exactId": true,
+          "prices": true,
+          "paint": [
+            "S5 BUY PE"
+          ],
+          "exactBar": true,
+          "verified": true,
+          "history": {
+            "status": 200,
+            "key": "BSE_INDEX|SENSEX",
+            "at": 1798001820,
+            "exists": true
+          }
+        },
+        "option": {
+          "exactId": true,
+          "prices": true,
+          "paint": [
+            "S5 BUY PE"
+          ],
+          "exactBar": true,
+          "verified": true,
+          "history": {
+            "status": 200,
+            "key": "BSE_FO|825285",
+            "expiry": "2026-12-24",
+            "side": "PE",
+            "strike": 82400,
+            "at": 1798001820,
+            "exists": true
+          }
+        }
+      }
+    ]
+  },
+  "preview": {
+    "name": "Load 25550 CE chart",
+    "results": [
+      [
+        "/api/health",
+        200
+      ],
+      [
+        "/api/build-info",
+        200
+      ],
+      [
+        "/api/charts/history",
+        200
+      ],
+      [
+        "/api/option-engine/lab/signals",
+        200
+      ],
+      [
+        "/api/charts/options/expiries",
+        200
+      ],
+      [
+        "/api/charts/options/chain",
+        200
+      ],
+      [
+        "/api/charts/history",
+        200
+      ]
+    ],
+    "errors": [],
+    "banner": "\"READ-ONLY PREVIEW\"",
+    "heights": [
+      543,
+      543
+    ],
+    "edge": "ASTRA\nObservation only\nNo matching observations.\nAs of 08:07:18.575 IST\nFilters and alerts\nSignals"
+  }
+}

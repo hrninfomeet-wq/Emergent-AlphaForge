@@ -20,7 +20,7 @@ from .research import _price
 SCHEMA = "astra-directional-1m-v1"
 
 
-def _bars(session, rows, key, minute, cut, *, spot=False, recovered=False):
+def _bars(session, rows, key, minute, cut, *, spot=False, recovered=False, local_future=False):
     """Aggregate a complete session prefix. Carry exact HLC3 numerators."""
     require(isinstance(rows, list) and len(rows) == minute - OPEN, "INCOMPLETE_PREFIX")
     volume = weighted = 0
@@ -28,6 +28,14 @@ def _bars(session, rows, key, minute, cut, *, spot=False, recovered=False):
     for i, row in enumerate(rows, 1):
         end = session.at(OPEN+i)
         deadline = min(end+GRACE_MS, cut)
+        window = row.get("source") == "upstox-future-window-v1"
+        if window:
+            boundary = session.at(OPEN + ((i + 4) // 5) * 5)
+            require(local_future and "history_request_ms" not in row
+                    and stamp(row.get("window_ms")) == boundary <= session.at(minute)
+                    and boundary <= stamp(row.get("requested_ms")) <= stamp(row["received_ms"]),
+                    "INVALID_FUTURE_WINDOW")
+            deadline = min(boundary + GRACE_MS, cut)
         if "history_request_ms" in row:
             require(recovered and end <= stamp(row["history_request_ms"]) <= stamp(row["received_ms"]),
                     "INVALID_RECOVERY_CLOCK")
@@ -40,7 +48,19 @@ def _bars(session, rows, key, minute, cut, *, spot=False, recovered=False):
             first, top, bottom, baseline = o, h, low, volume
         if not spot:
             vol = row["volume"]
-            require(_price(vol), "UNKNOWN_VOLUME")
+            quiet = row.get("quiet_i1")
+            if quiet is not None:
+                require(local_future and quiet in ("astra-prev-I1-v1", "astra-ws-I1-v1") and not window
+                        and "history_request_ms" not in row and type(vol) is int and vol == 0
+                        and (quiet != "astra-ws-I1-v1" or
+                             end <= stamp(row.get("frame_ms")) <= stamp(row["received_ms"])),
+                        "UNVERIFIED_QUIET_MINUTE")
+            if local_future and type(vol) is int and vol == 0 and (window or "history_request_ms" in row or quiet):
+                # An explicit exchange no-trade minute carries the last close only.
+                # Never create a minute, estimate volume or accept a moving zero-volume bar.
+                require(i > 1 and low == h == rows[i-2]["close"], "UNVERIFIED_QUIET_MINUTE")
+            else:
+                require(_price(vol), "UNKNOWN_VOLUME")
             volume += vol
             weighted += (h+low+c)*vol
         top, bottom = max(top, h), min(bottom, low)
@@ -48,6 +68,8 @@ def _bars(session, rows, key, minute, cut, *, spot=False, recovered=False):
             bars.append(dict(open=first, high=top, low=bottom, close=c, volume=volume-baseline,
                              weight=volume, numerator=weighted,
                              vwap=Fraction(weighted, 3*volume) if volume else None))
+    if local_future:
+        require(bars and bars[-1]["volume"] > 0, "NO_CURRENT_FUTURE_TRADES")
     return bars
 
 
@@ -170,7 +192,7 @@ class _Cut:
     def series(self, key):
         if key not in self.cache:
             self.cache[key] = _bars(self.s, self.frame["bars"][key], key, self.minute, self.cut,
-                                    recovered=self.recovered)
+                                    recovered=self.recovered, local_future=self.local and key == self.fid)
         return self.cache[key]
 
     def atm(self, close):
@@ -337,6 +359,11 @@ def _cycle(cut):
 
 
 def _reclaim(cut, key, days, tick):
+    return reclaim_reference(cut, key, days, tick)[0]
+
+
+def reclaim_reference(cut, key, days, tick):
+    """Closed-bar trigger and exact reference shared with the read-only preview."""
     # The anchor and first-bounce history belong to this dated token alone.
     weighted = volume = 0
     touched = False
@@ -349,7 +376,7 @@ def _reclaim(cut, key, days, tick):
             require(rows and spec.open_min == OPEN and spec.expected_candles == spec.close_min - OPEN
                     and spec.expected_candles % 5 == 0, "ANCHOR_INCOMPLETE")
             if cut.frame["cycle"].get("variant") == study.CYCLE:
-                session_bars = study.prior_bars(cut, day, rows)
+                session_bars = study.prior_bars(cut, day, rows, key=key)
             else:
                 session_bars = _bars(Session(cut.s.symbol, day), rows, key, spec.close_min, cut.cut)
         previous = None
@@ -368,7 +395,8 @@ def _reclaim(cut, key, days, tick):
             previous = above
         weighted += final["numerator"]
         volume += final["weight"]
-    return "CROSS" if cross else "FIRST_BOUNCE" if bounce else None
+    signal = "CROSS" if cross else "FIRST_BOUNCE" if bounce else None
+    return signal, max(weekly, bar["vwap"]), touched, weekly
 
 
 def _oi(cut, key, prior=False):

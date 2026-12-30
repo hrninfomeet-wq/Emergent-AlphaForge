@@ -30,6 +30,8 @@ async def test_all_observed_ids_and_prices(database, monkeypatch, isolated, tmp_
     data = await live_view.load(database, s, s.at(900))
     assert data["status"] == "ENABLED"
     (event,) = [e for e in data["events"] if e["kind"] == "signal"]
+    (decision,) = data["master_decisions"]
+    assert decision["signal_ids"] == [event["id"]] and decision["side"] == side
     assert event["strategy"] == name and event["side"] == side
     assert event["id"] == event["signal_id"] and event["mode"] == "strict"
     assert sum(row["signals"] for row in data["diagnostics"]["rows"] if row["strategy"] == name) == 1
@@ -37,6 +39,7 @@ async def test_all_observed_ids_and_prices(database, monkeypatch, isolated, tmp_
     assert event["spot"] > event["premium"] > 0 and event["strike"] > 0
     assert event["stop"] is None if name == "S5" else 0 < event["stop"] < event["premium"]
     old = await live_view.load(database, s, event["decision_ms"] - 1)
+    assert old["master_decisions"] == []
     assert not [e for e in old["events"] if e["kind"] == "signal"]
     assert not any(row["signals"] for row in old["diagnostics"]["rows"])
     same = await live_view.load(database, s, event["decision_ms"])

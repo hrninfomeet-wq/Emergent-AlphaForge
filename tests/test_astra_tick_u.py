@@ -289,6 +289,16 @@ async def test_shared_commit_identity_and_ui_stream(database, monkeypatch, s, is
     assert data["session"] == s.day and data["tick_updates"][key]["events"][0]["kind"] == "stop"
     assert (await live_view.load(database, s, s.at(910)))["tick_updates"] == data["tick_updates"]
     assert view["events"] == (await live_view.load(database, s, s.at(910)))["events"]
+    # Membership applies to the originating decision, not the time of the bid.
+    from app.option_engine import session_strategies
+    for at, visible in [(t-1, False), (t+1, True)]:
+        async def scope(db, session):
+            return [dict(from_ms=at, enabled=[])], 1
+        monkeypatch.setattr(session_strategies, "read", scope)
+        body = watch.messages(database, s, session_scope=True)
+        scoped = json.loads((await anext(body)).removeprefix("data: "))
+        await body.aclose()
+        assert (key in scoped["tick_updates"]) == visible
 
 
 @pytest.mark.asyncio
@@ -306,7 +316,8 @@ async def test_disabled_and_current_only_route(monkeypatch):
         marker = object()
         monkeypatch.setattr(astra_lab, "get_db", lambda: marker)
 
-        async def demo(db, s):
+        async def demo(db, s, *, session_scope):
+            assert session_scope
             assert db is marker and s.day == today
             yield "data: {}\n\n"
 

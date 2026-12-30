@@ -1449,21 +1449,36 @@ async def _live_feed_supervisor_loop() -> None:
     self-heals mid-session drops. Never touches credentials — when the token is
     missing/expired it does nothing (health surfaces NEEDS_LOGIN)."""
     from app.session_spec import OPTIONS, session_spec
+    from datetime import time as _time
+    from app.nse_calendar import is_trading_day
+    from app.option_engine.tick_watch import needs_feed
+    from app.option_engine.config import Session as AstraSession, market_inputs as astra_inputs
     log.info("Live-feed supervisor loop initialized")
     while True:
         try:
             await asyncio.sleep(_SUPERVISE_POLL_SEC)
-            ist_now = datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
-            today_iso = ist_now.strftime("%Y-%m-%d")
-            t = ist_now.time()
-            # Keep the shared socket alive for expiringIndexStatus, late
-            # CTS messages and later contracts. The roller has its own cash gate.
-            market_open = session_spec(today_iso, OPTIONS).contains(t.hour * 60 + t.minute)
             token = await upstox_client.get_connection_status()
             token_ok = bool(token.get("connected") and not token.get("expired"))
+            utc_now = datetime.now(timezone.utc)
+            ist_now = utc_now + timedelta(hours=5, minutes=30)
+            today_iso = ist_now.strftime("%Y-%m-%d")
+            t = ist_now.time()
+            trading_day = is_trading_day(today_iso)
+            # The shared socket covers late CTS and later expiries. The roller retains its cash gate.
+            market_open = trading_day and session_spec(today_iso, OPTIONS).contains(t.hour * 60 + t.minute)
+            # Start the existing quote socket and minute roller before the
+            # first tick. A supervisor poll after 09:15 produces a partial bar.
+            # The roller rejects out-of-session ticks. Paper exits, recovery
+            # and the market-open flag still use the ordinary trading window.
+            warm_inputs = (trading_day and _time(9, 13) <= t < _time(9, 15)
+                           and astra_inputs() and AstraSession("NIFTY", today_iso).regular)
+            observation_open = (
+                trading_day and not market_open
+                and needs_feed(upstox_stream_manager, int(utc_now.timestamp() * 1000))
+            )
             keys = _default_stream_instrument_keys()
             actions = await _supervise_once(
-                market_open=market_open, token_ok=token_ok,
+                market_open=market_open or warm_inputs, token_ok=token_ok, observation_open=observation_open,
                 stream_manager=upstox_stream_manager, roller=live_candle_roller,
                 instrument_keys=keys, mode=DEFAULT_STREAM_MODE, state=_feed_supervisor,
             )
@@ -1804,8 +1819,7 @@ async def _run_paired_option_backtest(
         # because dispatch filtered params through PremiumTriggerConfig's 14
         # fields — even though the sim declares and implements 34
         # (ENGINE_PARAM_KEYS). A user enabled the lazy leg and got byte-identical
-        # results. `build_engine_params` now forwards the full surface, so this
-        # path and the bespoke /premium-momentum page run the same strategy.
+        # results. `build_engine_params` now forwards the full surface.
         # The preload MUST widen when the lazy reversal leg can run: that leg
         # locks a fresh OPPOSITE-side strike mid-session from a moved spot, so a
         # single-side/single-moneyness preload leaves it with zero candles and

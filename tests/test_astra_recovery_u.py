@@ -293,6 +293,30 @@ def test_validate_only_final_same_session_contract_minutes(active, monkeypatch, 
             recovery._parse(*args)
 
 
+@pytest.mark.parametrize("s", [NIFTY, SENSEX])
+def test_local_recovery_keeps_original_future_volume_only(active, monkeypatch, s):
+    monkeypatch.setenv(recovery.future_windows.FLAG, "1")
+    t = Tape(s, monkeypatch, late=False)
+    cut, key = t.cut(615), t.future
+    rows = t.bars[key]
+    original = dict(rows[0], volume=240)
+    live = {original["end_ms"]: deepcopy(original)}
+    raw = _payload(rows, 615)
+    raw["data"]["candles"][-1][5] = 360
+    args = (key, recovery._identity(t.book["future"]["instrument_key"], key), raw,
+            live, t.clock(), t.clock() + 100)
+    repaired = recovery._parse(cut, *args)
+    assert len(repaired) == 615 - OPEN - 1
+    assert not any(row["end_ms"] in live for row in repaired)
+    assert live == {original["end_ms"]: original}
+    assert all(row["received_ms"] > cut.end for row in repaired)
+    with pytest.raises(MissingEvidence, match="CONFLICTING_RECOVERY_BAR"):
+        recovery._parse(t.cut(615, local=False), *args)
+    raw["data"]["candles"][-1][2] += 1
+    with pytest.raises(MissingEvidence, match="CONFLICTING_RECOVERY_BAR"):
+        recovery._parse(cut, *args)
+
+
 @pytest.mark.asyncio
 async def test_s4_requires_actual_filter_vix_and_timely_last_minutes(active):
     s = NIFTY

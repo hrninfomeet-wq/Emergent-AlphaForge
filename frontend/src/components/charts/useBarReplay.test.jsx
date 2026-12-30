@@ -73,6 +73,25 @@ test("history fallback and manual steps expose the close in IST and preserve rep
   expect(replay.frame).toBeNull();
 });
 
+test("a pending candle updates the status below the same replay controls", async () => {
+  await render();
+  await start(timeline[0]);
+  const actions = host.querySelector('[aria-label="Next bar"]').parentElement;
+  const status = host.querySelector('[role="status"]');
+  expect(actions.nextElementSibling).toBe(status);
+  expect(actions.querySelectorAll("button, select")).toHaveLength(6);
+  expect(status.textContent).toBe("Replay close 15 Nov, 06:32 IST");
+
+  const pending = deferred();
+  mockReplay.mockReturnValueOnce(pending.promise);
+  await click("Next bar");
+  expect(status.textContent).toBe("Replay close 15 Nov, 06:32 IST · Loading candle…");
+  expect(host.querySelector('[aria-label="Next bar"]').parentElement).toBe(actions);
+  await run(() => pending.resolve(response(...mockReplay.mock.calls[1])));
+  expect(status.textContent).toBe("Replay close 15 Nov, 06:33 IST");
+  expect(actions.nextElementSibling).toBe(status);
+});
+
 test("autoplay waits for a verified frame and a manual step pauses it", async () => {
   await render();
   await start(timeline[0]);

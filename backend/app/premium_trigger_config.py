@@ -11,9 +11,8 @@ Session-2 scope is the BACKTEST PATH ONLY:
             ->  to_backtest_params()  (translate to the dict shape the shipped
                                        run_premium_momentum_backtest expects)
             ->  premium_momentum_backtest.run_premium_momentum_backtest()
-                (unchanged; the pure sim is untouched — byte-identical output
-                 to the existing /api/premium-momentum/backtest bespoke route,
-                 which is exactly what the Phase 4-5 spec §3.5 requires)
+                (output must match the same parameters passed directly to
+                 the simulator, as required by the Phase 4-5 spec §3.5)
 
 Deferred to a follow-up session (see docs/AGENT_HANDOFF_PROMPT.md):
 

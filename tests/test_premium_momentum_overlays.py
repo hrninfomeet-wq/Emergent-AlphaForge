@@ -440,28 +440,7 @@ def test_negative_session_max_profit_raises():
 
 
 # ===========================================================================
-# Route wiring (string-pins, house convention -- see
-# test_route_tunable_keys_and_band_widening_wired in the contingency file).
-# ===========================================================================
-def test_route_tunable_keys_include_overlay_params():
-    routes_path = (Path(__file__).resolve().parents[1] / "backend" / "app"
-                   / "routers" / "premium_momentum_routes.py")
-    src = routes_path.read_text(encoding="utf-8")
-    for key in ["session_max_loss_rupees", "session_max_profit_rupees",
-                "vix_min", "vix_max", "entry_cutoff", "exit_time"]:
-        assert f'"{key}"' in src
-
-
-def test_route_builds_vix_map_only_when_gate_configured():
-    routes_path = (Path(__file__).resolve().parents[1] / "backend" / "app"
-                   / "routers" / "premium_momentum_routes.py")
-    src = routes_path.read_text(encoding="utf-8")
-    assert "vix_by_session_map" in src
-    assert "vix_min" in src and "vix_max" in src
-
-
-# ===========================================================================
-# app.vix.vix_by_session_map -- pure, host-testable (the route's asof rule).
+# app.vix.vix_by_session_map -- shared as-of rule.
 # ===========================================================================
 def test_vix_by_session_map_asof_within_session():
     spot = pd.DataFrame([

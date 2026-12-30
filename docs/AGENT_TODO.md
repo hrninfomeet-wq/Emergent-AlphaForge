@@ -10,16 +10,221 @@
 > entry point) · [`LIVE_VALIDATION_PLAN_2026-08.md`](LIVE_VALIDATION_PLAN_2026-08.md) (the next
 > market session) · `CHANGELOG.md` (what shipped, per release).
 
+### ASTRA · 30 December 2026
+
+- [x] Installed [S7 Adaptive Reversal](astra/s7-adaptive-reversal.md) in paired release `ad6d900a`. The SENSEX observer has its own journal and read-only shadow projection, independent of the six master strategies. Releases and rollback use the existing chart deployment with unchanged companion services.
+- [x] Passed 2,077 ASTRA and option-engine tests on an isolated database and 667 frontend tests. The installed bundle `main.5e846cda.js` rendered synthetic ASGI output on both panes, including the original one-minute clock, strike, ask, stop and targets. No test record entered the app. Ten prior session records retained their checksums.
+- [ ] Forward evidence remains outstanding. During a connected session, check `astra_s7_reversals` for worker status, matched identities on a turn, missing evidence, observed chart receipts and bid paths. Never count an unavailable premium or late book as a verified non-signal.
+
 ### Index derivative settlement · 29 December 2026
 
 - [x] Separate the Upstox CTS and segment status observations from the option trade tape. Enforce the expiry-date cutoff in execution and replay. Reconcile official NSE and BSE expiry records and actual held paper positions. See [audit and checks](CTS_SETTLEMENT.md).
 - [x] Isolated regression passed 8,702 backend checks with four existing expected IV failures, 533 React checks and 64 Node checks. Compiled the frontend and checked the chart and chain with synthetic data.
 - [ ] Deployment requires approval. After an approved release, verify the first receipt of each field on actual NSE and BSE index expiries, the 15:30 and 15:45 IST boundaries and the exchange file against the resulting chain and any eligible paper records. Keep broker reconciliation independent.
 
+### Charts · 29 December 2026
+
+- [x] Installed `63971b49` from `codex/chart-replay-chain` on top of `e690c687`. Replay status now sits below the controls. Nifty 50 and SENSEX are selectable inside Option chain. Closing preserves the chart. Choosing a contract updates the matching pair.
+- [x] All 659 frontend tests passed. Browser checks with fixture quotes and a delayed candle covered Classic and Paired at 890 and 1,720 CSS pixels, including Classic white. All 11 installed JS and CSS assets matched the candidate. Release evidence is in `%LOCALAPPDATA%/AlphaForge/releases/20261229-chart-controls-63971b49`. Live vendor quotes were outside the UI test.
+
+### ASTRA · NIFTY expiry observation · 29 December 2026
+
+- [x] S4 range rejection returned `NO_SETUP`. All 33 decisions from 14:17 through 14:49 IST returned `NO_REJECTION`. The 15:10:03 read agreed with all four final checkpoints. All 15 range bars and 49 spot minutes were available (45 primary, 4 WebSocket, 0 warehouse). No missing input or option veto. No decision book, next ask, stop or timed bid exit, fees or candle result to score.
+- [x] The separate master S4 was blocked at 14:00 by an invalid strict spot prefix and a local range veto. S5 missed 09:20 before the 09:22:36 contract master. No eligible S5 recovery attempts. All 72 minute reports matched the retention registry, due 23 February 2027. No promotion.
+
+### ASTRA · Post-close audit and release · 28 December 2026
+
+- [x] [After-close audit](astra/2026-12-28-live-validation.md#after-close-release-audit) complete. Installed `e690c687` with `main.7582129b.js` at 16:22 IST. Reproduced and fixed global header retry amplification and leading BSE trades in the isolated monitor. All 2,034 isolated tests passed. Verified the running images, source hash, eight zone views and unchanged hashes for 2,324 session records. Preserve the earlier market cohorts. No market samples exist for the closing repair.
+- [x] The 10:12 gap was in the warehouse regime reader. Separate spot quotes agreed early. No backdating. No SENSEX producer overlapped the delayed 82,300 CE samples. One NIFTY master and one independent TEST remain paper observations. No promotion or tuning. End the 28 December monitoring and follow-up here.
+- [ ] Remaining issues are the personal five-minute chart's missing frame reasons, eleven unexplained SENSEX monitor delays, SENSEX opening and futures gaps, S5 clock comparability and the seal-time requirements for any alternate regime source. No monitoring is scheduled by this item.
+
+### ASTRA · Session close · 28 December 2026
+
+- [x] Finished the [closing report](astra/2026-12-28-live-validation.md) and [evidence tables](astra/2026-12-28-observation-evidence.md). Both dated journals reconciled across the switch. One NIFTY S5 observation and one independent TEST. SENSEX had no confirmed event. Keep paper mode. No threshold changes.
+- [x] Saved both same-day price supplements at 15:53 IST. The 16:10 review can reuse them without another request. No additional master winners. All 84 eligible Flow IDs matched. Only the post-switch cohort had complete book evidence.
+- [x] Audited the five-minute frame receipts, quote contention, SENSEX inputs and S5 clock differences. The outstanding issues are listed under the post-close release above. No signals were replayed into the live journal.
+
+### ASTRA · Futures volume revisions · 28 December 2026
+
+- [x] 10:30 diagnostic. NIFTY had 75/75 minutes in local support. SENSEX closed only four of five by both +4.160 and +8.448 seconds. The fifth was explicit zero volume at +26.397 seconds, too late for this decision. Both rolling regimes were complete. Through this check SENSEX local futures passed two of the four post-release decision boundaries and blocked two. NIFTY S5 had 931 passive bid samples with zero recorded gaps at 10:30:13. A bid observation is not a fill.
+
+- [x] Reproduced the 240 to 360 SENSEX post-close revision and tested [receipt-preserving reconciliation](chart-terminal/astra-adaptive.md#local-futures-reconciliation--28-december-2026). The local path accepts only complete combinations of closed minutes. The strict path remains unchanged. Focused regression passed 173 tests.
+- [x] At the operator's request installed the clean paired revision `dc1680f5` at 10:11:24 IST. The new monitor acknowledged readiness at 10:11:46.709. Keep the two release cohorts and original decisions separate. Production proof in `%LOCALAPPDATA%/AlphaForge/releases/20261228-astra-futures/after.json`. Isolated backend regression passed 2,005 tests.
+- [x] At 10:15 local futures support was complete for both indices (60 closed minutes, 12 five-minute bars each). Both S1 decisions found no expansion. NIFTY S2 was warming up, SENSEX S2 was in the first cycle. S6 found no NIFTY divergence. The SENSEX S6 constituent prefix still lacked the opening minute. At 10:20 only four of five SENSEX minutes were returned at +4.087s. Later history cannot repair that decision. The strict path retains the original missing futures evidence.
+- [x] NIFTY S5 recorded a 29 Dec 25,300 CE at 10:20:10.011. Separate monitor native frames took 722 ms on the index and 723 ms on the matching option after decision. Both Flow sources observed. Personal chart frames unverified. SENSEX S5 lacked the morning reference. Do not reconstruct it.
+- [x] Reproduced the options scan and the high-load Flow interruption on fixtures. Added the exact contract type predicate, bounded compact tape and explicit per-build chart checks. Preserve the separate READY receipts when changing builds.
+
+### Adaptive Reversal Zones · 28 December 2026
+
+- [x] Reproduced on both indices before the open. The 24 December chart still used 23 December pivots. The [calendar-aware preview](chart-terminal/adaptive-reversal-zones.md#next-session-preview) uses the full 24 December tape for 28 December. Verified both layouts and both 1m and 5m charts with archived data and a simulated first tick. Frontend 651/651 and Node 67/67 passed.
+- [x] Reversal zones shipped in the same 10:11 build.
+- [x] Verified the 29 December preview on both installed builds with 375 closed minutes per index. All 1m and 5m views in Classic and Index + Option agreed on the graded cards. The summary uses 28 December as its basis. See [pivot bands and source caveat](astra/2026-12-28-live-validation.md#reversal-zones).
+
+### ASTRA · Published intraday ideas · 28 December 2026
+
+- [x] Extended the existing 28 December heartbeat without changing its times or the installed app. It now runs `tools/astra_forward_checkpoint.py 2026-12-28 --save` after the other two checks. Premarket 01:38 IST returned NOT_DUE on each symbol. The 01:35 Upstox login expires at 03:30 IST. Verify fresh authentication through close before interpreting feed evidence.
+- [x] READY at 08:24:46.142 and again at 10:11:46.709. NIFTY 29 Dec 25,200 CE TEST at 10:10:10.511 had no verified fresh frames after the original 503. Confirmed both past markers and prices after the switch. SENSEX Range retest had ten NO_SETUP observations through 10:20.
+- [x] At 10:25 both indices supplied 70/70 closed futures minutes in the local observer. SENSEX combined four history minutes with the real 10:25 receipt. The extra diagnostic correctly skipped the GET. Both spot regime windows were missing the minute ending 10:12 over the release transition. At 10:27 both rolling windows were complete. The earlier evidence remains unchanged.
+- [x] Matched original TEST and S5 contracts to the dated master, earlier observations and journal. S5 25,300 CE bid ledger and one-lot offer check verified independently. Passed 48 scorer/checkpoint tests. These audit scripts are outside the running build.
+- [x] Completed at 15:53 IST, using both scheduled checks `python -B tools/astra_forward_supplement.py --session 2026-12-28 --save` and `python -B tools/astra_s5_supplement.py --session 2026-12-28 --save` in the receipts worktree. The 16:10 same-day review reuses both reports and checks missing results before 16:15. The second script covers only the 10:20 NIFTY S5 master call. Check any later signals separately. Distinguish input failures from no setup. Keep the exact-contract intraday simulation separate from warehouse results and actual bid evidence. See [the session checks](ASTRA_OPENING_RANGE_2026-12-28.md#live-checks-for-28-december).
+
+- [x] Installed local paired build `67f06d28`. See [selection, sources and risks](ASTRA_OPENING_RANGE_2026-12-28.md). NIFTY Range reversal and SENSEX Range retest are observation-only. Keep them independent of all votes, orders and alerts. Rejected variants were removed. Prior observer flags, regime and 12 reference records unchanged. Rehearsed the rollback using the 26 December pair.
+- [x] Verified 1,859 ASTRA tests against the release backend, 648 frontend tests, 30 installed browser checks with mock events, and two historical candle examples. Both APIs returned the one intended rule per index. Local research expires 22 February 2027. Observer TTL is 55 days.
+- [x] Recovered from the earlier pre-open HTTP 401. Upstox was valid through the session. Scored the original IDs using the [recorded checks](astra/2026-12-28-live-validation.md), retaining missing warehouse prices and no-setup cases separately.
+- [ ] Check December 14 NIFTY 25,950 and 25,900 calls and puts expiring December 15 separately once authenticated. Do not overwrite the frozen evaluation.
+
+- [x] Pre-December selection locked after 39 regular sessions per index in October–November. Plain NIFTY range retest, failed break, EMA20 bounce, Supertrend flip, displacement gap and gap continuation. SENSEX retest and EMA20 require premium rise, Supertrend plain. No other finalists. Identical dates, costs, and stop rules for validation. The calendar split is a later sample for these rules, other ASTRA studies have already used these markets.
+
+- [x] Additional price-action request before any scoring. Same calendar, selection and friction checks for four 1m patterns. Use existing 12-bar sweep reclaim with 0.1/0.8 prior ATR penetration/body, three-candle gap on 1.5 ATR middle displacement, gap-and-go above or below the first 15m range on gaps of at least 0.3%, and failed gap fade on 0.3–0.8% gaps on the opposite first 15m candle before noon, unfilled to prior close. No tick interpolation.
+
+- [x] Freeze once before P&L. Test six spot adaptations separately by index using closed 5m bars from 09:35 to 14:30. First 15m close breakout, later retest after an outside close, failed break back inside, rising/falling EMA20 pullback and next close through the trigger, Wilder ATR10 ×3 Supertrend flip, Wilder RSI14 return through 30/70. Indicators start fresh each session. No optimization of times, indicators, weekdays, direction or expiry. No reconstructed Greeks.
+- [x] Use the exact nearest-expiry ATM at decision, lower strike on a tie. First qualifying signal per rule and index each day. Require five traded option minutes. Compare plain vs requiring the selected premium to rise over that five-minute bar. Choose the higher two-tick net on Oct–Nov 2026 per rule/index, ties plain, at least 10 priced. Lock selection before December. No recovery of a loser by switching variants. Screen only positive after costs and stress. Test once through Dec 24, including delayed entry and removal of best day. Retain for chart-only testing only if December has at least 5 priced, positive base and two-tick net, and full-period net positive without best day. Report fragility. Never call this proof of profitability.
+- [x] One dated lot. Premium stop 20% and target 40% from reference, rounded to tick. Close plus 10s decision then next full minute open, one adverse tick per side, dated fees, stop first in ambiguous bars, exit following open after touch or 15:10. No simulated entries outside the plan or on incomplete paths. Separate coverage gaps. No portfolio claim.
+- [x] Keep only passing modules in the app. Test read-only forward persistence, independent chart markers on index and matching option, visibility toggles, paired installation, rollback, retention and learning log.
+
+### ASTRA · Structural exits and S5 redesign · 26 December 2026
+
+- [x] Repriced frozen S1/S2/S6 decisions with original contract, thesis and five-minute positional checks, including noon. Kept wider NIFTY S2 separate. Four S1 and one S2 exits changed. No synthetic Greeks, replacement strikes or fractional lots. Flag the two overlapping SENSEX observations with three explicit quiet future cuts. Exit, directional and expiry tests passed 72/72.
+- [x] One S5 candidate on both indices. Keep the original one-minute crossing at 150% of the pinned premium as WATCH. At the next minute close require the premium still at or above that same level and spot strictly beyond its signal close in the trade direction. Respect the original signal window. Admit once, earliest simulated entry at the following full minute open (m+2). Exit on a completed minute closing back below the original breakout while the initial stop is active. Existing protective stop and trail take priority. Keep one lot, fees and 15:10 cap. Tested a one-minute wait alone as a control, no retuning.
+- [x] Applied the fixed chronological, adverse tick, extra minute delay, best day and paired week checks. 70 original events reconciled. Rejected the redesign after 1/38 wins, −₹25,145.32. The delay control lost ₹3,824.37. No live change. A bar starting at k closes at k+1 and is available ten seconds later. Earliest full open for the new close-driven exit is k+2. Original protection has priority.
+- [x] [Exit and S5 report](astra/exit-study-20261226.md) for `664546ea` and `bd295c49`. Independently reconciled changed exits and S5 totals. All 368 tests passed. Rechecked S6 across 78 sessions per index. Registered four local study files for 20 February 2027 expiry. No live changes. Observe future eligible offers and bid paths. Do not promote either the failure exit or the wait control.
+
+### ASTRA · Loss attribution · 26 December 2026
+
+- [x] Reconciled original 129 priced setups (−₹29,575.38) and previous hypothetical 89 retained (−₹28,949.01). Previous flags used only to reconcile totals. No new Greeks or live changes.
+- [x] Replayed all 70 S5 paths, restored S4 entry reasons separately from exit labels and split at 1 September. Checked charges, one-lot risk, holding periods, sensitivity to outliers, time caps and costs. SENSEX S5 one trading day before expiry lost on nine distinct dates. Eight puts limit interpretation. New S3 and S4 remain separate. All 68 focused tests passed in the installed image with isolated Mongo.
+- [x] [Loss review and priorities](astra/loss-attribution-20261226.md) in `c9948872` tooling. Independent ledger and candle checks matched. Premium Strength remains isolated in the shadow observer. No new raw files, trading changes or deployment.
+- [ ] For prospective evidence, separate SENSEX S5 one trading day before expiry by side. Record the first eligible offer against the breakout level and rupee risk. Compare real bid paths with the initial and raised floors. Preserve displayed opportunities. Keep the older S4 and its replacement separate. Reconcile structural exits before drawing conclusions on S1, S2 or S6.
+
+### ASTRA · Premium strength coverage · 26 December 2026
+
+- [x] Audit the 131 frozen baseline candidates by exact option. Inspect the 72 dated-pair failures and 52 chain gaps separately. A first independent count found 7 with receipts, 25 with only capture clocks, 99 without a matching chain window.
+- [x] Checked Upstox expired 1m candles for NIFTY 17 Nov, SENSEX 17 Sep and the two unpriced NIFTY 7 Sep decisions. All eight bars matched stored OHLCV and OI. Two original tick-grid failures remain unpriced. No database writes.
+- [x] Ran the installed rule with real receipts and then on archived copies with capture plus 1 second. At 5 and 10 seconds, one SENSEX winner switched. The ObjectId end-of-second check agreed with all 25 one-second verdicts. No imputed clocks in the database.
+- [x] Additional sensitivity after the fixed-delta check. Used the existing spot Black-Scholes solver at the earlier close, repo default 6.5% rate, exact calendar time to 15:30 IST expiry, no dividend or time floor. All 131 model decisions agreed with independent bisection, but just 3 of 7 agreed with the actual chain. No tuning.
+- [x] Ran frozen 1% floor, fixed delta, one-bar lag, stress and shorter-exit checks. Kept S3 pullback and S4 rejection separate. Ran all 63 Flow and study tests in the installed image against isolated disposable Mongo. No voting changes.
+- [x] [Premium strength results](astra/premium-strength-20261226.md) from `1060d528`. All 462 summary rows reconciled. The 23 additional priced chain estimates missed five winners. The 129 priced candle estimates missed nine and disagreed with four of seven recorded verdicts. Keep Flow observational. Both files in `%LOCALAPPDATA%/AlphaForge/astra-live-study-20261226` registered for 20 February 2027 expiry.
+
+### ASTRA · Research panel and retrospective Flow checks · 26 December 2026
+
+- [x] Reproduced the paired drawer clipping on installed `30c26452`. Verify both controls by visible content, including on the option pane. Check Classic separately.
+- [x] [Flow comparison](astra/flow-retrospective-20261226.md) `5146ce37`. Preserve original clocks and fees. Only seven of 131 baseline cases had both studies. The S3 pullback and S4 rejection comparisons include missed winners. The three original S5 events did not establish an eligible master entry.
+- [x] Kept the `d962701c` checks frozen. No change to voting. Detailed files registered for expiry on 20 February 2027 under `%LOCALAPPDATA%/AlphaForge/astra-history-20261226`.
+- [x] Installed paired release `8998655c`. All 640 frontend tests passed and both offline comparison tests passed. Verified visible Research panels in both panes and Classic using isolated browser fixtures. Eight marker cases on 1m/5m matched the original index and exact contract only. Confirmed the expected Monday PENDING status. Release checks in `%LOCALAPPDATA%/AlphaForge/releases/20261226-astra-research`.
+
+### ASTRA · Flow shadow and Charts cleanup · 26 December 2026
+
+- [x] Confirm installed pair `01f6bcd5`, clean development base `c3ea99ff` and 28 December heartbeat. The two 24 December S5 signals require their actual contracts, even off ATM.
+- [x] `d890a879` extracts nine pure validation and measurement functions. `30c26452` binds each producer to its own contract and decision clock. Original S5 IDs and the installed shadow replay agree with the archived cases on both indices. Receipt-only Greeks remain separate from strict evidence.
+- [x] Charts `b338ec4c`. Independent studies and display preferences stay collapsed by default. 636 frontend tests and eight browser checks with installed assets and simulated data passed. Real trading was not exercised.
+- [x] Paired local release `30c26452`. In isolated Mongo, 2,126 selected backend checks passed. The one Node-dependent case passed separately on the host. The two service builds, saved observation hashes and monitor smoke were checked. Release evidence lives in `%LOCALAPPDATA%/AlphaForge/releases/20261226-astra-flow`. Retain the prior paired image tags for `01f6bcd5`.
+- [ ] Live observation. The existing 28 December heartbeat now includes the [Flow acceptance checklist](astra/flow-shadow-20261226.md). The weekend sample is PENDING for both indices. Compare distinct producer IDs against shadow evidence and visible signals. Report missing observations and later bid coverage separately.
+
+### ASTRA · Monday input readiness and independent flow review · 26 December 2026
+
+- [x] Baseline `e3ecb708` on both services. Preserve the installed paired controls, strategy rules, regime, observation journals, live timing and operator settings. The 24 December shared minute cache has expired. Do not rewrite that session.
+- [x] `17a99aa5` prewarms the stream and roller, arms passive minute reads and separates observed flat futures from absent bars. Both indices passed busy REST, conflict, missing bar, reconnect and quiet interval checks. December 24 receipt replay matched 136 completed five-minute intervals with simulated clocks.
+- [x] `6b77213` adds the single-snapshot large chain route and readiness evidence. `1b6c88bb` reconciles unarmed expiry periods with the actual opening decision. Keep strict fields and certified basket evidence separate from local studies.
+- [x] [Independent Flow review](astra/flow-integration-20261226.md). No additional vote, signal or order path. Test firm bids and premium response prospectively first.
+- [x] Paired local release `01f6bcd5`. 2,059 selected backend checks passed in isolation and the remaining Node-dependent check passed on the host. All 631 frontend tests passed. Both original S5 IDs and dated records survived the rollout. Weekend checkpoint PENDING. Monitor smoke had zero read or write failures.
+- [ ] Follow the [28 December input checks](chart-terminal/astra-adaptive.md) with the existing heartbeat. Verify live arrival times, S2 rank coverage, S5 continuity and the daily basket. Record expiry eligibility separately from failures. No need to schedule another monitor.
+
+### Charts · Session controls and cleanup · 26 December 2026
+
+- [x] Baseline `f866fbbc`. Verified December 24 S5 observations for both indices and the separate Premium Signals and Order Flow studies. December 25 was closed.
+- [x] Dated selection before master voting, tick previews, restart recovery and prior bid tracking. Changes affect both indices at the next minute, or at the open. All six remain recorded. The S3 controlled pullback study remains shadow only.
+- [x] Paired controls and cleanup installed locally at `345c2975`, then spacing update `e3ecb708`. The 24 December evidence matched before and after. The scheduled Monday monitor remains active. No live performance conclusion from the browser fixtures.
+- [x] 2,316 selected backend checks passed with isolated Mongo, the other 21 passed with Node added to the test environment. All 631 frontend tests passed. Local release checkpoints live under `%LOCALAPPDATA%/AlphaForge/releases/20261226-astra-controls` and `20261226-astra-spacing`.
+- [ ] During the 28 December observation, record which strategies were selected at each cut. Keep research counts, master eligibility and on-screen markers separate. Leave operator choices alone.
+
+### ASTRA · Signal latency · 28 December 2026 session
+
+- [x] Preserve the paired build baseline `f4a5b482` and [define the evidence](astra/signal-latency.md). Reuse the existing 28 December heartbeat, no extra broker leases.
+- [x] Verified generation, receipt, native frames and badge timing in isolation. Both chart pairs passed simulated tests on installed build `f866fbbc`. The existing Monday heartbeat includes [latency checkpoints](astra/signal-latency.md#checkpoint-3--independent-session-observation).
+- [ ] Run the next live session read-only on NIFTY and SENSEX. Keep quiet cuts, stale data, warm-ups and missing marker samples distinct.
+
+### ASTRA · Earlier chart decisions · 25 December 2026
+
+- [x] [Lock the one-minute comparison and one regime alternative](astra/minute-study-20261225.md). Preserve the paired baseline for reproducibility.
+- [x] Verified the sealed one-minute observations, compared both S3 schedules and the path description, and installed paired build `f4a5b48` locally. [Results, clocks and limits](astra/minute-study-20261225.md#checkpoint-5--installed-application). The routing classifier and full decision rules stay fixed.
+- [ ] Next open session, reconcile the first eligible S1/S2/S6 levels with WATCH, original 1m close, EARLY or invalidation and the full five-minute decision on both chart panes. Record receipt and display delay separately. Missing levels or clocks remain unassessed.
+- [ ] Next eligible expiry for each symbol, compare the first `s3-anchored-chart-v1` attempt with the original shadow. Separate earlier, new-only, missing evidence and failed books. Do not infer fills from chart labels. Review path v2 as context only.
+
+### ASTRA · Intrabar chart markers · 25 December 2026
+
+- [x] Trace the installed baseline. The fast chart stream originally required an active signal and ignored early setups. The shared clock used a fixed 20-second wait before 14:00. Preserve the 10-second input seal, dependent receipts, both evidence modes and consensus. Classifier Git blob `22c74d150ee40a5a3745bb39f78a895e785188e9`.
+- [x] [Intrabar previews, S3 marker isolation, replay and deployment checks](astra/intrabar-watch-20261225.md). Installed paired release `6a00b20a`. Confirmed app identity, frozen classifier, unchanged evidence and read-only streams for both indices.
+- [ ] On the next open session compare price transitions with the matching contracts and both committed clocks. Check the first eligible S3 shadow on each actual expiry against the separate pullback journal. Require a real setup before counting live validation.
+
+### ASTRA · S3 shadow installed · 25 December 2026
+
+- [x] [Candle clock repair, original-version replay and isolated shadow](astra/s3-shadow-20261225.md). Paired release `6bd5e189`. The S3 shadow worker is enabled for both indices. The legacy shadow router remains off. The classifier is unchanged. Research only supersedes the earlier offline-only status below.
+- [ ] On the NIFTY 29 December and SENSEX 31 December expiry reviews, run `docker exec alphaforge_backend python -B -m scripts.astra_s3_status`. At 13:12 check fresh heartbeat, dated expiry and cut coverage. At 15:12 check 31 cuts, last minute 821, earlier gaps, both original books, first setup, quote path, comparison and candle revisions. Use the master for actual dates. Keep the existing 28 December S5 and S2 checks and both S4 reviews.
+
+### ASTRA · S3 controlled pullback · 25 December 2026
+
+- [x] [Frozen classifier and premium-confirmed pullback](astra/s3-pullback-20261225.md). Across 218 expiries, 32 priced trades earned ₹5,817.50 net, one was unpriced. Both control intervals crossed zero. The ASTRA suite passed 1,450 tests. Keep this candidate offline.
+- [ ] For any future S3 evaluation use new dates and original index, option and book receipts. Do not optimize against this ledger. The existing 28, 29 and 31 December checkpoints remain unchanged.
+
+### ASTRA · S3 reversal tests · 25 December 2026
+
+- [x] [Frozen failed breakout and wick sweep studies](astra/s3-reversals-20261225.md). Replayed 109 expiry sessions per index. Neither rule passed the cost and stability criteria. The full ASTRA suite passed 1,418 tests. No replacement enabled. Keep regime v1 unchanged.
+- [ ] Continue the existing 28, 29 and 31 December reviews below. Leave S3 research out of live confirmations. Avoid retuning these two rejection patterns on the same history.
+
+### ASTRA · Shared market regime v1 · 24 December 2026
+
+- [x] [Classifier, S3 gate and matched backtest](astra/market-regime-v1.md). The experimental filter lost ₹15,137.61 over 81 priced setups. The apparent improvement disappeared without sessions affected by gaps. Keep v1 descriptive only. No alert, deployment, retention or schedule changes. The full ASTRA suite passed 1,378 tests.
+- [ ] Continue the 28, 29 and 31 December checks below. Any later prospective S3 comparison must preserve first setups and original book clocks. Do not enable this filter on the installed master or tune it against these results.
+
+### ASTRA · S3 adaptive review · 24 December 2026
+
+- [x] [Reproduced the compression ledger and tested two adaptive controls](astra/s3-adaptation-20261224.md). Both failed the promotion criteria. The rolling control opened only in 2026 Q4 and never admitted a trade when five October puts were left out of its input history. The observer now consumes the first setup even on a quote failure in research source only. No deployment.
+- [ ] For any prospective S3 evaluation, retain the frozen first-opportunity rule, count skips, enforce both dated decision books and score the exit separately. Do not tune on the same 218 expiry sessions. The next scheduled work remains the 28, 29 and 31 December reviews below.
+
+### ASTRA · S5 continuity and S4 expiry observations · 24 December 2026
+
+- [x] [Deployment, backtests and review instructions](astra/continuity-20261224.md). Paired apps serve `2812f1ed`. Sealed alternate S5 option pairs require timely index evidence. All original quote-aware replays matched. No S3 candidate passed the full-period test. Keep the three alternatives outside live calls.
+- [ ] **Monday 28 December**. Use the existing all-strategy checkpoints. Check both indices' `journals.s5_continuity` primary failures, recovered sources and skipped reasons. Verify restored signals have the original pin and receipt clocks. If no failures occur, leave recovery effectiveness unmeasured. Also check S2 reserve coverage.
+- [x] **Tuesday 29 December NIFTY**. Reconciled the [S4 forward study](astra/continuity-20261224.md#checkpoint-2--s4-forward-validation) with the installed app. See the 29 December result above.
+- [ ] **Thursday 31 December SENSEX**. Verify the dated task, expiry, input coverage and S5 continuity. Reconcile the S4 ten-minute quote path separately from candles. Compare with NIFTY, then end the follow-up. Do not promote.
+
+### ASTRA · Live input coverage deployed · 24 December 2026
+
+- [x] [Change review, historical results, risks and reproduction](astra/live-study-20261224.md). Installed `2bd7a8e1` for both app services. Paired journals and signals matched after rollout. S2 now attempts a bounded prior-history reserve. The S3 and S4 challengers remain isolated research code. S5 thresholds and capture rules remain unchanged.
+- [x] Compared S2 over 156 index sessions, S3 and S4 over 218 index-expiries, and S5 over the 46 recent proxy triggers. Saved the dated ledgers and checks in `%LOCALAPPDATA%/AlphaForge/astra-live-study-20261224`. Both local backtest studies have 56-day retention. Preserve original application evidence.
+- [ ] At the existing 28 December checkpoints below, inspect `s2_prior`, especially reserve selected, usable, deferred and gaps. Compare delivered paired S5 receipts to rate-limited or busy slots with their real cutoff clocks. Keep the S4 ten-minute rejection candidate out of confirmed calls pending prospective quote evidence. S3 remains trigger research.
+
+### ASTRA · Historical review · 24 December 2026
+
+- [x] [Six-strategy replay and previous expiry review](astra/history-20261224.md). Screened 109 dated expiries per index and reconciled 131 baseline setups, 129 priced, plus 25 separate sensitivity results. Local report at `%LOCALAPPDATA%/AlphaForge/astra-history-20261224/report/index.html`. Preserved the raw journals, input supplements and per-day results. No deployment or signal promotion.
+- [ ] For the existing live checks below, prioritize S5 quote eligibility. Keep S3 bid continuity separate from the close test. Attribute follow-on expiry sequence errors to the initial state loss. Evaluate S2 strike coverage and per-contract S3 volume history in research before changing any rule.
+
+### ASTRA · Adaptive inputs installed · next session Monday 28 December 2026
+
+- [x] [Release record and validation handoff](chart-terminal/astra-adaptive.md). Installed backend and frontend `78e6468` on 24 December after close. Preserved the paired app configuration, enabled adaptive inputs, compared raw dated journals and checked both S5 signal IDs before and after rollout. Kept the prior images.
+- [x] Reconciled 136 completed futures intervals against Upstox. Rehearsed the next listed OI universes. Staged 7,800 validated NIFTY prior option minutes in the dated S2 input mount. Monday's contract list and receipt clocks still govern admission.
+- [x] Scheduled 16 read-only local checkpoints for 28 December, 08:23 through 15:52 IST. [Host wrapper](chart-terminal/check-astra.ps1) passed for both a closed day and the pending session. Keep the workstation and apps on. Upstox needs a fresh sign-in before 08:45 IST.
+- [ ] On 28 December, verify current listings and compare all six strict and available local paths by index. Preserve snapshots before cache expiry. Report any input gap, no setup, veto, Watch or signal separately. S3 and S4 remain expiry-only. See the handoff for live times and evidence paths.
+
+### ASTRA · Master signal inputs and conflicts · 24 December 2026
+
+- [x] [Input matrix, fixes, evidence and next validation](chart-terminal/astra-master-inputs.md). Development checkout `Emergent-AlphaForge-astra-receipts`, branch `codex/astra-paired-receipts`, code through `2dfdc13`. The installed paired workspace was left in place.
+- [x] Shared S5 reads, contract-specific feed cutoff, point-in-time minute assembly, local I1 observations and a common cross-journal decision for markers, Why, levels and notifications. Checked the final publication boundary on both dated signals and kept Watch separate.
+- [x] Passed 1,248 backend, 587 frontend and 65 Node checks. Browser and optimized build checks passed. The temporary preview and disposable MongoDB were stopped.
+- [ ] Validate a fresh market session against the candidate. Start with traded front-future minutes and the independently timestamped OI and delta source. Recheck the five cash constituents, ranking, VIX and expiry books. Measure causes before the day cache expires. Keep original vetoes and no-trade minutes intact.
+
 ### ASTRA · SENSEX pre-open studies · 24 December 2026
 
 - [x] Stage the [two dated observation studies](astra/preopen-study.md). On 23 December the isolated rehearsal matched all 15,600 selected prior minutes and exercised both signal directions for S2 and S6. Earlier full regression recorded 8,142 passes and four expected failures. Final focused run passed 625 checks. React passed 426 checks and Node passed 64. The production client compiled.
-- [ ] After renewing Upstox before 08:45 IST, confirm the actual session master, 24 December expiry, both studies and live feed before 09:15. Check S5 at 09:20:10, S1 at 09:30, S6 constituent prefixes, S2 comparison and ranking from 11:00, VIX at 13:55 and S3/S4 books from 14:00. Keep strict and research results separate.
+- [x] [Closing report](chart-terminal/phase-2-close.md) completed with gaps. The first saved monitor check was after the open. Early login time and full coverage were not established. Original checklist follows. After renewing Upstox before 08:45 IST, confirm the actual session master, 24 December expiry, both studies and live feed before 09:15. Check S5 at 09:20:10, S1 at 09:30, S6 constituent prefixes, S2 comparison and ranking from 11:00, VIX at 13:55 and S3/S4 books from 14:00. Keep strict and research results separate.
+
+### Paired Charts · local release and separate development · 24 December 2026
+
+- [x] [Release candidate 744e301](chart-terminal/paired-workspace.md) on codex/charts-pair. Both Docker images match. The read-only UI is on port 3301. Phase U on port 3000 was left running.
+- [x] [Phase 2 readiness](chart-terminal/phase-2.md). A genuine 09:46 SENSEX S5 decision matched across Journal, spot, option and stored bids. Both paired markers and Why resolved to its ID in an isolated browser. Both dry runs stayed within the two app services. Trading controls were tested with fixtures.
+- [x] 24 December O2 and Phase U reconciled with input gaps. Installed 744e301 at 15:43 IST and verified both indices, paired markers, Journal and release settings. NIFTY closed at 15:45 with seven recorded gaps. Flattrade reported HTTP 401. Upstox remained authenticated. No broker actions.
+- [x] First paired ASTRA and S5 resolver tested separately in 6cd18ba on codex/astra-paired-receipts. No changes to the installed 744e301. The development checkout is Emergent-AlphaForge-astra-receipts. React passed 576 tests and Node passed 65. Both index and option checks passed on isolated browser pages.
+- [ ] Investigate missing futures and minute inputs, S5 rate limits and the difference between feed shutdown and individual option cutoffs. Keep strategy qualification and deployment review separate.
 
 ### ASTRA Phase U · Bid tracking and laptop recovery · 23 December 2026
 

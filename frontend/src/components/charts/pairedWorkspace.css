@@ -1,0 +1,252 @@
+/* Restrict the compact app shell to this workspace. The receipt route and
+   Classic use the original sidebar, market header and scrolling behavior. */
+[data-testid=app-sidebar]:has(+ main .paired-terminal) {
+  width: 52px;
+  height: 100dvh;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+[data-testid=app-sidebar]:has(+ main .paired-terminal) [data-testid=app-logo] { justify-content: center; padding: 0; }
+[data-testid=app-sidebar]:has(+ main .paired-terminal) :is([data-testid=app-logo] > div:last-child, nav > div > div:first-child, nav span, nav + div) { display: none; }
+[data-testid=app-sidebar]:has(+ main .paired-terminal) nav { scrollbar-width: thin; }
+[data-testid=app-sidebar]:has(+ main .paired-terminal) nav a { justify-content: center; }
+main:has(.paired-terminal) { height: 100dvh; }
+main:has(.paired-terminal) [data-testid=app-topbar] { flex: none; height: 42px; }
+main:has(.paired-terminal[data-markets=false]) [data-testid=market-header] { display: none; }
+[data-testid=page-content]:has(.paired-terminal) { padding: 0; min-height: 0; }
+.chart-terminal.paired-terminal {
+  --pair-line: #243247;
+  --pair-muted: #95a8c3;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  background: #090e17;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  min-height: 490px;
+  padding: 0 6px 5px;
+  font-size: 12px;
+  color-scheme: dark;
+}
+.pair-command, .pair-group, .pair-secondary, .pair-tools .chart-timeframe-bar, .pair-tools .chart-tile-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: 4px;
+  row-gap: 4px;
+  padding: 0;
+  margin: 0;
+}
+.pair-command {
+  flex: none;
+  gap: 5px 10px;
+  padding: 6px 2px 1px;
+  font-size: 12px;
+}
+.pair-command button, .pair-empty button, .pair-panel > header button, .pair-command .pair-tools button, .pair-more select {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: #c0cee1;
+  background: transparent;
+  font-weight: 500;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.pair-group { padding: 2px; gap: 2px; background: #101a29; border: 1px solid #1e2d41; border-radius: 7px; }
+.pair-group > svg { margin: 0 3px 0 6px; color: var(--pair-muted); }
+.pair-group button, .pair-more select { height: 26px; padding: 0 8px; }
+.pair-command button:hover:not(:disabled), .pair-panel > header button:hover, .pair-more select:hover { color: #fff; background: #1a2a42; }
+.pair-command button[aria-pressed=true], .pair-command button[aria-expanded=true], .pair-empty button {
+  color: #cae1ff;
+  background: #1a3455;
+  border-color: #2c4b71;
+}
+.pair-symbols button { font-weight: 600; }
+.pair-command .pair-chain { color: #a4cbff; }
+.pair-command .pair-trade { background: #224d75; border-color: #315f8c; color: #f1f7ff; min-width: 65px; }
+.pair-command button:disabled, .pair-more select:disabled { opacity: .55; cursor: default; }
+.pair-secondary { margin-left: auto; }
+.paired-terminal .pair-tools .chart-timeframe-bar { background: transparent; border: 0; }
+.pair-tools { border-left: 1px solid var(--pair-line); padding-left: 6px; }
+.pair-more { position: relative; }
+.pair-more select { appearance: none; padding-right: 20px; cursor: pointer; }
+.pair-more option { background: #101a29; }
+.pair-more svg { position: absolute; top: 7px; right: 4px; pointer-events: none; }
+.paired-terminal :is(button,select,a):focus-visible { outline: 2px solid #9ac7ff; outline-offset: 1px; }
+
+.pair-stage { display: flex; gap: 5px; flex: 1; min-height: 250px; }
+.pair-charts { display: grid; min-width: 0; flex: 1; min-height: 250px; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+.pair-charts[data-solo=true] { grid-template-columns: 1fr; }
+.pair-charts > [hidden] { display: none; }
+.paired-pane { display: flex; min-width: 0; min-height: 0; }
+.pair-charts .chart-tile {
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: auto;
+  border-radius: 6px;
+  border: 1px solid var(--pair-line);
+  box-shadow: none;
+}
+.pair-charts .chart-tile-active { border-color: #507ab2; }
+.pair-charts .chart-tile-header { display: block; padding: 0; border-bottom: none; background: #0f1724; }
+.pair-charts .chart-tile .chart-instrument-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 5px 10px;
+  min-height: 36px;
+  gap: 3px 12px;
+}
+.pair-charts .chart-instrument-title { min-width: 0; flex: none; gap: 7px; }
+.pair-charts .chart-tile .chart-instrument-title h2 { max-width: none; font-size: 13px; font-weight: 600; }
+.pair-charts .chart-instrument-title p, .pair-charts .chart-legend-symbol { display: none; }
+.pair-charts .chart-instrument-badge {
+  padding: 3px 5px;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: .07em;
+  color: #a7bdd8;
+  border: 1px solid #2c405a;
+  background: #152439;
+}
+.pair-charts .chart-tile-active .chart-instrument-badge { color: #c3dcff; border-color: #476b9b; }
+.pair-charts .chart-tile .chart-instrument-price { display: flex; flex-direction: row; gap: 8px; align-items: baseline; flex: none; }
+.pair-charts .chart-tile .chart-instrument-price strong { font-size: 14px; font-variant-numeric: tabular-nums; }
+.pair-charts .chart-tile .chart-instrument-price span { font-size: 11px; }
+.pair-charts .chart-tile .chart-status { margin-left: auto; padding: 2px 4px; font-size: 10px; }
+.pair-charts .chart-ohlc, .pair-charts .chart-indicator-legend {
+  flex: none;
+  font-size: 11px;
+  line-height: 16px;
+  gap: 3px 10px;
+  padding: 4px 10px;
+  min-height: 24px;
+}
+.pair-charts .chart-canvas-wrap { min-height: 165px; }
+.pair-charts .chart-surface { min-height: 220px; }
+.pair-charts .chart-indicator-legend { min-height: 30px; }
+.pair-charts .chart-footer-actions button { font-size: 11px; padding: 3px 7px; }
+.pair-edge { flex: none; }
+.paired-terminal .pair-notices {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #e5bc79;
+  padding: 2px 5px;
+  font-size: 10px;
+  border-radius: 4px;
+  background: #2e271d;
+}
+.pair-inspector:empty { display: none; }
+.pair-stage:has(.pair-inspector:not(:empty)) ~ .pair-panel:not(:has(.ct-dialog)) { display: none; }
+.pair-inspector {
+  flex: 0 0 clamp(260px, 22vw, 340px);
+  overflow: auto;
+  background: #101a2a;
+  border: 1px solid #3c506e;
+  border-radius: 6px;
+  overscroll-behavior: contain;
+}
+.pair-inspection > section { position: relative; border: 0; box-shadow: none; }
+.pair-evidence + .pair-evidence { padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--pair-line); }
+@media (min-width: 881px) and (max-width: 1460px) {
+  .pair-stage:has(.pair-inspector:not(:empty)) .chart-instrument-price > span { display: none; }
+  .pair-stage:has(.pair-inspector:not(:empty)) .chart-tile .chart-instrument-header { column-gap: 6px; }
+  .pair-stage:has(.pair-inspector:not(:empty)) .chart-tile .chart-ohlc { column-gap: 5px; font-size: 10px; }
+}
+.pair-evidence { min-width: 0; }
+.pair-evidence > div:first-child { margin-top: 0; padding-top: 0; border: 0; }
+.pair-inspection button[aria-label="Close ASTRA signal details"] { position: absolute; top: 8px; right: 8px; }
+.paired-terminal .pair-evidence code { font-size: 10px; color: #9eb2d0; }
+.pair-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed #30435e;
+  border-radius: 6px;
+  gap: 8px;
+  padding: 16px;
+  text-align: center;
+  background: #0d1420;
+}
+.pair-placeholder-icon { padding: 12px; border-radius: 12px; background: #14243b; color: #85b7f8; margin-bottom: 6px; }
+.pair-empty h2 { font-size: 16px; color: #dae7f9; font-weight: 600; }
+.pair-empty p { color: var(--pair-muted); line-height: 1.6; max-width: 280px; }
+.pair-empty button { margin-top: 9px; height: 34px; padding: 0 14px; }
+
+.pair-panel {
+  min-height: 160px;
+  max-height: 40dvh;
+  flex: none;
+  overflow: auto;
+  background: #0f1724;
+  border: 1px solid var(--pair-line);
+  border-radius: 6px;
+  overscroll-behavior: contain;
+}
+.pair-panel > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 8px 2px 14px;
+  border-bottom: 1px solid var(--pair-line);
+  background: #121e30;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.pair-panel > header h2 { font-weight: 600; }
+.pair-panel > header span { color: #a5c3e9; }
+.pair-research > p, .pair-research h3 { padding: 8px 12px; color: #b3c8e2; }
+.pair-research .chart-research-actions { flex-wrap: wrap; white-space: normal; padding: 10px 12px; gap: 8px 14px; }
+.pair-panel .chart-indicator-settings, .pair-panel .ct-panel, .pair-panel .chart-positions { margin: 0; }
+.pair-symbol-panel { display: flex; gap: 12px; align-items: flex-start; padding: 8px 12px; flex-wrap: wrap; }
+.pair-symbol-panel > div { flex: 1; min-width: min(100%, 280px); }
+.pair-symbol-panel p { color: #acbed6; padding: 10px 0; }
+.pair-symbol-panel .chart-watchlist { flex: 1; position: static; max-width: none; max-height: none; width: auto; }
+.pair-symbol-panel .chart-search { width: min(100%, 540px); }
+.pair-symbol-panel .chart-search-menu { position: relative; top: 0; width: 100%; }
+button.chart-pair-switch { padding: 7px 10px; color: #bbdaff; border: 1px solid #3a5270; background: #192b42; border-radius: 5px; }
+@media (min-width: 881px) and (max-height: 820px) {
+  main:has(.paired-terminal) [data-testid=app-topbar] { height: 38px; }
+  .paired-terminal .pair-command { padding-top: 3px; }
+  .pair-charts .chart-tile .chart-instrument-header { min-height: 30px; padding: 3px 9px; }
+  .pair-charts .chart-tile .chart-ohlc { min-height: 20px; padding: 2px 9px; }
+  .pair-charts .chart-tile .chart-indicator-legend { min-height: 26px; padding: 1px 9px; }
+  .pair-edge .paired-astra { min-height: 46px; padding-block: 4px; }
+}
+@media (max-width: 880px) {
+  .chart-terminal.paired-terminal { height: auto; min-height: 100%; }
+  .pair-stage, .pair-charts { display: flex; flex-direction: column; }
+  .pair-inspector { flex: none; max-height: 55dvh; }
+  .paired-pane { min-height: 360px; height: 44dvh; }
+  .pair-charts[data-solo=true] .paired-pane { height: 65dvh; }
+  .pair-empty { min-height: 230px; }
+  .pair-secondary { margin-left: 0; }
+  .pair-panel { max-height: none; }
+  main:has(.paired-terminal) [data-testid=app-topbar] { overflow-x: auto; white-space: nowrap; padding-inline: 8px; }
+  main:has(.paired-terminal) [data-testid=market-status-label] { display: none; }
+}
+@media (max-width: 580px) {
+  [data-testid=app-sidebar]:has(+ main .paired-terminal) { width: 38px; }
+  [data-testid=app-sidebar]:has(+ main .paired-terminal) nav { padding-inline: 1px; }
+  .pair-command { gap: 4px; }
+  .pair-command button, .pair-command .pair-tools button { padding-inline: 6px; font-size: 11px; }
+  .pair-tools { border: 0; padding: 0; }
+  .pair-charts .chart-tile .chart-instrument-header { gap: 4px 6px; }
+  .pair-charts .chart-ohlc { font-size: 10px; gap: 0 6px; }
+  .pair-charts .chart-tile .chart-status { margin-left: 0; }
+}

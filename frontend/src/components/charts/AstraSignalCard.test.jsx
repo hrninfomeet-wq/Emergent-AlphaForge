@@ -114,3 +114,14 @@ test("keeps threshold precision and resets expanded evidence when the receipt ch
   expect(next.querySelector("details").open).toBe(false);
   expect(next.querySelector("details").textContent).toContain("above vwap · true");
 });
+
+test("paired inspection opens the original evidence inline and distinguishes Watch from Observed", () => {
+  act(() => root.render(<AstraSignalCard docked model={model} />));
+  expect(host.querySelector("details").open).toBe(true);
+  expect(host.querySelector("code").textContent).toBe(event.id);
+  expect(host.textContent).toContain("Observed CE");
+  expect(host.textContent).not.toContain("BUY CE");
+  act(() => root.render(<AstraSignalCard docked model={{ ...model, event: { ...event, kind: "armed", strategy: "S6" } }} />));
+  expect(host.textContent).toContain("Watch CE");
+  expect(host.querySelector("dl")).toBeNull();
+});

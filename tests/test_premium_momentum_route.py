@@ -1,20 +1,6 @@
-"""Container test for POST /premium-momentum/backtest (Task 1.4).
+"""Retirement of the standalone page routes and coverage for the shared backtest."""
 
-This I/O test mounts the real router and uses a dedicated temporary warehouse
-on AF_DISPOSABLE_MONGO_URL. The premium-momentum SIM math is unit-
-tested in tests/test_premium_momentum_backtest.py; here we lock the route
-WIRING — that it loads spot candles, resolves the weekly expiry, locks the
-strikes, loads their full-day options_1m series, calls the sim, and returns
-its {trades, coverage}.
 
-Assertion is STRUCTURAL (has trades + coverage, sessions_total is an int) so
-it holds whether or not the chosen range has premium coverage in this DB.
-
-The whole request runs inside one asyncio.run loop via httpx + ASGITransport
-(not Starlette's TestClient portal) so the module-global motor client binds to
-the SAME loop it is awaited on — TestClient tears its loop down between calls,
-which closes motor's loop out from under a real DB query.
-"""
 from __future__ import annotations
 
 import asyncio
@@ -40,7 +26,7 @@ def _ms(ist: str) -> int:
     return int(pd.Timestamp(ist, tz="Asia/Kolkata").value // 1_000_000)
 
 
-@pytest.fixture(autouse=True)
+@pytest.fixture
 def warehouse(monkeypatch):
     from pymongo import MongoClient
     url = disposable_mongo_url()
@@ -69,20 +55,40 @@ def _post(body: Dict[str, Any]) -> Dict[str, Any]:
         app.include_router(_routes.api)
         transport = ASGITransport(app=app)
         async with AsyncClient(transport=transport, base_url="http://t") as ac:
-            resp = await ac.post("/premium-momentum/backtest", json=body)
+            resp = await ac.post("/premium-trigger/backtest", json=body)
         assert resp.status_code == 200, resp.text
         return resp.json()
 
     return asyncio.run(_run())
 
 
-def test_route_runs_a_real_warehouse_backtest():
+@pytest.mark.asyncio
+async def test_standalone_routes_are_absent_but_config_backtest_remains(monkeypatch):
+    from unittest.mock import AsyncMock
+    loader = AsyncMock(return_value=None)
+    monkeypatch.setattr(_routes, "_load_window", loader)
+    app = FastAPI()
+    app.include_router(_routes.api)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
+        for path in ("/premium-momentum/backtest", "/premium-momentum/tune"):
+            assert (await client.post(path, json={})).status_code == 404
+        loader.assert_not_awaited()
+        response = await client.post("/premium-trigger/backtest", json={
+            "instrument": "NIFTY", "start_ts": 1, "end_ts": 2,
+            "premium_trigger": {"momentum_pct": 15.0},
+        })
+        assert response.status_code == 200
+        assert response.json()["dispatch"] == "premium_trigger_config"
+        loader.assert_awaited_once()
+
+
+def test_route_runs_a_real_warehouse_backtest(warehouse):
     out = _post({
         "instrument": "NIFTY",
         # A small in-warehouse range: Mon + weekly-expiry Tue.
         "start_ts": _ms("2026-06-15 00:00"),
         "end_ts": _ms("2026-06-16 23:59"),
-        "params": {
+        "premium_trigger": {
             "reference_time": "09:31", "moneyness": "itm1",
             "side": "first_to_trigger", "momentum_pct": 15.0,
             "target_pct": 50.0, "stop_pct": 20.0,
@@ -108,13 +114,13 @@ def test_route_runs_a_real_warehouse_backtest():
     )
 
 
-def test_route_empty_range_returns_zeroed_coverage():
+def test_route_empty_range_returns_zeroed_coverage(warehouse):
     """A range with no spot candles returns a well-formed zeroed report, not 500."""
     out = _post({
         "instrument": "NIFTY",
         "start_ts": _ms("2019-01-01 00:00"),
         "end_ts": _ms("2019-01-02 00:00"),
-        "params": {"reference_time": "09:31", "moneyness": "itm1"},
+        "premium_trigger": {"reference_time": "09:31", "moneyness": "itm1", "momentum_pct": 15.0},
     })
     assert out["trades"] == []
     assert out["coverage"]["sessions_total"] == 0

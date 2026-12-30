@@ -200,6 +200,160 @@ test("ASTRA Live groups shared points, preserves hover and click IDs, and never 
   expect(chart.unsubscribeClick).toHaveBeenCalledWith(click);
 });
 
+test.each([true, false])("outside-candle annotations stay distinct and clickable beside confirmed receipts (paired %s)", async paired => {
+  const row = (kind, id, side = "CE") => ({ time: bars[0].time, price: 103,
+    event: { chartOnly: kind !== "signal", kind, side, id, strategy: kind === "shadow" ? "S3" : "S5" } });
+  const onSelectLive = jest.fn();
+  const liveSignals = [row("watch", "a"), row("watch", "b"), row("invalidated", "v", "PE"),
+    row("shadow", "s"), row("early", "early"), row("signal", "buy"), row("shadow", "fast")];
+  liveSignals.at(-1).event = { ...liveSignals.at(-1).event, variant: "controlled_pullback_1m", mode: "shadow" };
+  for (const [id, side, strike] of [["r1", "CE", 84000], ["r2", "PE", 84100], ["r3", "CE", 84000]]) {
+    const item = row("shadow", id, side);
+    item.event = { ...item.event, mode: "shadow", strategy: "S7", variant: "adaptive_reversal", strike,
+      contract_key: "BSE_FO|" + strike + "|2026-12-17" };
+    liveSignals.push(item);
+  }
+  await render({ paired, liveSignals, onSelectLive });
+  const markers = createSeriesMarkers.mock.lastCall[1];
+  expect(markers).toMatchObject([{ shape: "arrowUp", text: paired ? "" : "S5 BUY CE" }]);
+  const chart = mockCharts[0], series = chart.series[0];
+  series.detachPrimitive = jest.fn();
+  series.priceToCoordinate = value => 240 - value;
+  chart.timeScale().timeToIndex.mockReturnValue(0);
+  chart.timeScale().timeToCoordinate = () => 294;
+  const badges = series.attachPrimitive.mock.calls[0][0];
+  const labels = [];
+  const context = { measureText: text => ({ width: text.length * 7 }),
+    fillText: (text, x, y) => labels.push({ text, x, y, color: context.fillStyle }) };
+  for (const fn of ["save", "restore", "beginPath", "moveTo", "lineTo", "stroke", "arc", "rect", "roundRect", "fill"])
+    context[fn] = jest.fn();
+  badges.paneViews()[0].renderer().draw({ useMediaCoordinateSpace: draw =>
+    draw({ context, mediaSize: { width: 300, height: 270 } }) });
+  expect(labels).toMatchObject([{ text: "WATCH CE", color: "#fbbf24" },
+    { text: "INVALIDATED PE", color: "#fb7185" }, { text: "S3 SHADOW CE", color: "#c4a3ff" },
+    { text: "1m EARLY CE", color: "#67e8f9" }, { text: "S3 1m SHADOW CE", color: "#c4a3ff" },
+    { text: "S7 SHADOW BUY 84000 CE +1", color: "#c4a3ff" }, { text: "S7 SHADOW BUY 84100 PE", color: "#c4a3ff" }]);
+  const wick = series.priceToCoordinate(bars[0].low);
+  expect(labels[0].y - 9).toBeGreaterThan(wick + 22);
+  expect(badges.hitTest(294, wick + 6)).toBeNull();
+  expect(badges.hitTest(294, wick + 19)).toBeNull();
+  for (const { x, y, text } of labels) {
+    expect(x + context.measureText(text).width).toBeLessThan(300);
+    const hit = badges.hitTest(x + 5, y);
+    expect(hit.zOrder).toBe("top");
+    chart.subscribeClick.mock.lastCall[0]({ hoveredObjectId: hit.externalId });
+  }
+  chart.subscribeClick.mock.lastCall[0]({ hoveredObjectId: markers[0].id });
+  expect(onSelectLive.mock.calls).toEqual([[["a", "b"]], ["v"], ["s"], ["early"], ["fast"], [["r1", "r3"]], ["r2"], ["buy"]]);
+  await render();
+  expect(series.detachPrimitive).toHaveBeenCalledWith(badges);
+});
+
+test("TEST BUY shares label placement only, with separate click handling and no replay or index guides", async () => {
+  const onSelectLive = jest.fn(), select = jest.fn();
+  const liveSignals = [{ time: bars[0].time, price: 101, event: { id: "same", kind: "signal", strategy: "S5", side: "CE" } }];
+  const event = { id: "same", side: "CE", instrument_key: "NSE_FO|123", expiry: "2026-12-29", strike: 25000,
+    entry: 103, stop: 97, target: 110 };
+  const testCalls = { markers: [{ time: bars[0].time, id: "astra-test:same", ids: ["same"], text: "TEST BUY CE",
+    color: "#5eead4", badge: "test" }], select, detail: { event } };
+  await render({ liveSignals, onSelectLive, testCalls });
+  const chart = mockCharts[0], series = chart.series[0];
+  series.detachPrimitive = jest.fn();
+  expect(createSeriesMarkers.mock.lastCall[1].map(m => m.id)).toEqual(["astra-live:same"]);
+  const click = chart.subscribeClick.mock.lastCall[0];
+  click({ hoveredObjectId: "astra-test:same" });
+  expect(select).toHaveBeenCalledWith("same");
+  expect(onSelectLive).not.toHaveBeenCalled();
+  click({ hoveredObjectId: "astra-live:same" });
+  expect(onSelectLive).toHaveBeenCalledWith("same");
+  expect(select).toHaveBeenCalledTimes(1);
+  expect(series.createPriceLine).not.toHaveBeenCalled();
+  await render({ testCalls, replaying: true });
+  expect(series.detachPrimitive).toHaveBeenCalled();
+  expect(chart.unsubscribeClick).toHaveBeenCalledWith(click);
+});
+
+test("only a selected, unexpired exact test contract gets temporary TEST price lines", async () => {
+  const instrument = { kind: "option", symbol: "NIFTY", underlying_key: "NSE_INDEX|Nifty 50", instrument_key: "NSE_FO|123",
+    expiry: "2026-12-29", strike: 25000, option_type: "PE" };
+  const event = { ...instrument, side: "PE", entry: 101, stop: 90, target: 120 };
+  const draw = (patch = {}, expired = false) => render({ instrument, testCalls: { detail: { event: { ...event, ...patch }, expired } } });
+  await draw({ expiry: "2026-12-31" });
+  const series = mockCharts[0].series[0];
+  expect(series.createPriceLine).not.toHaveBeenCalled();
+  await draw();
+  expect(series.createPriceLine.mock.calls.map(([p]) => [p.title, p.price])).toEqual([
+    ["TEST · Entry ref", 101], ["TEST · Stop", 90], ["TEST · Target", 120]]);
+  await draw({}, true);
+  expect(series.removePriceLine).toHaveBeenCalledTimes(3);
+});
+
+test("paired live keeps opening pins neutral, armed watches hollow and conflicts undirected", async () => {
+  const row = (index, kind, side, id) => ({ time: bars[index].time, price: 100 + index, event: { kind, side, id } });
+  const liveSignals = [
+    row(0, "setup", "CE", "call"), row(0, "setup", "PE", "put"),
+    row(1, "armed", "CE", "watch-call"), row(2, "armed", "PE", "watch-put"),
+    row(3, "invalidated", "CE", "void"),
+    row(4, "signal", "CE", "conflict"), row(4, "signal", "PE", "other"),
+    row(5, "signal", "CE", "confirmed"),
+  ];
+  const onSelectLive = jest.fn(), onHoverLive = jest.fn();
+  await render({ paired: true, liveSignals, onSelectLive, onHoverLive });
+  const markers = createSeriesMarkers.mock.lastCall[1];
+  expect(markers).toMatchObject([
+    { shape: "circle", text: "", id: "astra-live:call" },
+    { size: 0, text: "△", id: "astra-live:watch-call" },
+    { size: 0, text: "▽", id: "astra-live:watch-put" },
+    { size: 0, text: "×" },
+    { shape: "square", text: "" },
+    { shape: "arrowUp", position: "belowBar", color: "#55bdff", size: 1.4, text: "" },
+  ]);
+  const chart = mockCharts[0];
+  chart.subscribeClick.mock.lastCall[0]({ hoveredObjectId: markers[0].id });
+  chart.subscribeCrosshairMove.mock.lastCall[0]({ hoveredObjectId: markers[2].id });
+  expect(onSelectLive).toHaveBeenCalledWith(["call", "put"]);
+  expect(onHoverLive).toHaveBeenCalledWith("watch-put");
+});
+
+test("paired PE arrows follow the displayed price and retain tick receipts and dated premium guards", async () => {
+  const instrument = { kind: "option", symbol: "SENSEX", instrument_key: "BSE_FO|456", expiry: "2026-12-17",
+    option_type: "PE", strike: 84000 };
+  const event = { ...instrument, side: "PE", kind: "signal", id: "put", signal_id: "put", premium: 121, stop: 101, target: 175 };
+  const time = bars[3].time, onSelectLive = jest.fn();
+  await render({ paired: true, liveSignals: [{ event, time, price: 84001 }], liveDetail: event });
+  expect(createSeriesMarkers.mock.lastCall[1]).toMatchObject([
+    { shape: "arrowDown", position: "aboveBar", color: "#ffe45d", size: 1.4, text: "", price: 84001 },
+  ]);
+  expect(mockCharts[0].series[0].createPriceLine).not.toHaveBeenCalled();
+  const props = { paired: true, instrument, onSelectLive, liveSignals: [{ event, time, price: 121 }],
+    liveLifecycle: [
+      { time, price: 121, event: { kind: "trail", signal_id: "put", id: "trail" } },
+      { time: bars[4].time, price: 175, event: { kind: "target", stage: 1, signal_id: "put", id: "touch" } },
+    ] };
+  await render({ ...props, liveDetail: { ...event, expiry: "2026-12-24" } });
+  const chart = mockCharts.at(-1), series = chart.series[0];
+  expect(series.createPriceLine).not.toHaveBeenCalled();
+  await render({ ...props, liveDetail: event });
+  expect(series.createPriceLine.mock.calls.map(([line]) => line.price)).toEqual([121, 101, 175]);
+  const markers = createSeriesMarkers.mock.lastCall[1];
+  expect(markers).toMatchObject([
+    { shape: "arrowUp", position: "belowBar", color: "#ffe45d", size: 1.4, text: "", id: "astra-live:put", price: 121 },
+    { text: "T1 touch", id: "astra-step:touch", price: 175 },
+  ]);
+  for (const marker of markers) chart.subscribeClick.mock.lastCall[0]({ hoveredObjectId: marker.id });
+  expect(onSelectLive.mock.calls).toEqual([["put"], ["put"]]);
+});
+
+test.each([false, true])("light chart buys use contrasting call and put inks (paired %s)", async paired => {
+  const liveSignals = ["CE", "PE"].map((side, i) => ({ time: bars[i].time, price: 99 + i,
+    event: { strategy: "S1", kind: "signal", id: side, side } }));
+  await render({ chartBackground: "white", paired, liveSignals });
+  expect(createSeriesMarkers.mock.lastCall[1]).toMatchObject([
+    { position: "belowBar", shape: "arrowUp", size: 1.4, color: "#0757bd", text: paired ? "" : "S1 BUY CE" },
+    { position: "aboveBar", shape: "arrowDown", size: 1.4, color: "#7723af", text: paired ? "" : "S1 BUY PE" },
+  ]);
+});
+
 test("a replay signal and entry sharing a price and candle have one label and both receipt IDs", async () => {
   const point = { time: bars[9].time, price: 109.5 };
   const event = { id: "s", kind: "signal", strategy: "S5", side: "PE", signal_id: "s" };
@@ -223,6 +377,23 @@ test("ASTRA guides require an exact dated option and are removed on deselection"
   expect(series.createPriceLine.mock.calls.map(([line]) => line.price)).toEqual([121, 101, 175]);
   await render({ instrument });
   expect(series.removePriceLine).toHaveBeenCalledTimes(3);
+});
+
+test("S7 inspection only draws temporary shadow guides for the exact premium contract", async () => {
+  const instrument = { kind: "option", symbol: "SENSEX", instrument_key: "BSE_FO|456", expiry: "2026-12-17",
+    option_type: "PE", strike: 84000 };
+  const event = { ...instrument, side: "PE", kind: "shadow", chartOnly: true, strategy: "S7", mode: "shadow",
+    details: { premium_basis: "Best ask" }, premium: 100, stop: 89, target: 120, target2: 130 };
+  await render({ instrument: INDEX_SHORTCUTS[2], liveDetail: event });
+  expect(mockCharts[0].series[0].createPriceLine).not.toHaveBeenCalled();
+  await render({ instrument, liveDetail: { ...event, side: "CE" } });
+  const series = mockCharts.at(-1).series[0];
+  expect(series.createPriceLine).not.toHaveBeenCalled();
+  await render({ instrument, liveDetail: event });
+  expect(series.createPriceLine.mock.calls.map(([line]) => [line.price, line.title])).toEqual([
+    [100, "S7 SHADOW · Entry ref"], [89, "S7 SHADOW · Stop"], [120, "S7 SHADOW · Target 1"], [130, "S7 SHADOW · Target 2"]]);
+  await render({ instrument });
+  expect(series.removePriceLine).toHaveBeenCalledTimes(4);
 });
 
 test("T displays two targets and the trail on the option scale only and binds touches to their signal", async () => {
@@ -431,8 +602,9 @@ test("toolbar activates native Fibonacci and both position projection tools with
 test("focus a paper entry on its actual candle and reject times outside the loaded series", async () => {
   const onRuntime = jest.fn();
   await render({onRuntime});
-  const { focusPaperFill } = onRuntime.mock.calls[0][0];
+  const { focusPaperFill, timeScale } = onRuntime.mock.calls[0][0];
   const scale = mockCharts[0].timeScale();
+  expect(timeScale).toBe(scale);
   scale.timeToIndex.mockReturnValue(32);
   scale.setVisibleLogicalRange.mockClear();
   expect(focusPaperFill((bars[0].time - 1) * 1000)).toBe(false);
@@ -453,4 +625,16 @@ test("mouse leave clears synchronized cursors without relaying programmatic clea
  mockCharts[0].clearCrosshairPosition = jest.fn(() => callback({time:undefined, seriesData:new Map()}));
  await act(async () => onRuntime.mock.calls[0][0].setCrosshair(null));
  expect(onCrosshair).not.toHaveBeenCalled();
+});
+
+test("paired cursor reports the peer's own OHLC and clears on a missing bar", async () => {
+  const onRuntime = jest.fn();
+  await render({ paired: true, onRuntime });
+  const { setCrosshair } = onRuntime.mock.calls[0][0];
+  await act(async () => setCrosshair(bars[4].time));
+  expect(container.querySelector(".chart-ohlc").textContent).toContain("105.00");
+  expect(mockCharts[0].setCrosshairPosition).toHaveBeenCalledWith(105, bars[4].time, expect.anything());
+  await act(async () => setCrosshair(bars[0].time - 60));
+  expect(mockCharts[0].clearCrosshairPosition).toHaveBeenCalled();
+  expect(container.querySelector(".chart-ohlc").textContent).toContain("140.00");
 });

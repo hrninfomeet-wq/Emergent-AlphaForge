@@ -532,17 +532,10 @@ def test_lazy_momentum_pct_and_pts_both_set_raises():
         )
 
 
-# ---------------------------------------------------------------------------
-# Route/tuner plumbing + frontend wiring (host string-pins over source, the
-# repo's standard for the JSX layer -- see test_premium_momentum.py).
-# ---------------------------------------------------------------------------
-def test_route_tunable_keys_and_band_widening_wired():
+def test_shared_window_loader_keeps_lazy_band_widening():
     routes_path = (Path(__file__).resolve().parents[1] / "backend" / "app"
                    / "routers" / "premium_momentum_routes.py")
     src = routes_path.read_text(encoding="utf-8")
-    for key in ["lazy_momentum_pct", "lazy_stop_pct", "lazy_target_pct",
-                "trail_x_pct", "trail_y_pct", "lazy_trail_x_pct", "lazy_trail_y_pct"]:
-        assert f'"{key}"' in src
     assert "lazy_enabled" in src
     # The widening decision lives in the pure preload_scope helper (behavior
     # tested below, not just string-pinned) — the route must actually call it.
@@ -577,22 +570,3 @@ def test_preload_scope_lazy_unions_requested_moneyness_beyond_band():
     m, s = preload_scope(["otm3"], ["CE", "PE"], lazy_enabled=True)
     assert "otm3" in m  # a requested value outside the band survives the union
     assert s == ["CE", "PE"]
-
-
-def test_frontend_premium_momentum_contingency_ui_wired():
-    fe = Path(__file__).resolve().parents[1] / "frontend" / "src"
-    page = (fe / "pages" / "PremiumMomentum.jsx").read_text(encoding="utf-8")
-    for testid in ["pm-leg-mode", "pm-trail-x-pct", "pm-trail-y-pct",
-                   "pm-entry-cutoff", "pm-exit-time", "pm-lazy-enabled",
-                   "pm-lazy-moneyness", "pm-lazy-momentum", "pm-lazy-stop",
-                   "pm-lazy-target", "pm-lazy-trail-x-pct", "pm-lazy-trail-y-pct",
-                   "pm-lazy-coverage", "pm-by-leg"]:
-        assert testid in page
-    for field in ["leg_mode", "lazy_enabled", "lazy_moneyness", "lazy_momentum_pct",
-                  "lazy_stop_pct", "lazy_target_pct", "lazy_trail_x_pct",
-                  "lazy_trail_y_pct", "trail_x_pct", "trail_y_pct",
-                  "entry_cutoff", "exit_time"]:
-        assert field in page
-    assert "lazy_armed" in page and "lazy_entered" in page
-    assert "lazy_blocked_cutoff" in page and "lazy_excluded_no_data" in page
-    assert "by_leg" in page

@@ -146,13 +146,16 @@ function receiptText(row) {
   return parts.join(" · ");
 }
 
-export function useAstraOverlay(subject, bars, now, replay, historyCandle) {
-  const [enabled, setEnabled] = useState(false);
+export function useAstraOverlay(subject, bars, now, replay, historyCandle, pair) {
+  const [localEnabled, setLocalEnabled] = useState(false);
+  const enabled = pair ? pair.replayChoice : localEnabled;
+  const setEnabled = pair?.setReplayChoice || setLocalEnabled;
   const [snapshot, setSnapshot] = useState(null);
   const [selected, select] = useState(null);
   const [marker, hover] = useState(null);
   const [chip, hoverChip] = useState(null);
-  const hovered = chip ?? marker;
+  // A pinned decision stays open while scanning the paired candles.
+  const hovered = pair ? null : chip ?? marker;
   useEffect(() => {
     if (!enabled) return undefined;
     const refresh = event => {

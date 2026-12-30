@@ -1,4 +1,4 @@
-"""Roll index quote frames into closed minutes and isolate incomplete observations."""
+"""Roll index price events into closed minutes and isolate incomplete observations."""
 from __future__ import annotations
 
 import asyncio
@@ -87,6 +87,7 @@ class LiveCandleRoller:
         self._connections: dict[str, str] = {}
         self._drop_through: dict[str, int] = {}
         self._snapshot_through: dict[str, int] = {}
+        self._clock_through: dict[str, int] = {}
         self._queue_drops = 0
         self._started_ms = 0
         self._pending: dict[tuple[str, int, str], dict] = {}
@@ -145,6 +146,7 @@ class LiveCandleRoller:
         self._watermarks.clear()
         self._drop_through.clear()
         self._snapshot_through.clear()
+        self._clock_through.clear()
         self._late_repair.clear()
         self._queue_drops = 0
         self._queue = self._stream_manager.subscribe(max_queue=512, instrument_keys=_WS_KEY_TO_INSTRUMENT)
@@ -209,16 +211,15 @@ class LiveCandleRoller:
         instrument = _WS_KEY_TO_INSTRUMENT.get(tick.get("instrument_key"))
         try:
             price = float(tick.get("last_price"))
-            ts_ms = int(tick.get("received_ts") or tick.get("ts"))
-            ingest_ms = int(tick.get("ingest_ts") or ts_ms)
-            valid = instrument and math.isfinite(price) and price > 0 and 0 < ts_ms < 32_503_680_000_000
+            frame_ms = int(tick.get("received_ts") or tick.get("ts"))
+            ingest_ms = int(tick.get("ingest_ts") or frame_ms)
+            valid = instrument and math.isfinite(price) and price > 0 and 0 < frame_ms < 32_503_680_000_000
         except (ValueError, TypeError, OverflowError):
             valid = False
         if not valid:
             self._stats["ticks_dropped"] += 1
             return
 
-        bucket_ts = minute_floor_ms(ts_ms)
         existing = self._buckets.get(instrument)
         watermark = self._watermarks.get(instrument, 0)
         connection = tick.get("stream_connection")
@@ -236,16 +237,35 @@ class LiveCandleRoller:
 
         if reconnected and existing:
             existing["bar_reason"] = "reconnect"
-        if ts_ms > ingest_ms + MAX_FUTURE_SKEW_MS:
+        if frame_ms > ingest_ms + MAX_FUTURE_SKEW_MS:
             self._stats["ticks_dropped"] += 1
             return
         if tick.get("initial_snapshot"):
+            bucket_ts = minute_floor_ms(frame_ms)
             self._snapshot_through[instrument] = bucket_ts
             if existing and bucket_ts == existing["ts"]:
                 existing["bar_reason"] = "subscription_snapshot"
             self._stats["ticks_dropped"] += 1
             return
 
+        # Upstox currentTs is the envelope clock. A price stamped :59 can be
+        # delivered at :00.058 in the next minute. Only the first *price*
+        # of the new minute seals the old one. Keep receipt clocks for safety.
+        ts_ms = frame_ms
+        if instrument in ("NIFTY", "SENSEX") and tick.get("source") == LIVE_SOURCE:
+            event = tick.get("ts")
+            if (tick.get("inferred_clock") or not tick.get("received_ts")
+                    or not isinstance(event, int) or isinstance(event, bool)
+                    or not 0 < event <= frame_ms):
+                # Never use an inferred boundary as a rollover or a fresh price.
+                if existing:
+                    existing["bar_reason"] = "unproven_clock"
+                self._clock_through[instrument] = max(
+                    self._clock_through.get(instrument, 0), minute_floor_ms(frame_ms))
+                self._stats["ticks_dropped"] += 1
+                return
+            ts_ms = event
+        bucket_ts = minute_floor_ms(ts_ms)
         # Once a minute has closed, never turn a late quote into a new minute.
         if bucket_ts < minute_floor_ms(watermark) or (watermark and not existing and bucket_ts <= minute_floor_ms(watermark)):
             self._stats["late_ticks"] += 1
@@ -268,6 +288,8 @@ class LiveCandleRoller:
         reason = ""
         if bucket_ts <= self._drop_through.get(instrument, 0):
             reason = "queue_drop"
+        elif bucket_ts <= self._clock_through.get(instrument, 0):
+            reason = "unproven_clock"
         elif bucket_ts <= self._snapshot_through.get(instrument, 0):
             reason = "subscription_snapshot"
         elif ingest_ms - ts_ms > MAX_FEED_GAP_MS:

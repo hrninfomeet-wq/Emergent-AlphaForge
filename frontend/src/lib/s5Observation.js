@@ -2,6 +2,21 @@ import { journalDay, validMs } from "./s5JournalTime";
 
 // Display only. All thresholds, timestamps and decisions come from the receipt.
 const reasons = {
+  CONTROLLED_PULLBACK: "The breakout held, price resumed its trend and the option premium confirmed.",
+  CONTROLLED_PULLBACK_1M: "The experimental 1m pullback and option premium checks passed.",
+  PRICE_CLOSE_FAILED: "The next 1m close no longer met the price condition.",
+  EARLY_DATA_GAP: "The next 1m check lacked timely market data.",
+  PREMIUM_ABOVE_TRIGGER: "The live option premium reached the trigger. Strategy checks are still pending.",
+  STRADDLE_LEAD: "The watched leg moved above its prior VWAP while the other stayed below. The final strike can change.",
+  VWAP_RECLAIM: "The premium reclaimed the previous VWAP reference.",
+  VWAP_RETEST: "The premium retested the previous VWAP reference and reached the trigger.",
+  SPOT_SNAPBACK: "Spot is between the setup level and target, with premium above its prior VWAP.",
+  PREMIUM_PIVOT_BREAK: "The option premium broke above its previous pivot.",
+  PREMIUM_SURGE: "The option premium reached the surge threshold from its recent low.",
+  PREMIUM_LOST_TRIGGER: "The premium fell below the trigger before confirmation.",
+  PAIR_CONDITION_LOST: "The companion price no longer meets the setup rules.",
+  QUOTE_GAP: "A fresh quote was unavailable to maintain this watch.",
+  SETUP_EXPIRED: "The setup window closed without confirmation.",
   REFERENCE_FROZEN: "09:19 reference close recorded",
   CLOSE_AT_OR_ABOVE_150_PERCENT: "Premium closed at or above 1.5× the reference",
   OPENING_GAP_OVER_75_BPS: "Opening gap exceeded 0.75%",
