@@ -2,6 +2,12 @@
 
 All notable changes to AlphaForge Trading Lab.
 
+## 2026-12-30 · Charts, S7 and settlement integration
+
+- Combined replay controls, in-dialog index switching, chart settlement overlays and S7 shadow markers. S7 remains observation-only.
+- Keep the socket available for late settlement observations while cash candles, recovery and the paper monitor respect their own session. Preserve ASTRA pre-open warm-up.
+- Handle concurrent creation of the basket and cycle sections without replacing an existing pre-open record.
+
 ## 2026-12-30 · ASTRA S7 Adaptive Reversal
 
 - [S7](docs/astra/s7-adaptive-reversal.md) observes nearest-expiry SENSEX calls and puts on spot reversals. Each contract's recent range and volume set the premium test. There is no fixed drawdown or strike list.

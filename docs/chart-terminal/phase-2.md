@@ -34,7 +34,7 @@ The local release folder is `%LOCALAPPDATA%/AlphaForge/releases/20261224-charts-
 ```powershell
 $release = "$env:LOCALAPPDATA/AlphaForge/releases/20261224-charts-pair"
 $prior = "$env:LOCALAPPDATA/AlphaForge/releases/20261223-astra-u"
-$original = 'C:/Users/haroo/OneDrive/Documents/New project/Emergent-AlphaForge'
+$original = "$env:USERPROFILE/OneDrive/Documents/New project/Emergent-AlphaForge"
 function Get-ChartComposeArguments([string] $Folder) {
   @('compose','-p','emergent-alphaforge','--project-directory',$original,
     '-f',"$Folder/source/docker-compose.yml",'-f',"$Folder/compose.app.yml",

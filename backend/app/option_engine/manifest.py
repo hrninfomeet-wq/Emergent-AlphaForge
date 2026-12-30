@@ -137,15 +137,20 @@ async def pin(db, s, book, name, validated, received, known):
     identity = dict(_id=f"{s.symbol}:{s.day}", **scope)
     table = db.astra_directional_manifest
     record = dict(validated, **scope, received_ms=received, known_ms=known)
+    missing = {**identity, name: {"$exists": False}}
+    patch = {"$set": {name: record}, "$max": {"known_ms": known}}
     try:
-        await table.update_one(
-            {**identity, name: {"$exists": False}},
-            {"$set": {name: record}, "$max": {"known_ms": known}},
-            upsert=True,
-        )
+        await table.update_one(missing, patch, upsert=True)
         return "ACCEPTED"
     except DuplicateKeyError:
         winner = await table.find_one(identity, {name: 1})
+        if winner and name not in winner:
+            # Basket and cycle can race to create the same session document.
+            # Fill only the still-missing section, never replace a pinned one.
+            result = await table.update_one(missing, patch, upsert=False)
+            if result.matched_count:
+                return "ACCEPTED"
+            winner = await table.find_one(identity, {name: 1})
         return "PINNED" if winner and name in winner else "MANIFEST_CONFLICT"
 
 

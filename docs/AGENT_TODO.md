@@ -12,6 +12,8 @@
 
 ### ASTRA · 30 December 2026
 
+- [x] Combined settlement and CTS controls with replay, index switching and S7. The cash close stops cash recovery even when the quote socket stays open. Covered the segment boundary and a concurrent basket/cycle insert with regression tests.
+- [x] Integration checks passed 231 focused backend tests and 680 frontend tests. Verify the running release separately from the branch before attributing session evidence to it.
 - [x] Installed [S7 Adaptive Reversal](astra/s7-adaptive-reversal.md) in paired release `ad6d900a`. The SENSEX observer has its own journal and read-only shadow projection, independent of the six master strategies. Releases and rollback use the existing chart deployment with unchanged companion services.
 - [x] Passed 2,077 ASTRA and option-engine tests on an isolated database and 667 frontend tests. The installed bundle `main.5e846cda.js` rendered synthetic ASGI output on both panes, including the original one-minute clock, strike, ask, stop and targets. No test record entered the app. Ten prior session records retained their checksums.
 - [ ] Forward evidence remains outstanding. During a connected session, check `astra_s7_reversals` for worker status, matched identities on a turn, missing evidence, observed chart receipts and bid paths. Never count an unavailable premium or late book as a verified non-signal.

@@ -1,5 +1,11 @@
 # Learning Log
 
+## 2026-12-30 · Merging the chart, S7 and settlement changes
+
+- Keep the quote connection separate from cash candle and recovery hours. A settlement consumer can still need the socket when a cash candle would be outside its session. Test both sides of the close with and without a consumer.
+- A duplicate insert can mean the other pre-open section won the race. Retry once against the same session, expiry and missing field without upserting. The test forces both insertion orders, a competing writer and a vanished record.
+- Freeze source files for the duration of a regression run. Editing runtime.py during pytest displaced the line numbers used by six source inspections. A fresh process read the correct functions. The focused rerun passed 231 tests on a disposable database. A chart fixture tests rendering only and provides no evidence of a fill.
+
 ## 2026-12-30 · SENSEX S7, pre-open
 
 - Installed `ad6d900a` at 01:49 IST. S7 is a chart-only observation that reuses the existing data connection. Keep the independent dated Windows alerts separate. A master status of “No signal observed” can coexist with a visible S7 marker.

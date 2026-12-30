@@ -187,6 +187,25 @@ async def test_no_extension_without_an_active_later_track(feed, monkeypatch, cas
 
 
 @pytest.mark.asyncio
+async def test_cts_consumer_keeps_only_socket_until_segment_close(feed):
+    # No ASTRA track is required for the independently registered CTS consumer.
+    feed.stream.observes_settlement = True
+    await feed.tick("15:29:59")
+    await feed.tick("15:30:00")
+    assert feed.stream.status()["running"]
+    assert not feed.roller.status()["running"] and not feed.monitor.status()["running"]
+    runtime.maybe_recover_candles.assert_awaited_once()
+    await feed.stream.stop()
+    await feed.tick("15:31:01", valid_token=False)
+    assert not feed.stream.status()["running"]
+    await feed.tick("15:44:59")
+    assert feed.stream.status()["running"] and not feed.roller.status()["running"]
+    await feed.tick("15:45:00")
+    assert not feed.stream.status()["running"]
+    runtime.maybe_recover_candles.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_pre_revision_expiry_uses_the_earlier_segment_cutoff(feed):
     day = "2026-11-26"
     expiring = _track("SENSEX", day, day)

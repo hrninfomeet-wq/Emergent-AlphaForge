@@ -733,6 +733,11 @@ class UpstoxMarketStreamManager:
             "connected": False,
         }
 
+    @property
+    def observes_settlement(self) -> bool:
+        """The same connection may have a settlement consumer after the cash close."""
+        return self._settlement_handler is not None
+
     def configure_session(
         self,
         *,

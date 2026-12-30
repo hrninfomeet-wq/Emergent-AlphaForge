@@ -1464,8 +1464,10 @@ async def _live_feed_supervisor_loop() -> None:
             today_iso = ist_now.strftime("%Y-%m-%d")
             t = ist_now.time()
             trading_day = is_trading_day(today_iso)
-            # The shared socket covers late CTS and later expiries. The roller retains its cash gate.
-            market_open = trading_day and session_spec(today_iso, OPTIONS).contains(t.hour * 60 + t.minute)
+            minute = t.hour * 60 + t.minute
+            # Spot candles and their recovery stop at the cash close. Only the
+            # quote socket is needed for later option observations and CTS.
+            market_open = trading_day and session_spec(today_iso).contains(minute)
             # Start the existing quote socket and minute roller before the
             # first tick. A supervisor poll after 09:15 produces a partial bar.
             # The roller rejects out-of-session ticks. Paper exits, recovery
@@ -1474,7 +1476,9 @@ async def _live_feed_supervisor_loop() -> None:
                            and astra_inputs() and AstraSession("NIFTY", today_iso).regular)
             observation_open = (
                 trading_day and not market_open
-                and needs_feed(upstox_stream_manager, int(utc_now.timestamp() * 1000))
+                and session_spec(today_iso, OPTIONS).contains(minute)
+                and (getattr(upstox_stream_manager, "observes_settlement", False)
+                     or needs_feed(upstox_stream_manager, int(utc_now.timestamp() * 1000)))
             )
             keys = _default_stream_instrument_keys()
             actions = await _supervise_once(

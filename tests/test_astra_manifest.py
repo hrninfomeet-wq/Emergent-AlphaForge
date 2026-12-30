@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from pymongo.errors import PyMongoError
+from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from app.option_engine import manifest
 from app.option_engine.config import OPEN, SHARED_FLAG, Session
@@ -59,6 +59,27 @@ def setup(tmp_path, monkeypatch):
         )
 
     return make
+
+
+@pytest.mark.parametrize("name", ["basket", "cycle"])
+@pytest.mark.parametrize("outcome", ["ACCEPTED", "PINNED", "MANIFEST_CONFLICT"])
+async def test_first_upserts_racing_on_different_sections(setup, name, outcome):
+    env = setup()
+    known = env.s.at(OPEN - 5)
+    # The other section inserted the document first. Projection returns only _id.
+    winner = {"_id": f"{env.s.symbol}:{env.s.day}"}
+    env.table.find_one.side_effect = [winner, {**winner, name: {}} if outcome == "PINNED" else None]
+    env.table.update_one.side_effect = [
+        DuplicateKeyError("concurrent insert"),
+        SimpleNamespace(matched_count=int(outcome == "ACCEPTED")),
+    ]
+    assert await manifest.pin(env.db, env.s, env.book, name, env.payload[name], known, known) == outcome
+    first, retry = env.table.update_one.await_args_list
+    assert first.args == retry.args and first.kwargs == {"upsert": True}
+    assert retry.kwargs == {"upsert": False}
+    scope, mutation = retry.args
+    assert scope[name] == {"$exists": False} and scope["expiry"] == env.book["expiry"]
+    assert set(mutation["$set"]) == {name} and mutation["$max"] == {"known_ms": known}
 
 
 @pytest.mark.parametrize("s", [NIFTY, SENSEX])
